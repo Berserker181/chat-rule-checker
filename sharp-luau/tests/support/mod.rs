@@ -6,6 +6,7 @@ use sharp_luau::value::Value;
 use sharp_luau::vm::{Limits, Vm};
 
 /// Runs a script from `tests/game`. Whenever it yields a path and a body, it gets the server's answer.
+/// It has to end with `return "finished"`. Anything else means that it waits for something that never comes.
 pub fn run(name: &str, source: &str) {
     let path = format!("{}/tests/game/{name}.luau", env!("CARGO_MANIFEST_DIR"));
     let source = source.to_owned();
@@ -24,7 +25,11 @@ pub fn run(name: &str, source: &str) {
                 panic!("{path}: {}", String::from_utf8_lossy(&message))
             });
             vm.flush();
-            let [path, body] = request[..] else { return };
+            let [path, body] = request[..] else {
+                let last = request.first().and_then(|value| vm.to_bytes(*value).ok()).unwrap_or_default();
+                assert_eq!(String::from_utf8_lossy(&last), "finished", "{path}: it stopped halfway");
+                return;
+            };
             let mut text = |value: Value| {
                 let bytes = vm.to_bytes(value).unwrap_or_else(|_| panic!("text"));
                 String::from_utf8(bytes).expect("valid text")

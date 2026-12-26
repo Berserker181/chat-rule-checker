@@ -1235,3 +1235,4 @@ print(`{damaged - stopped} of {damaged} damaged scripts read`)
 if wrong + stopped > 0 then
 	error("complex systems failed", 0)
 end
+return "finished"

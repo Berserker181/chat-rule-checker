@@ -1162,6 +1162,25 @@ do
 		equal(studio.sees("results below"), false)
 		finish(studio)
 	end)
+	test("performance", "an answer of the program doesn't cost a frame of its own", function()
+		local studio = start(nil, onlyScript(LOOP))
+		check(studio)
+		local session = studio.modules.session
+		studio.setSource(studio.script, "print(1)")
+		local pauses = 0
+		-- One pause for each step that asks. After the answer there is nothing left that would need one.
+		local asked = false
+		studio.onRequest = function(path) asked = asked or path == "/check" end
+		studio.globals.task.spawn(function()
+			session:update({ [studio.script] = true }, function()
+				if asked then pauses += 1 end
+			end)
+		end)
+		studio.wait(1)
+		equal(asked, true)
+		equal(pauses, 0)
+		finish(studio)
+	end)
 	test("cancellation", "Cancel also stops the program in the middle of a check", function()
 		local studio = start(nil, onlyScript(LOOP))
 		check(studio)

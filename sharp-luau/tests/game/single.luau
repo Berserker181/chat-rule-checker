@@ -584,3 +584,4 @@ print(`{passed} passed, {failed} failed`)
 if failed > 0 then
 	error("tests failed", 0)
 end
+return "finished"

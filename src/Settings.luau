@@ -150,7 +150,8 @@ end
 -- The keys are those of Report. Versions before 2.2.0 didn't tell equal lines in one script apart, so a list from then has
 -- the key for all of them.
 function Settings.isIgnored(self: Settings, key: string): boolean
-	return self.ignored[Settings.code(key)] == true
+	-- Mostly nothing is ignored, and a list can have thousands of problems.
+	return next(self.ignored) ~= nil and self.ignored[Settings.code(key)] == true
 end
 
 function Settings.ignore(self: Settings, keys: string | { string })

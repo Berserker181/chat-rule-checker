@@ -48,6 +48,7 @@ export type Session = typeof(setmetatable({} :: {
 	calls: { all: number, open: number }, -- How many calls there are, and how many can lead anywhere.
 	count: number, -- How many scripts the program has.
 	isScanning: boolean?,
+	isStopped: boolean?, -- Whether the scan that runs should end.
 	-- What the list of findings doesn't know yet.
 	changed: Set,
 	isStale: boolean,
@@ -256,7 +257,9 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		return Program.check(self.check, self.revision, self.count, self.things.numbers, items, self.wishes)
 	end
 	local answer = ask()
-	pause()
+	if self.isStopped then
+		error("Stopped", 0) -- Not with `pause`: that waits for the next frame, each time after an answer.
+	end
 	self.ways = answer.ways or {}
 	-- Only this side knows what is in the game, and only the program knows the words for a problem. So it is asked a
 	-- second time if something is missing now that wasn't before. For that it doesn't have to check anything again.
@@ -351,7 +354,7 @@ function Session.scan(self: Session, step: (number) -> (), sent: (number, number
 	-- Ask this first, so that nobody waits for the reading if the program isn't there.
 	local check = Program.start()
 	local old: any = {}
-	self.isScanning = true
+	self.isScanning, self.isStopped = true, false
 	local ok, problem = pcall(function()
 		local found = Scanner.scan(function(found)
 			step(#found.known)
@@ -374,7 +377,7 @@ function Session.scan(self: Session, step: (number) -> (), sent: (number, number
 			step(#found.known)
 		end, true)
 	end)
-	self.isScanning = false
+	self.isScanning, self.isStopped = false, false
 	if ok then
 		check = old.check
 		for id, entry in old.tree do
@@ -398,6 +401,7 @@ end
 
 -- Ends a scan that waits for the program. The scan itself stops at its next step.
 function Session.stop(self: Session)
+	self.isStopped = self.isScanning
 	if self.isScanning and self.check ~= "" then
 		pcall(Program.finish, self.check)
 	end

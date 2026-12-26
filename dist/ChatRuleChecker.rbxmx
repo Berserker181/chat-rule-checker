@@ -250,7 +250,8 @@ end
 -- The keys are those of Report. Versions before 2.2.0 didn't tell equal lines in one script apart, so a list from then has
 -- the key for all of them.
 function Settings.isIgnored(self: Settings, key: string): boolean
-	return self.ignored[Settings.code(key)] == true
+	-- Mostly nothing is ignored, and a list can have thousands of problems.
+	return next(self.ignored) ~= nil and self.ignored[Settings.code(key)] == true
 end
 
 function Settings.ignore(self: Settings, keys: string | { string })
@@ -726,8 +727,14 @@ function Report.groupKey(finding): string
 	return finding.rule .. finding.why .. finding.todo
 end
 
--- Most urgent kinds first, and what is new first in each kind.
+-- Several parts of the page need the same groups, and with thousands of problems they take a while.
+local lastFindings, lastGroups = setmetatable({}, { __mode = "v" }) :: any, {} :: { Group }
+
+-- Most urgent kinds first, and what is new first in each kind. The same list gives the same groups again.
 function Report.group(findings): { Group }
+	if lastFindings.list == findings then
+		return lastGroups
+	end
 	local groups: { Group } = {}
 	local byKey: { [string]: Group } = {}
 	for _, finding in findings do
@@ -760,6 +767,7 @@ function Report.group(findings): { Group }
 		end
 		return position[a] < position[b]
 	end)
+	lastFindings.list, lastGroups = findings, groups
 	return groups
 end
 
@@ -785,12 +793,13 @@ function Report.number(findings)
 		local key = Report.key(findings[index])
 		count[key] = (count[key] or 0) + 1
 		findings[index].number = count[key]
+		findings[index].name = `{key}|={count[key]}`
 	end
 end
 
 -- The same as the key, but for one of several equal ones.
 function Report.exactKey(finding): string
-	return `{Report.key(finding)}|={finding.number or 1}`
+	return finding.name or `{Report.key(finding)}|={finding.number or 1}`
 end
 
 local CHANGES = { new = "NEW: ", back = "CAME BACK: ", changed = "CHANGED: " }
@@ -2063,6 +2072,7 @@ type Session = typeof(setmetatable({} :: {
 	calls: { all: number, open: number }, -- How many calls there are, and how many can lead anywhere.
 	count: number, -- How many scripts the program has.
 	isScanning: boolean?,
+	isStopped: boolean?, -- Whether the scan that runs should end.
 	-- What the list of findings doesn't know yet.
 	changed: Set,
 	isStale: boolean,
@@ -2271,7 +2281,9 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		return Program.check(self.check, self.revision, self.count, self.things.numbers, items, self.wishes)
 	end
 	local answer = ask()
-	pause()
+	if self.isStopped then
+		error("Stopped", 0) -- Not with `pause`: that waits for the next frame, each time after an answer.
+	end
 	self.ways = answer.ways or {}
 	-- Only this side knows what is in the game, and only the program knows the words for a problem. So it is asked a
 	-- second time if something is missing now that wasn't before. For that it doesn't have to check anything again.
@@ -2366,7 +2378,7 @@ function Session.scan(self: Session, step: (number) -> (), sent: (number, number
 	-- Ask this first, so that nobody waits for the reading if the program isn't there.
 	local check = Program.start()
 	local old: any = {}
-	self.isScanning = true
+	self.isScanning, self.isStopped = true, false
 	local ok, problem = pcall(function()
 		local found = Scanner.scan(function(found)
 			step(#found.known)
@@ -2389,7 +2401,7 @@ function Session.scan(self: Session, step: (number) -> (), sent: (number, number
 			step(#found.known)
 		end, true)
 	end)
-	self.isScanning = false
+	self.isScanning, self.isStopped = false, false
 	if ok then
 		check = old.check
 		for id, entry in old.tree do
@@ -2413,6 +2425,7 @@ end
 
 -- Ends a scan that waits for the program. The scan itself stops at its next step.
 function Session.stop(self: Session)
+	self.isStopped = self.isScanning
 	if self.isScanning and self.check ~= "" then
 		pcall(Program.finish, self.check)
 	end
@@ -4496,7 +4509,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		matching = shown
 		renderCount()
 		places, lastPlace = {}, 0
-		local groups = Report.group(shown)
+		local groups = Report.group(if #shown == #view.shown then view.shown else shown)
 		local kindsWithFix = 0
 		for order, group in groups do
 			if order <= kindsShown then

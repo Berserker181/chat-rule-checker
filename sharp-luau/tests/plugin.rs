@@ -17,7 +17,7 @@ fn with_plugin(plugin: &str, modules: &str, rest: &[&str]) -> String {
     let values: Vec<_> = names.iter().map(|name| format!("g.{name}")).collect();
     format!(
         "{studio}\nlocal function startPlugin(studio: any): any\nstudio.startHistory()\nlocal g = studio.globals\n\
-         local {}: any = {}\n{plugin}\n{modules}\nreturn P\nend\n{}",
+         local {}: any = {}\n{plugin}\n{modules}\nreturn P\nend\n{}\nreturn 'finished'",
         names.join(", "),
         values.join(", "),
         rest.join("\n")

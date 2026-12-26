@@ -123,8 +123,14 @@ function Report.groupKey(finding): string
 	return finding.rule .. finding.why .. finding.todo
 end
 
--- Most urgent kinds first, and what is new first in each kind.
+-- Several parts of the page need the same groups, and with thousands of problems they take a while.
+local lastFindings, lastGroups = setmetatable({}, { __mode = "v" }) :: any, {} :: { Group }
+
+-- Most urgent kinds first, and what is new first in each kind. The same list gives the same groups again.
 function Report.group(findings): { Group }
+	if lastFindings.list == findings then
+		return lastGroups
+	end
 	local groups: { Group } = {}
 	local byKey: { [string]: Group } = {}
 	for _, finding in findings do
@@ -157,6 +163,7 @@ function Report.group(findings): { Group }
 		end
 		return position[a] < position[b]
 	end)
+	lastFindings.list, lastGroups = findings, groups
 	return groups
 end
 
@@ -182,12 +189,13 @@ function Report.number(findings)
 		local key = Report.key(findings[index])
 		count[key] = (count[key] or 0) + 1
 		findings[index].number = count[key]
+		findings[index].name = `{key}|={count[key]}`
 	end
 end
 
 -- The same as the key, but for one of several equal ones.
 function Report.exactKey(finding): string
-	return `{Report.key(finding)}|={finding.number or 1}`
+	return finding.name or `{Report.key(finding)}|={finding.number or 1}`
 end
 
 local CHANGES = { new = "NEW: ", back = "CAME BACK: ", changed = "CHANGED: " }

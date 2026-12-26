@@ -505,7 +505,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		matching = shown
 		renderCount()
 		places, lastPlace = {}, 0
-		local groups = Report.group(shown)
+		local groups = Report.group(if #shown == #view.shown then view.shown else shown)
 		local kindsWithFix = 0
 		for order, group in groups do
 			if order <= kindsShown then

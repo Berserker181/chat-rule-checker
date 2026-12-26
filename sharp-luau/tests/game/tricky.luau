@@ -132,3 +132,4 @@ print(`{#cases - wrong} of {#cases} tricky cases right`)
 if wrong > 0 then
 	error("tricky cases failed", 0)
 end
+return "finished"
