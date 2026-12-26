@@ -4,6 +4,8 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 ## 2.2.0-dev (not released yet)
 
+- **The list stays calm while you type.** A half written line no longer makes a "script is broken" entry flash up.
+- **"Fix it" always shows the fix for the script as it is now**, and Cancel stops a check at once, also in the middle of it.
 - **"What wasn't checked"** says in one line what the checker couldn't look into, such as code that is made while the game runs, modules from Roblox's website, or a module that isn't in the game. Press it to see the places. A game without problems but with such gaps says "No problems found in what could be checked".
 - **Settings > Tidy up** also shows unused code, code that never runs, old functions and lines that look like a small mistake. It is off at first. These come last and don't count as problems.
 - **Each kind of problem says how sure the checker is.** Its technical name is under "Technical details", and a long way through many scripts is folded.

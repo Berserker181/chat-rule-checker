@@ -21,6 +21,8 @@ local VERSION = "unbuilt"
 -- How long to work before Studio gets a turn. Less for what happens while the person does something else.
 local SECONDS_PER_STEP, SECONDS_PER_QUIET_STEP = 0.03, 0.005
 -- How often to look for what Studio doesn't tell, such as a new name. Looking may take a tenth of the time at most.
+-- A script that is broken because somebody is in the middle of a line gets this long before the list tells.
+local SECONDS_BROKEN = 4
 local LOOK_EVERY, LOOK_SHARE = 3, 10
 -- What makes a model that was just added worth a warning.
 local MODEL_LABELS = { ["Hidden code"] = true, ["Hackable"] = true }
@@ -133,6 +135,22 @@ local function visible(): ({ any }, number)
 	return Report.holdBack(shown), ignored
 end
 
+-- Since when each broken script is broken. The ones that the list already tells of have 0.
+local brokenSince: { [any]: number } = {}
+
+-- How long the list should wait, because a script only just broke.
+local function patience(): number
+	local since, wait = {}, 0
+	for _, finding in session.findings do
+		if finding.rule == "broken-script" and finding.target then
+			since[finding.target] = brokenSince[finding.target] or os.clock()
+			wait = math.max(wait, since[finding.target] + SECONDS_BROKEN - os.clock())
+		end
+	end
+	brokenSince = since
+	return wait
+end
+
 -- Shows the list as it is now. `text` is the answer to what the person clicked, and `offer` something to do about it.
 -- An update that nobody asked for has only a note, so that it doesn't wipe an answer.
 local function show(text: string?, kind: string?, offer: any?, note: string?)
@@ -147,6 +165,10 @@ local function show(text: string?, kind: string?, offer: any?, note: string?)
 	table.sort(off, function(one, other)
 		return one.rule < other.rule
 	end)
+	patience()
+	for target in brokenSince do
+		brokenSince[target] = 0
+	end
 	local solved = 0
 	for _, finding in if session.changes then session.changes.solved else {} do
 		solved += if settingsStore:isOff(finding.rule) or isIgnored(finding) then 0 else 1
@@ -168,15 +190,16 @@ local function scan()
 	window.setBusy(true, nil, "Reading...")
 	local breathe = newBreather(SECONDS_PER_STEP)
 	local ok, problem = pcall(session.scan, session, function(count)
-		if breathe() then
+		if breathe() and not cancelled then
 			window.setBusy(true, nil, `Reading... {count} scripts so far`)
-			stopIfCancelled()
 		end
+		stopIfCancelled()
 	end, function(sent, all)
 		stopIfCancelled()
 		window.setBusy(true, sent / math.max(all, 1), `Checking... {sent} of {all} scripts sent`)
 	end)
 	if not ok then
+		problem = if cancelled then STOPPED else problem -- The program says it in other words.
 		error(tostring(problem) .. (if session:isEmpty() then "" else " The results below are from the check before."), 0)
 	end
 	show()
@@ -310,6 +333,7 @@ window = Window.new(widget, cleaner, {
 	cancel = function()
 		cancelled = true
 		window.setBusy(true, nil, "Stopping...")
+		session:stop()
 	end,
 	undo = function()
 		move(true)
@@ -318,6 +342,18 @@ window = Window.new(widget, cleaner, {
 		move(false)
 	end,
 	open = openPlace,
+	-- Brings the list up to date if this problem's script changed since. Returns false if it did that.
+	freshen = function(finding): boolean
+		local wasCurrent = true
+		run(function()
+			if not session:isCurrent(finding) and not isPlaying() then
+				wasCurrent = false
+				session:update({})
+				show("This script changed since the check. The list is up to date again.", "info")
+			end
+		end)
+		return wasCurrent
+	end,
 	fix = fix,
 	askAI = function(place)
 		local source = Scanner.read(place.target)
@@ -503,8 +539,10 @@ if RunService:IsRunning() then
 else
 	local missed: { [Instance]: boolean } = {}
 	local isAway, nextLook = false, 0
+	local isHeld = false -- Whether there is news that isn't shown yet.
 	-- Brings the list up to date, if nothing else is going on. What can't be done now is done at the next look.
-	local function catchUp()
+	local catchUp
+	function catchUp()
 		if busy or session:isEmpty() or not settingsStore:get("watch") or os.clock() < nextLook or RunService:IsRunning() then
 			return
 		end
@@ -518,8 +556,13 @@ else
 			if ok and isAway then
 				window.hush() -- It says that the program is gone, but the program is back.
 			end
-			if ok and (updated or isAway) then
+			isHeld = isHeld or (ok and (updated or isAway))
+			local wait = if isHeld then patience() else 0
+			if isHeld and wait <= 0 then
+				isHeld = false
 				show(nil, nil, nil, "Updated.")
+			elseif isHeld then
+				task.delay(wait, catchUp)
 			end
 		end, true)
 		-- Waiting for a program that isn't there is no work, and must not put off the look that finds it again.

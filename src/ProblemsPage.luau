@@ -224,8 +224,11 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 				setPreview(true)
 			end
 			controls.button("Fix it", "button", buttons, 1, function()
-				setPreview(true)
-				controls.reveal(area)
+				isPreviewing[key] = true -- For the new list, if there has to be one.
+				if actions.freshen(finding) then
+					setPreview(true)
+					controls.reveal(area)
+				end
 			end, "Shows what will change. Nothing is changed yet.")
 		end
 		if place.line and finding.script then

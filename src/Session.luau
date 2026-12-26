@@ -47,6 +47,7 @@ export type Session = typeof(setmetatable({} :: {
 	gaps: { any }, -- What the program couldn't look into, by reason.
 	calls: { all: number, open: number }, -- How many calls there are, and how many can lead anywhere.
 	count: number, -- How many scripts the program has.
+	isScanning: boolean?,
 	-- What the list of findings doesn't know yet.
 	changed: Set,
 	isStale: boolean,
@@ -255,6 +256,7 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		return Program.check(self.check, self.revision, self.count, self.things.numbers, items, self.wishes)
 	end
 	local answer = ask()
+	pause()
 	self.ways = answer.ways or {}
 	-- Only this side knows what is in the game, and only the program knows the words for a problem. So it is asked a
 	-- second time if something is missing now that wasn't before. For that it doesn't have to check anything again.
@@ -349,6 +351,7 @@ function Session.scan(self: Session, step: (number) -> (), sent: (number, number
 	-- Ask this first, so that nobody waits for the reading if the program isn't there.
 	local check = Program.start()
 	local old: any = {}
+	self.isScanning = true
 	local ok, problem = pcall(function()
 		local found = Scanner.scan(function(found)
 			step(#found.known)
@@ -371,6 +374,7 @@ function Session.scan(self: Session, step: (number) -> (), sent: (number, number
 			step(#found.known)
 		end, true)
 	end)
+	self.isScanning = false
 	if ok then
 		check = old.check
 		for id, entry in old.tree do
@@ -390,6 +394,19 @@ function Session.scan(self: Session, step: (number) -> (), sent: (number, number
 	if not ok then
 		error(problem, 0)
 	end
+end
+
+-- Ends a scan that waits for the program. The scan itself stops at its next step.
+function Session.stop(self: Session)
+	if self.isScanning and self.check ~= "" then
+		pcall(Program.finish, self.check)
+	end
+end
+
+-- Whether the script still has the text that this problem was found in.
+function Session.isCurrent(self: Session, finding: any): boolean
+	local item: Known? = finding.item
+	return item == nil or (self.known[finding.script] == item and Scanner.read(item.target) == item.source)
 end
 
 function Session.isEmpty(self: Session): boolean
@@ -667,6 +684,8 @@ function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?):
 	local batch: { Change } = {}
 	local wasRestarted = false
 	local reason: string? = nil
+	-- What the person saw before they agreed. For many at once they only saw how many there are.
+	local seen = if #findings == 1 then Fixes.preview(findings[1].edits) else nil
 
 	local function writeRound(round: { any }, good: { boolean }, why: { string }, changed: { [Instance]: boolean })
 		for index, finding in round do
@@ -686,6 +705,10 @@ function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?):
 		local round, ids, placeOf = {}, {}, {}
 		for _, finding in self.findings do
 			if finding.fixable and wanted[Report.exactKey(finding)] then
+				if seen and Fixes.preview(finding.edits) ~= seen then
+					reason = "the script changed, and the fix with it. Look at the new one first."
+					continue
+				end
 				local place = placeOf[finding.script] or #round + 1
 				-- Equal ones are fixed from the last to the first, because the ones after a solved one get another number.
 				if not round[place] or finding.number > round[place].number then
