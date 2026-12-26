@@ -28,7 +28,6 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	local kindsShown = KINDS_SHOWN
 	-- Which fixes are being looked at. An update of the list must not close them.
 	local isPreviewing: { [string]: boolean } = {}
-	local countOfKey: { [string]: number } = {}
 	local matching: { any } = {} -- The findings that fit the filter.
 	local selectionOn = false
 	local render, renderResults, renderFilters
@@ -48,7 +47,8 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	local top = controls.area(page, 3, 4)
 	local headline = controls.title("", top, 1, "head")
 	local coverage = controls.small("", top, 2)
-	local tools = controls.area(top, 3, 16, true)
+	local sinceLine = controls.small("", top, 3)
+	local tools = controls.area(top, 4, 16, true)
 	local reportBox
 	local undoButton = controls.quiet("Undo last fix", tools, 1, actions.undo, "Puts back the text from before the last fix")
 	local redoButton = controls.quiet("Redo", tools, 2, actions.redo, "Does the fix again that you just undid")
@@ -56,7 +56,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		controls.selectAll(reportBox, actions.report(matching))
 		say("Press Ctrl+C (Cmd+C on Mac) to copy the report.")
 	end, "The problems on this page as text, to send to somebody")
-	reportBox = controls.box(top, 4)
+	reportBox = controls.box(top, 5)
 
 	local advice = controls.area(page, 4, 0)
 
@@ -115,7 +115,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		local finding = place.finding
 		local area = controls.area(parent, order, 4)
 		controls.divider(area, 0)
-		controls.link((if finding.new then "NEW: " else "") .. Report.placeText(place), area, 1, function()
+		controls.link(Report.changeText(finding) .. Report.placeText(place), area, 1, function()
 			actions.open(place)
 		end, if place.line then "Open the script at this line" else "Select it in the Explorer")
 		if finding.note then
@@ -142,10 +142,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		end
 		if finding.fixable then
 			local confirm: any = nil
-			-- The same code can be in a script twice.
-			local key = Report.key(finding)
-			countOfKey[key] = (countOfKey[key] or 0) + 1
-			key ..= "#" .. countOfKey[key]
+			local key = Report.exactKey(finding)
 			local setPreview
 			function setPreview(on: boolean)
 				isPreviewing[key] = if on then true else nil
@@ -363,7 +360,6 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	function renderResults()
 		controls.hideTip()
 		look.clear(results)
-		table.clear(countOfKey)
 		local shown, fixable = {}, {}
 		for _, finding in view.shown do
 			if Report.matches(finding, filter) then
@@ -448,7 +444,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		if new > 0 then
 			controls.chip(`New {new}`, chips, 3, filter.new, nil, function()
 				choose({ new = true })
-			end, "Problems that came since the first check")
+			end, "Problems that came since the last check")
 		end
 		if fixable > 0 then
 			controls.chip(`Can be fixed {fixable}`, chips, 4, filter.fixable == true, nil, function()
@@ -519,6 +515,8 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		local hasProblems = #view.shown > 0
 		headline.Text = Report.headline(view.shown)
 		coverage.Text = (if view.note then view.note .. " " else "") .. Report.coverage(view.shown, view.scripts, view.unread)
+		local since = Report.since(view.shown, view.solved)
+		sinceLine.Text, sinceLine.Visible = since or "", since ~= nil
 		undoButton.Visible, redoButton.Visible, copyButton.Visible = view.undo > 0, view.redo > 0, hasProblems
 		tools.Visible = undoButton.Visible or redoButton.Visible or hasProblems
 		reportBox.Visible = false
@@ -549,7 +547,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		local arrived, new = {}, {}
 		for _, finding in view.shown do
 			if finding.new then
-				local key = Report.key(finding)
+				local key = Report.exactKey(finding)
 				new[key] = true
 				if not newBefore[key] then
 					table.insert(arrived, finding)

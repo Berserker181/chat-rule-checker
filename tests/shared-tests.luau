@@ -35,6 +35,84 @@ do
 		for _ in keys do count += 1 end
 		equal(count, 4)
 	end)
+	test("unit", "equal lines get numbers from top to bottom, and a problem without one stands for itself", function()
+		local list = { finding({ line = 9 }), finding({ line = 2 }), finding({ line = 5, code = "y()" }) }
+		P.Report.number(list)
+		equal({ list[1].number, list[2].number, list[3].number }, { 2, 1, 1 })
+		assert(P.Report.exactKey(list[1]) ~= P.Report.exactKey(list[2]))
+		equal(P.Report.key(list[1]), P.Report.key(list[2]))
+	end)
+
+	-- Changes
+	-- `text` is what the script holds: one letter for each line. Upper case letters are problems.
+	local function listOf(text: string, more: any?): { any }
+		local item, list = { source = table.concat(string.split(text, ""), "\n") }, {}
+		for line = 1, #text do
+			local letter = string.sub(text, line, line)
+			if string.find(letter, "%u") then
+				local one = finding({ script = 1, item = item, line = line, code = letter })
+				for key, value in more or {} do one[key] = value end
+				table.insert(list, one)
+			end
+		end
+		P.Report.number(list)
+		return list
+	end
+	-- What is said about each problem after these texts, and how many are solved. A text with "!" comes from the button.
+	local function follow(texts: { string }): string
+		local changes, last = nil :: any, nil :: any
+		for _, text in texts do
+			local pressed = string.sub(text, 1, 1) == "!"
+			last = listOf((string.gsub(text, "!", "")))
+			changes = P.Changes.compare(changes, last, {}, function() return false end, pressed)
+		end
+		local words = {}
+		for _, one in last do table.insert(words, one.code .. (if one.change then "=" .. one.change else "")) end
+		return `{table.concat(words, " ")} -{#changes.solved}`
+	end
+	for _, case in {
+		{ "nothing is new at first", { "!aBcD" }, "B D -0" },
+		{ "what comes is new until the next check", { "!aB", "aBC" }, "B C=new -0" },
+		{ "a check takes the marks away", { "!aB", "aBC", "!aBC" }, "B C -0" },
+		{ "what goes is solved", { "!aBC", "aB" }, "B -1" },
+		{ "a solved problem that returns came back", { "!aBC", "aB", "aBC" }, "B C=back -0" },
+		{ "it came back after another check too", { "!aBC", "!aB", "aBC" }, "B C=back -0" },
+		{ "a line that is written differently is changed, not new and solved", { "!aBc", "aDc" }, "D=changed -0" },
+		{ "a changed one that is changed back is as before", { "!aBc", "aDc", "aBc" }, "B -0" },
+		{ "a new one that is changed stays new", { "!ac", "aBc", "aDc" }, "D=new -0" },
+		{ "only what is in the text that was written can be a changed one", { "!Babc", "BabD" }, "B D=new -0" },
+		{ "two equal lines are two problems", { "!Bab", "BaB" }, "B B=new -0" },
+		{ "solving one of two equal lines leaves one", { "!BaB", "aB" }, "B -1" },
+		{ "the second of two equal lines can come back", { "!BaB", "Ba", "BaB" }, "B B=back -0" },
+	} do
+		test("unit", "changes: " .. (case[1] :: string), function() equal(follow(case[2] :: any), case[3]) end)
+	end
+	test("unit", "changes: a script with another name keeps what is known about its problems", function()
+		local changes = P.Changes.compare(nil, listOf("aB"), {}, function() return false end, true)
+		local later = listOf("aBC")
+		changes = P.Changes.compare(changes, later, {}, function() return false end, false)
+		later = listOf("aBC", { where = "A.Renamed" })
+		changes = P.Changes.compare(changes, later, {}, function() return false end, false)
+		equal({ later[1].change or "", later[2].change, #changes.solved }, { "", "new", 0 })
+	end)
+	test("unit", "changes: what can't be known right now is neither solved nor back", function()
+		local function no() return false end
+		local changes = P.Changes.compare(nil, listOf("aBC"), {}, no, true)
+		changes = P.Changes.compare(changes, {}, {}, function() return true end, false)
+		equal(#changes.solved, 0)
+		local later = listOf("aBC")
+		changes = P.Changes.compare(changes, later, {}, no, false)
+		equal({ later[1].change or "", later[2].change or "", #changes.solved }, { "", "", 0 })
+		-- What is held back is known, but not shown.
+		changes = P.Changes.compare(changes, {}, listOf("aBC"), no, false)
+		equal(#changes.solved, 0)
+	end)
+	test("unit", "changes are told in one line, and nothing if there are none", function()
+		local list = { finding({ change = "new" }), finding({ change = "new" }), finding({ change = "back" }), finding({}) }
+		equal(P.Report.since(list, 3), "Since the last check: 2 new, 1 came back, 3 solved.")
+		equal(P.Report.since({ finding({ change = "changed" }) }, 0), "Since the last check: 1 changed.")
+		equal(P.Report.since({ finding({}) }, 0), nil)
+	end)
 	test("unit", "problems are grouped, most urgent first", function()
 		local groups = P.Report.group({ finding({ rule = "a", label = "Check this" }), finding({ rule = "b", label = "Fix this" }), finding({ rule = "a", label = "Check this" }) })
 		equal({ groups[1].label, #groups[1].places, groups[2].label, #groups[2].places }, { "Fix this", 1, "Check this", 2 })

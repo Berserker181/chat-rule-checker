@@ -4,6 +4,7 @@
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local ScriptEditorService = game:GetService("ScriptEditorService")
 
+local Changes = require("./Changes")
 local Fixes = require("./Fixes")
 local Objects = require("./Objects")
 local Paths = require("./Paths")
@@ -57,8 +58,7 @@ export type Session = typeof(setmetatable({} :: {
 
 	events: { Program.Item }, -- From the last playtest.
 	findings: { any },
-	late: { [string]: boolean }, -- Findings for a text that changed since, by key: whether they were new.
-	checked: boolean, -- Whether there was a check before, so that something can be new.
+	changes: Changes.Changes?, -- How they compare with the ones before. Empty before the first check.
 	scripts: number,
 	unread: number,
 	done: { Batch }, -- For undo.
@@ -77,8 +77,8 @@ end
 
 function Session.new(): Session
 	local self = newScan()
-	self.events, self.findings, self.checked, self.scripts, self.unread, self.done, self.undone = {}, {}, false, 0, 0, {}, {}
-	self.steps, self.lastStep, self.late = {}, 0, {}
+	self.events, self.findings, self.changes, self.scripts, self.unread, self.done, self.undone = {}, {}, nil, 0, 0, {}, {}
+	self.steps, self.lastStep = {}, 0
 	self.interpreter, self.looksForNames = "balanced", false
 	self.idOf, self.lastId, self.lastText, self.twins, self.gone = {}, 0, 0, {}, {}
 	return setmetatable(self, Session) :: any
@@ -261,10 +261,6 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		self.missing = missing
 		answer = ask()
 	end
-	local before = self.late
-	for _, finding in self.findings do
-		before[Report.key(finding)] = finding.new
-	end
 	-- The person can go on typing while the program works. What it says about an older text could be at another line
 	-- by now, or solved, so it is left out, and the next look asks again.
 	local isSame: { [Known]: boolean } = {}
@@ -283,7 +279,7 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		end
 		return not isSame[item]
 	end
-	local findings, late = {}, {}
+	local findings = {}
 	for _, finding in answer.findings do
 		local item = self.known[finding.script]
 		local isOld = isLate(finding)
@@ -299,16 +295,17 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		end
 		-- A script with odd bytes was sent with question marks instead, so its fix would damage it.
 		finding.fixable = finding.edits ~= nil and item ~= nil and Paths.clean(item.source) == item.source
-		local key = Report.key(finding)
-		local wasNew = before[key]
-		finding.new = self.checked and (wasNew == nil or (wasNew and not started))
 		if not isOld then
 			table.insert(findings, finding)
-		elseif wasNew ~= nil then
-			late[key] = finding.new
 		end
 	end
-	self.checked, self.isStale, self.late = true, false, late
+	Report.number(answer.findings)
+	-- Nobody knows what became of a problem in a text that just changed.
+	self.changes = Changes.compare(self.changes, findings, {}, function(finding)
+		local item = self.known[finding.script]
+		return item ~= nil and isLate({ script = finding.script, text = item.text })
+	end, started == true)
+	self.isStale = false
 	self.findings, self.scripts, self.unread = findings, answer.scripts, 0
 	for _, item in findings do
 		self.unread += if item.rule == "unread-script" then 1 else 0
@@ -635,10 +632,9 @@ end
 -- What was fixed until then stays, and can be undone. Returns how many were fixed, what went wrong, and the first reason
 -- why a fix wasn't made, as the end of a sentence.
 function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?): (number, any, string?)
-	local wanted: { [string]: number } = {}
+	local wanted: { [string]: boolean } = {}
 	for _, finding in findings do
-		local key = Report.key(finding)
-		wanted[key] = (wanted[key] or 0) + 1
+		wanted[Report.exactKey(finding)] = true
 	end
 	local batch: { Change } = {}
 	local wasRestarted = false
@@ -649,7 +645,7 @@ function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?):
 			if step then
 				step(#batch)
 			end
-			wanted[Report.key(finding)] -= 1
+			wanted[Report.exactKey(finding)] = nil
 			reason = reason or (if good[index] then nil else why[index])
 			local change = if good[index] then fixOne(self, finding) else nil
 			if change then
@@ -659,12 +655,14 @@ function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?):
 		end
 	end
 	local function fixRound(): boolean
-		local round, ids, seen = {}, {}, {}
+		local round, ids, placeOf = {}, {}, {}
 		for _, finding in self.findings do
-			if finding.fixable and not seen[finding.script] and (wanted[Report.key(finding)] or 0) > 0 then
-				seen[finding.script] = true
-				table.insert(round, finding)
-				table.insert(ids, finding.id)
+			if finding.fixable and wanted[Report.exactKey(finding)] then
+				local place = placeOf[finding.script] or #round + 1
+				-- Equal ones are fixed from the last to the first, because the ones after a solved one get another number.
+				if not round[place] or finding.number > round[place].number then
+					placeOf[finding.script], round[place], ids[place] = place, finding, finding.id
+				end
 			end
 		end
 		if #round == 0 then

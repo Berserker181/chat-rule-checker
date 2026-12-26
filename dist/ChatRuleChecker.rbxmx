@@ -246,6 +246,8 @@ function Settings.set(self: Settings, name: string, value: any)
 	write(self, KEY, self.values)
 end
 
+-- The keys are those of Report. Versions before 2.2.0 didn't tell equal lines in one script apart, so a list from then has
+-- the key for all of them.
 function Settings.isIgnored(self: Settings, key: string): boolean
 	return self.ignored[Settings.code(key)] == true
 end
@@ -701,6 +703,52 @@ function Report.key(finding): string
 	return if (finding.twin or 1) > 1 then `{key}|#{finding.twin}` else key
 end
 
+-- Numbers the problems that have the same key, such as two equal lines in one script, from top to bottom.
+function Report.number(findings)
+	local order = table.create(#findings)
+	for index in findings do
+		order[index] = index
+	end
+	table.sort(order, function(one, other)
+		local first, second = findings[one].line or 0, findings[other].line or 0
+		return if first ~= second then first < second else one < other
+	end)
+	local count: { [string]: number } = {}
+	for _, index in order do
+		local key = Report.key(findings[index])
+		count[key] = (count[key] or 0) + 1
+		findings[index].number = count[key]
+	end
+end
+
+-- The same as the key, but for one of several equal ones.
+function Report.exactKey(finding): string
+	return `{Report.key(finding)}|={finding.number or 1}`
+end
+
+local CHANGES = { new = "NEW: ", back = "CAME BACK: ", changed = "CHANGED: " }
+-- What stands before the place of a problem that wasn't there at the last check, or not like this.
+function Report.changeText(finding): string
+	return CHANGES[finding.change] or ""
+end
+
+-- What happened since the person pressed the button, or nil if nothing did. `solved` is how many problems are gone.
+function Report.since(findings, solved: number): string?
+	local count = { new = 0, back = 0, changed = 0 }
+	for _, finding in findings do
+		if finding.change then
+			count[finding.change] += 1
+		end
+	end
+	local parts = {}
+	for _, part in { { count.new, "new" }, { count.back, "came back" }, { solved, "solved" }, { count.changed, "changed" } } :: { any } do
+		if part[1] > 0 then
+			table.insert(parts, `{part[1]} {part[2]}`)
+		end
+	end
+	return if #parts > 0 then `Since the last check: {table.concat(parts, ", ")}.` else nil
+end
+
 -- Which findings to show. `text` is looked for in everything a person can read about a finding. `labels` and
 -- `label` both have to fit, if they are there. `only` is one script.
 type Filter = { text: string, label: string?, labels: { string }?, inside: { Instance }?, only: Instance?, new: boolean, fixable: boolean? }
@@ -929,6 +977,169 @@ function Report.askAI(source: string, finding, sourceOf: (any) -> string?): stri
 end
 
 return Report
+end)()
+
+local ChangesModule = (function()
+-- Compares each list of problems with the ones before: what is new, what came back, what is only written differently
+-- now, and what is solved. It goes by Report.exactKey, the same name that ignoring a problem uses.
+
+local Report = ReportModule
+
+local Changes = {}
+
+-- How many names are remembered, for what comes back later.
+local MOST_SEEN = 20000
+
+-- What is known about one problem. `origin` is its name at the last check, if it was there then.
+type Record = { finding: any, change: string?, origin: string? }
+type Changes = {
+	records: { [string]: Record }, -- What is there now, by name.
+	base: { [string]: any }, -- What was there when the person pressed the button.
+	seen: { [string]: boolean }, -- Everything that was ever there.
+	count: number, -- How many of these.
+	solved: { any }, -- What was in `base` and is gone.
+}
+
+-- The lines that are different in two texts: from where, and up to where in each. Everything around them is the same.
+local function difference(old: string, new: string): (number, number, number)
+	local before, after = string.split(old, "\n"), string.split(new, "\n")
+	local first, last = 1, 0
+	local most = math.min(#before, #after)
+	while first <= most and before[first] == after[first] do
+		first += 1
+	end
+	while last <= most - first and before[#before - last] == after[#after - last] do
+		last += 1
+	end
+	return first, #before - last, #after - last
+end
+
+-- Something is the same problem in other words if its own line was written again, or if only its script has another name.
+local function pair(gone: { Record }, came: { any }, join: (Record, any) -> ())
+	local byPlace: { [any]: { [string]: { Record } } } = {}
+	local function placeOf(finding: any): any
+		return finding.script or finding.target or ""
+	end
+	local function byLine(one: any, other: any): boolean
+		return (one.line or 0) < (other.line or 0)
+	end
+	table.sort(gone, function(one, other)
+		return byLine(one.finding, other.finding)
+	end)
+	table.sort(came, byLine)
+	for _, record in gone do
+		local place = placeOf(record.finding)
+		byPlace[place] = byPlace[place] or {}
+		byPlace[place][record.finding.rule] = byPlace[place][record.finding.rule] or {}
+		table.insert(byPlace[place][record.finding.rule], record)
+	end
+	local lastOld, lastNew, first, oldEnd, newEnd = nil, nil, 0, 0, 0
+	local function isSame(old: any, new: any): boolean
+		if not old.item or not new.item then
+			return old.item == new.item -- Not about a text, and it is the same thing in the game.
+		elseif old.item.source == new.item.source then
+			return old.line == new.line and old.code == new.code
+		end
+		-- Mostly many problems of the same two texts.
+		if old.item ~= lastOld or new.item ~= lastNew then
+			lastOld, lastNew = old.item, new.item
+			first, oldEnd, newEnd = difference(old.item.source, new.item.source)
+		end
+		local before, after = old.line or 0, new.line or 0
+		return before >= first and before <= oldEnd and after >= first and after <= newEnd
+	end
+	for _, finding in came do
+		local list = (byPlace[placeOf(finding)] or {})[finding.rule] or {}
+		for index, record in list do
+			if isSame(record.finding, finding) then
+				table.remove(list, index)
+				join(record, finding)
+				break
+			end
+		end
+	end
+end
+
+-- Compares the list with `old`, and sets the `change` of each finding: "new", "back", "changed" or nothing. `kept` are
+-- problems that are there, but not on the list now. `isOpen` tells whether nobody can know right now if a problem that
+-- is missing is still there. `pressed` means that the person asked for this check, so the marks from before go away.
+function Changes.compare(old: Changes?, list: { any }, kept: { any }, isOpen: (any) -> boolean, pressed: boolean): Changes
+	local before: { [string]: Record } = if old then old.records else {}
+	local base: { [string]: any } = if old then old.base else {}
+	local seen, count = if old then old.seen else {}, if old then old.count else 0
+	if pressed then
+		local fresh: { [string]: Record } = {}
+		base = {}
+		for key, record in before do
+			fresh[key], base[key] = { finding = record.finding, origin = key }, record.finding
+		end
+		before = fresh
+	end
+	local records: { [string]: Record } = {}
+	local came = {}
+	for _, all in { list, kept } do
+		for _, finding in all do
+			local key = Report.exactKey(finding)
+			local known = before[key]
+			if not old then
+				records[key], base[key] = { finding = finding, origin = key }, finding
+			elseif known then
+				records[key] = { finding = finding, change = known.change, origin = known.origin }
+			else
+				table.insert(came, finding)
+			end
+		end
+	end
+	local gone = {}
+	for key, record in before do
+		if records[key] then
+			continue
+		elseif isOpen(record.finding) then
+			records[key] = record
+		else
+			table.insert(gone, record)
+		end
+	end
+	if #came > 0 then
+		pair(gone, came, function(record, finding)
+			local key = Report.exactKey(finding)
+			local isRenamed = finding.item == nil or finding.item.source == record.finding.item.source
+			local change: string? = record.change or (if isRenamed then nil else "changed")
+			if change == "changed" and record.origin == key then
+				change = nil -- As it was at the last check.
+			end
+			records[key] = { finding = finding, change = change, origin = record.origin }
+		end)
+		for _, finding in came do
+			local key = Report.exactKey(finding)
+			records[key] = records[key] or { finding = finding, change = if seen[key] then "back" else "new", origin = if base[key] then key else nil }
+		end
+	end
+	if count > MOST_SEEN then
+		seen, count = {}, 0
+	end
+	local isThere: { [string]: boolean } = {}
+	for key, record in records do
+		record.finding.change = record.change
+		record.finding.new = record.change == "new" or record.change == "back"
+		if record.origin then
+			isThere[record.origin] = true
+		end
+		if not seen[key] then
+			seen[key] = true
+			count += 1
+		end
+	end
+	local solved = {}
+	for key, finding in base do
+		if not isThere[key] then
+			table.insert(solved, finding)
+		end
+	end
+	return { records = records, base = base, seen = seen, count = count, solved = solved }
+end
+
+return Changes
 end)()
 
 local ObjectsModule = (function()
@@ -1579,6 +1790,7 @@ local SessionModule = (function()
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local ScriptEditorService = game:GetService("ScriptEditorService")
 
+local Changes = ChangesModule
 local Fixes = FixesModule
 local Objects = ObjectsModule
 local Paths = PathsModule
@@ -1632,8 +1844,7 @@ type Session = typeof(setmetatable({} :: {
 
 	events: { any }, -- From the last playtest.
 	findings: { any },
-	late: { [string]: boolean }, -- Findings for a text that changed since, by key: whether they were new.
-	checked: boolean, -- Whether there was a check before, so that something can be new.
+	changes: any?, -- How they compare with the ones before. Empty before the first check.
 	scripts: number,
 	unread: number,
 	done: { Batch }, -- For undo.
@@ -1652,8 +1863,8 @@ end
 
 function Session.new(): Session
 	local self = newScan()
-	self.events, self.findings, self.checked, self.scripts, self.unread, self.done, self.undone = {}, {}, false, 0, 0, {}, {}
-	self.steps, self.lastStep, self.late = {}, 0, {}
+	self.events, self.findings, self.changes, self.scripts, self.unread, self.done, self.undone = {}, {}, nil, 0, 0, {}, {}
+	self.steps, self.lastStep = {}, 0
 	self.interpreter, self.looksForNames = "balanced", false
 	self.idOf, self.lastId, self.lastText, self.twins, self.gone = {}, 0, 0, {}, {}
 	return setmetatable(self, Session) :: any
@@ -1836,10 +2047,6 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		self.missing = missing
 		answer = ask()
 	end
-	local before = self.late
-	for _, finding in self.findings do
-		before[Report.key(finding)] = finding.new
-	end
 	-- The person can go on typing while the program works. What it says about an older text could be at another line
 	-- by now, or solved, so it is left out, and the next look asks again.
 	local isSame: { [Known]: boolean } = {}
@@ -1858,7 +2065,7 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		end
 		return not isSame[item]
 	end
-	local findings, late = {}, {}
+	local findings = {}
 	for _, finding in answer.findings do
 		local item = self.known[finding.script]
 		local isOld = isLate(finding)
@@ -1874,16 +2081,17 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		end
 		-- A script with odd bytes was sent with question marks instead, so its fix would damage it.
 		finding.fixable = finding.edits ~= nil and item ~= nil and Paths.clean(item.source) == item.source
-		local key = Report.key(finding)
-		local wasNew = before[key]
-		finding.new = self.checked and (wasNew == nil or (wasNew and not started))
 		if not isOld then
 			table.insert(findings, finding)
-		elseif wasNew ~= nil then
-			late[key] = finding.new
 		end
 	end
-	self.checked, self.isStale, self.late = true, false, late
+	Report.number(answer.findings)
+	-- Nobody knows what became of a problem in a text that just changed.
+	self.changes = Changes.compare(self.changes, findings, {}, function(finding)
+		local item = self.known[finding.script]
+		return item ~= nil and isLate({ script = finding.script, text = item.text })
+	end, started == true)
+	self.isStale = false
 	self.findings, self.scripts, self.unread = findings, answer.scripts, 0
 	for _, item in findings do
 		self.unread += if item.rule == "unread-script" then 1 else 0
@@ -2210,10 +2418,9 @@ end
 -- What was fixed until then stays, and can be undone. Returns how many were fixed, what went wrong, and the first reason
 -- why a fix wasn't made, as the end of a sentence.
 function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?): (number, any, string?)
-	local wanted: { [string]: number } = {}
+	local wanted: { [string]: boolean } = {}
 	for _, finding in findings do
-		local key = Report.key(finding)
-		wanted[key] = (wanted[key] or 0) + 1
+		wanted[Report.exactKey(finding)] = true
 	end
 	local batch: { Change } = {}
 	local wasRestarted = false
@@ -2224,7 +2431,7 @@ function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?):
 			if step then
 				step(#batch)
 			end
-			wanted[Report.key(finding)] -= 1
+			wanted[Report.exactKey(finding)] = nil
 			reason = reason or (if good[index] then nil else why[index])
 			local change = if good[index] then fixOne(self, finding) else nil
 			if change then
@@ -2234,12 +2441,14 @@ function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?):
 		end
 	end
 	local function fixRound(): boolean
-		local round, ids, seen = {}, {}, {}
+		local round, ids, placeOf = {}, {}, {}
 		for _, finding in self.findings do
-			if finding.fixable and not seen[finding.script] and (wanted[Report.key(finding)] or 0) > 0 then
-				seen[finding.script] = true
-				table.insert(round, finding)
-				table.insert(ids, finding.id)
+			if finding.fixable and wanted[Report.exactKey(finding)] then
+				local place = placeOf[finding.script] or #round + 1
+				-- Equal ones are fixed from the last to the first, because the ones after a solved one get another number.
+				if not round[place] or finding.number > round[place].number then
+					placeOf[finding.script], round[place], ids[place] = place, finding, finding.id
+				end
 			end
 		end
 		if #round == 0 then
@@ -3529,7 +3738,6 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	local kindsShown = KINDS_SHOWN
 	-- Which fixes are being looked at. An update of the list must not close them.
 	local isPreviewing: { [string]: boolean } = {}
-	local countOfKey: { [string]: number } = {}
 	local matching: { any } = {} -- The findings that fit the filter.
 	local selectionOn = false
 	local render, renderResults, renderFilters
@@ -3549,7 +3757,8 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	local top = controls.area(page, 3, 4)
 	local headline = controls.title("", top, 1, "head")
 	local coverage = controls.small("", top, 2)
-	local tools = controls.area(top, 3, 16, true)
+	local sinceLine = controls.small("", top, 3)
+	local tools = controls.area(top, 4, 16, true)
 	local reportBox
 	local undoButton = controls.quiet("Undo last fix", tools, 1, actions.undo, "Puts back the text from before the last fix")
 	local redoButton = controls.quiet("Redo", tools, 2, actions.redo, "Does the fix again that you just undid")
@@ -3557,7 +3766,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		controls.selectAll(reportBox, actions.report(matching))
 		say("Press Ctrl+C (Cmd+C on Mac) to copy the report.")
 	end, "The problems on this page as text, to send to somebody")
-	reportBox = controls.box(top, 4)
+	reportBox = controls.box(top, 5)
 
 	local advice = controls.area(page, 4, 0)
 
@@ -3616,7 +3825,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		local finding = place.finding
 		local area = controls.area(parent, order, 4)
 		controls.divider(area, 0)
-		controls.link((if finding.new then "NEW: " else "") .. Report.placeText(place), area, 1, function()
+		controls.link(Report.changeText(finding) .. Report.placeText(place), area, 1, function()
 			actions.open(place)
 		end, if place.line then "Open the script at this line" else "Select it in the Explorer")
 		if finding.note then
@@ -3643,10 +3852,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		end
 		if finding.fixable then
 			local confirm: any = nil
-			-- The same code can be in a script twice.
-			local key = Report.key(finding)
-			countOfKey[key] = (countOfKey[key] or 0) + 1
-			key ..= "#" .. countOfKey[key]
+			local key = Report.exactKey(finding)
 			local setPreview
 			function setPreview(on: boolean)
 				isPreviewing[key] = if on then true else nil
@@ -3864,7 +4070,6 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	function renderResults()
 		controls.hideTip()
 		look.clear(results)
-		table.clear(countOfKey)
 		local shown, fixable = {}, {}
 		for _, finding in view.shown do
 			if Report.matches(finding, filter) then
@@ -3949,7 +4154,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		if new > 0 then
 			controls.chip(`New {new}`, chips, 3, filter.new, nil, function()
 				choose({ new = true })
-			end, "Problems that came since the first check")
+			end, "Problems that came since the last check")
 		end
 		if fixable > 0 then
 			controls.chip(`Can be fixed {fixable}`, chips, 4, filter.fixable == true, nil, function()
@@ -4020,6 +4225,8 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		local hasProblems = #view.shown > 0
 		headline.Text = Report.headline(view.shown)
 		coverage.Text = (if view.note then view.note .. " " else "") .. Report.coverage(view.shown, view.scripts, view.unread)
+		local since = Report.since(view.shown, view.solved)
+		sinceLine.Text, sinceLine.Visible = since or "", since ~= nil
 		undoButton.Visible, redoButton.Visible, copyButton.Visible = view.undo > 0, view.redo > 0, hasProblems
 		tools.Visible = undoButton.Visible or redoButton.Visible or hasProblems
 		reportBox.Visible = false
@@ -4050,7 +4257,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		local arrived, new = {}, {}
 		for _, finding in view.shown do
 			if finding.new then
-				local key = Report.key(finding)
+				local key = Report.exactKey(finding)
 				new[key] = true
 				if not newBefore[key] then
 					table.insert(arrived, finding)
@@ -4818,13 +5025,17 @@ local function newBreather(seconds: number): () -> boolean
 	end
 end
 
+local function isIgnored(finding: any): boolean
+	return settingsStore:isIgnored(Report.exactKey(finding)) or settingsStore:isIgnored(Report.key(finding))
+end
+
 -- What the person wants to see.
 local function visible(): ({ any }, number)
 	local shown, ignored = {}, 0
 	for _, finding in session.findings do
 		if settingsStore:isOff(finding.rule) then
 			continue
-		elseif settingsStore:isIgnored(Report.key(finding)) then
+		elseif isIgnored(finding) then
 			ignored += 1
 		else
 			table.insert(shown, finding)
@@ -4847,7 +5058,11 @@ local function show(text: string?, kind: string?, offer: any?, note: string?)
 	table.sort(off, function(one, other)
 		return one.rule < other.rule
 	end)
-	window.show({ shown = shown, ignored = ignored, undo = #session.done, redo = #session.undone, off = off, views = settingsStore.views, scripts = session.scripts, unread = session.unread, note = note, tellsNew = isQuiet })
+	local solved = 0
+	for _, finding in if session.changes then session.changes.solved else {} do
+		solved += if settingsStore:isOff(finding.rule) or isIgnored(finding) then 0 else 1
+	end
+	window.show({ shown = shown, solved = solved, ignored = ignored, undo = #session.done, redo = #session.undone, off = off, views = settingsStore.views, scripts = session.scripts, unread = session.unread, note = note, tellsNew = isQuiet })
 	if text then
 		window.say(text, kind, offer)
 	elseif not isQuiet then
@@ -5028,7 +5243,7 @@ window = Window.new(widget, cleaner, {
 	ignore = function(findings)
 		local keys = {}
 		for _, finding in findings do
-			table.insert(keys, Report.key(finding))
+			table.insert(keys, Report.exactKey(finding))
 		end
 		settingsStore:ignore(keys)
 		show(if #keys == 1 then "Ignored." else `Ignored {#keys} problems.`, "success", { text = "Undo", onClick = function()

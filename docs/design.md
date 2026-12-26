@@ -131,6 +131,7 @@ These replace anything above that says otherwise.
 How the plugin and the program talk. `sharp-luau/src/server.rs` has every request, and `src/Tree.luau` what is said about a thing.
 
 - **Everything has a number.** Before, a script was its name and path, so two scripts called Main in one folder were one. Now each script and each folder around it has a number that stays the same while the window is open, also after a new name, a move, a delete with Undo, or another check. A finding names the number. The full name is only for people, and the program puts it together from the tree. So a renamed folder is one small message.
+- **One comparison, by one name.** `Changes.luau` compares each list with the ones before by `Report.exactKey`, the name that ignoring uses too: rule, place and code, and a number for equal lines from top to bottom. The marks go away when the person presses the button, not when the list updates itself. A problem is "changed" if one of the same rule left and one came inside the lines that were written again. If a problem is missing while nobody can know (the text just changed), it isn't called solved.
 - **Names that are there twice** get "(number 2 with this name)" on the list, and in the key of an ignored problem. The first one has no addition, so what was ignored before still is. The numbers follow the order in the game. After a restart of Studio they are counted again: if the first of two was deleted, the second one is then the first. A problem that was ignored in the second one comes back then.
 - **Every text has a version, and every change a revision.** The program refuses a message that is older than what it has, and a check for a state that it doesn't have (409). Then the plugin sends everything again. The plugin refuses an answer about another check or revision. A finding, or a step of it, in a script whose text changed in the meantime isn't shown: the next look asks again.
 - **What the program knows about a script:** class, RunContext, whether it is on, what it is in, tags, and attributes with plain values. Of other things: what is around scripts, remotes and bindables, and what an ObjectValue points to. The checks use the class, RunContext, switch and service. Tags, attributes and references are there for later checks.
@@ -322,6 +323,7 @@ Before, `require(script.Parent.Config)` led to every script called Config. Now t
 - `src/Playtest.luau`: the part that runs inside a playtest
 - `src/Program.luau`: talks to the checker program
 - `src/Fixes.luau`: shows and applies text edits
+- `src/Changes.luau`: what is new, came back, changed or solved since the last check
 - `src/Report.luau`: grouping, search, presets, summary, the copied report and the question for an AI
 - `src/Settings.luau`: what is remembered
 - `src/Window.luau`: the frame of the panel: tabs, main button, progress and messages

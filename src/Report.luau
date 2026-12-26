@@ -109,6 +109,52 @@ function Report.key(finding): string
 	return if (finding.twin or 1) > 1 then `{key}|#{finding.twin}` else key
 end
 
+-- Numbers the problems that have the same key, such as two equal lines in one script, from top to bottom.
+function Report.number(findings)
+	local order = table.create(#findings)
+	for index in findings do
+		order[index] = index
+	end
+	table.sort(order, function(one, other)
+		local first, second = findings[one].line or 0, findings[other].line or 0
+		return if first ~= second then first < second else one < other
+	end)
+	local count: { [string]: number } = {}
+	for _, index in order do
+		local key = Report.key(findings[index])
+		count[key] = (count[key] or 0) + 1
+		findings[index].number = count[key]
+	end
+end
+
+-- The same as the key, but for one of several equal ones.
+function Report.exactKey(finding): string
+	return `{Report.key(finding)}|={finding.number or 1}`
+end
+
+local CHANGES = { new = "NEW: ", back = "CAME BACK: ", changed = "CHANGED: " }
+-- What stands before the place of a problem that wasn't there at the last check, or not like this.
+function Report.changeText(finding): string
+	return CHANGES[finding.change] or ""
+end
+
+-- What happened since the person pressed the button, or nil if nothing did. `solved` is how many problems are gone.
+function Report.since(findings, solved: number): string?
+	local count = { new = 0, back = 0, changed = 0 }
+	for _, finding in findings do
+		if finding.change then
+			count[finding.change] += 1
+		end
+	end
+	local parts = {}
+	for _, part in { { count.new, "new" }, { count.back, "came back" }, { solved, "solved" }, { count.changed, "changed" } } :: { any } do
+		if part[1] > 0 then
+			table.insert(parts, `{part[1]} {part[2]}`)
+		end
+	end
+	return if #parts > 0 then `Since the last check: {table.concat(parts, ", ")}.` else nil
+end
+
 -- Which findings to show. `text` is looked for in everything a person can read about a finding. `labels` and
 -- `label` both have to fit, if they are there. `only` is one script.
 export type Filter = { text: string, label: string?, labels: { string }?, inside: { Instance }?, only: Instance?, new: boolean, fixable: boolean? }

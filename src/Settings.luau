@@ -146,6 +146,8 @@ function Settings.set(self: Settings, name: string, value: any)
 	write(self, KEY, self.values)
 end
 
+-- The keys are those of Report. Versions before 2.2.0 didn't tell equal lines in one script apart, so a list from then has
+-- the key for all of them.
 function Settings.isIgnored(self: Settings, key: string): boolean
 	return self.ignored[Settings.code(key)] == true
 end

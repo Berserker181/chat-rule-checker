@@ -111,13 +111,17 @@ local function newBreather(seconds: number): () -> boolean
 	end
 end
 
+local function isIgnored(finding: any): boolean
+	return settingsStore:isIgnored(Report.exactKey(finding)) or settingsStore:isIgnored(Report.key(finding))
+end
+
 -- What the person wants to see.
 local function visible(): ({ any }, number)
 	local shown, ignored = {}, 0
 	for _, finding in session.findings do
 		if settingsStore:isOff(finding.rule) then
 			continue
-		elseif settingsStore:isIgnored(Report.key(finding)) then
+		elseif isIgnored(finding) then
 			ignored += 1
 		else
 			table.insert(shown, finding)
@@ -140,7 +144,11 @@ local function show(text: string?, kind: string?, offer: any?, note: string?)
 	table.sort(off, function(one, other)
 		return one.rule < other.rule
 	end)
-	window.show({ shown = shown, ignored = ignored, undo = #session.done, redo = #session.undone, off = off, views = settingsStore.views, scripts = session.scripts, unread = session.unread, note = note, tellsNew = isQuiet })
+	local solved = 0
+	for _, finding in if session.changes then session.changes.solved else {} do
+		solved += if settingsStore:isOff(finding.rule) or isIgnored(finding) then 0 else 1
+	end
+	window.show({ shown = shown, solved = solved, ignored = ignored, undo = #session.done, redo = #session.undone, off = off, views = settingsStore.views, scripts = session.scripts, unread = session.unread, note = note, tellsNew = isQuiet })
 	if text then
 		window.say(text, kind, offer)
 	elseif not isQuiet then
@@ -321,7 +329,7 @@ window = Window.new(widget, cleaner, {
 	ignore = function(findings)
 		local keys = {}
 		for _, finding in findings do
-			table.insert(keys, Report.key(finding))
+			table.insert(keys, Report.exactKey(finding))
 		end
 		settingsStore:ignore(keys)
 		show(if #keys == 1 then "Ignored." else `Ignored {#keys} problems.`, "success", { text = "Undo", onClick = function()

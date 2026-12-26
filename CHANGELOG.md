@@ -4,6 +4,8 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 ## 2.2.0-dev (not released yet)
 
+- **The list says what happened since your last check:** 2 new, 1 came back, 3 solved, 1 changed. A problem that you solved and that returns, for example with Undo, says CAME BACK. A line that you only wrote differently says CHANGED. Renaming a script no longer makes its old problems new.
+- **Two equal lines in one script are two problems.** Ignoring one no longer hides the other, and "Fix it" fixes the one that you pressed. What you ignored with an older version stays hidden.
 - **"Fix it" can't trade one problem for another.** A fix is tried on the whole game first. If it would cause anything new, in its own script or in another one, nothing is changed and the plugin says what it would have caused and where.
 - **A name leads to the right module.** With two modules called `Config`, the checker goes by the way that the script writes: `script.Parent.Config`, `game.ReplicatedStorage.Shared.Config`, `WaitForChild`, `FindFirstChild`, a name for a folder, or `require("./Config")`. If a script of that name is only somewhere else, it isn't taken for this one. If two are in the same place, nothing certain is said.
 - **Modules inside of modules are followed:** `All.Shop.buy()` after `return { Shop = require(script.Shop) }`, functions that one module takes from another, what a `new` function makes, and simple classes that inherit from a class of another script.
