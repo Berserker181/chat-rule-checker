@@ -28,7 +28,10 @@ end
 export type Place = { where: string?, line: number?, twin: number?, target: any, finding: any }
 -- `meet` is one line where many of the problems in a group come together.
 export type Meet = { where: string, line: number, twin: number?, count: number, target: any }
-export type Group = { key: string, label: string, title: string, why: string, todo: string, places: { Place }, meet: Meet? }
+-- What a group shows, one below the other: a place, or many places with one cause. `step` is a line that is the cause,
+-- and `note` what all of them say.
+export type Entry = { key: string, places: { Place }, isOne: boolean, step: any, note: string? }
+export type Group = { key: string, label: string, title: string, why: string, todo: string, places: { Place }, entries: { Entry }, meet: Meet? }
 
 -- In a big game, twenty problems can all pass through one function. Fixing it there is far less work.
 local function findMeet(places: { Place }): Meet?
@@ -49,6 +52,56 @@ local function findMeet(places: { Place }): Meet?
 		end
 	end
 	return best
+end
+
+-- The cause of a problem, if others can have the same: a key, the line that is the cause, and words that all share.
+local function causeOf(finding): (string?, any, string?)
+	for _, step in finding.path or {} do
+		if step.says then
+			return `{step.where}|{step.twin}|{step.line}|{step.says}`, step, nil
+		end
+	end
+	if finding.rule == "missing-function" then
+		return finding.why, nil, nil -- It names the function and its script.
+	elseif finding.rule ~= "broken-script" and (finding.note or "") ~= "" then
+		return finding.note, nil, finding.note -- Such as a name that is nowhere.
+	end
+	return nil, nil, nil
+end
+
+-- Puts places with the same cause together, where the first of them is.
+local function toEntries(places: { Place }): { Entry }
+	local count: { [string]: number } = {}
+	local causes = {}
+	for index, place in places do
+		local key = causeOf(place.finding)
+		if key then
+			causes[index] = key
+			count[key] = (count[key] or 0) + 1
+		end
+	end
+	local entries: { Entry }, byCause: { [string]: Entry } = {}, {}
+	for index, place in places do
+		local cause = causes[index]
+		if not cause or count[cause] < MANY then
+			table.insert(entries, { key = Report.exactKey(place.finding), places = { place }, isOne = false, step = nil, note = nil })
+			continue
+		end
+		local entry = byCause[cause]
+		if not entry then
+			local _, step, note = causeOf(place.finding)
+			entry = { key = cause, places = {}, isOne = true, step = step, note = note }
+			byCause[cause] = entry
+			table.insert(entries, entry)
+		end
+		table.insert(entry.places, place)
+	end
+	return entries
+end
+
+-- What many places with one cause have in common, in words.
+function Report.causeText(entry: Entry): string
+	return `{#entry.places} places with the same cause` .. (if entry.note then `: {entry.note}` else ". One change may solve them all.")
 end
 
 -- A place in words. Two scripts can have the same name in the same place, and then the later ones say which they are.
@@ -77,7 +130,7 @@ function Report.group(findings): { Group }
 		local key = Report.groupKey(finding)
 		local group = byKey[key]
 		if not group then
-			group = { key = key, label = finding.label, title = finding.title, why = finding.why, todo = finding.todo, places = {}, meet = nil }
+			group = { key = key, label = finding.label, title = finding.title, why = finding.why, todo = finding.todo, places = {}, entries = {}, meet = nil }
 			byKey[key] = group
 			table.insert(groups, group)
 		end
@@ -90,7 +143,11 @@ function Report.group(findings): { Group }
 		for _, place in group.places do
 			table.insert(if place.finding.new then new else old, place)
 		end
-		group.places = table.move(old, 1, #old, #new + 1, new)
+		group.entries = toEntries(table.move(old, 1, #old, #new + 1, new))
+		group.places = {}
+		for _, entry in group.entries do
+			table.move(entry.places, 1, #entry.places, #group.places + 1, group.places)
+		end
 		group.meet = findMeet(group.places)
 	end
 	table.sort(groups, function(a, b)
@@ -153,6 +210,41 @@ function Report.since(findings, solved: number): string?
 		end
 	end
 	return if #parts > 0 then `Since the last check: {table.concat(parts, ", ")}.` else nil
+end
+
+-- Leaves out what can't be judged until a broken script is mended, and notes at that script how much it is. Hidden code
+-- stays: a script can be broken on purpose.
+function Report.holdBack(findings): { any }
+	local broken: { [any]: any } = {}
+	for _, finding in findings do
+		if finding.rule == "broken-script" and finding.script then
+			finding.holds = 0
+			broken[finding.script] = broken[finding.script] or finding
+		end
+	end
+	if next(broken) == nil then
+		return findings
+	end
+	local left = {}
+	for _, finding in findings do
+		local waitsFor = nil
+		if finding.rule ~= "broken-script" and finding.label ~= "Hidden code" then
+			waitsFor = broken[finding.script]
+			for _, step in finding.path or {} do
+				waitsFor = waitsFor or broken[step.script]
+			end
+		end
+		if waitsFor then
+			waitsFor.holds += 1
+		else
+			table.insert(left, finding)
+		end
+	end
+	return left
+end
+
+function Report.holdsText(count: number): string
+	return `{count} more {if count == 1 then "problem has" else "problems have"} to do with this script. {if count == 1 then "It comes" else "They come"} back to the list when it can be read again.`
 end
 
 -- Which findings to show. `text` is looked for in everything a person can read about a finding. `labels` and
@@ -282,9 +374,14 @@ function Report.count(findings): { { label: string, count: number } }
 	return list
 end
 
--- How many problems there are, in a few words.
+-- How many problems there are, in a few words. Many of them can have one cause.
 function Report.headline(findings): string
-	return if #findings == 0 then "No problems found" else `{#findings} {if #findings == 1 then "problem" else "problems"}`
+	local causes = 0
+	for _, group in Report.group(findings) do
+		causes += #group.entries
+	end
+	local text = `{#findings} {if #findings == 1 then "problem" else "problems"}`
+	return if #findings == 0 then "No problems found" elseif causes < #findings then `{text} from {causes} {if causes == 1 then "cause" else "causes"}` else text
 end
 
 local function checked(scripts: number): string
@@ -313,9 +410,10 @@ function Report.summary(findings, scripts: number, unread: number): string
 	return text .. notRead(unread)
 end
 
--- A step is either a place that the problem passes through, or a line of the same script that says why it is there.
-function Report.stepText(step): string
-	return if step.says then `because of line {step.line}: {step.says}` else "then " .. Report.placeText(step)
+-- A step is either a place that the problem passes through, or a line that says why it is there. `script` is the number
+-- of the script with the problem.
+function Report.stepText(step, script: number?): string
+	return if step.says then `because of {if step.script == script then `line {step.line}` else Report.placeText(step)}: {step.says}` else "then " .. Report.placeText(step)
 end
 
 function Report.toText(findings, scripts: number, unread: number): string
@@ -327,16 +425,29 @@ function Report.toText(findings, scripts: number, unread: number): string
 		if group.meet then
 			table.insert(lines, Report.meetText(group.meet))
 		end
-		for _, place in group.places do
+		for _, entry in group.entries do
+			if entry.isOne then
+				table.insert(lines, "- " .. Report.causeText(entry))
+				if entry.step then
+					table.insert(lines, "    " .. Report.stepText(entry.step))
+					table.insert(lines, "        " .. entry.step.code)
+				end
+				for _, place in entry.places do
+					table.insert(lines, `    - {Report.placeText(place)}: {place.finding.code or ""}`)
+				end
+				continue
+			end
+			local place = entry.places[1]
+			local finding = place.finding
 			table.insert(lines, "- " .. Report.placeText(place))
-			for _, text in { place.finding.note or "", place.finding.code or "" } do
+			for _, text in { finding.note or "", finding.code or "", if (finding.holds or 0) > 0 then Report.holdsText(finding.holds) else "" } do
 				if text ~= "" then
 					table.insert(lines, "    " .. text)
 				end
 			end
-			for index, step in place.finding.path or {} do
+			for index, step in finding.path or {} do
 				if index > 1 then
-					table.insert(lines, "    " .. Report.stepText(step))
+					table.insert(lines, "    " .. Report.stepText(step, finding.script))
 					table.insert(lines, "        " .. step.code)
 				end
 			end

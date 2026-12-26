@@ -127,7 +127,7 @@ local function visible(): ({ any }, number)
 			table.insert(shown, finding)
 		end
 	end
-	return shown, ignored
+	return Report.holdBack(shown), ignored
 end
 
 -- Shows the list as it is now. `text` is the answer to what the person clicked, and `offer` something to do about it.

@@ -300,10 +300,24 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		end
 	end
 	Report.number(answer.findings)
-	-- Nobody knows what became of a problem in a text that just changed.
-	self.changes = Changes.compare(self.changes, findings, {}, function(finding)
+	local broken: { [number]: boolean } = {}
+	for _, finding in answer.findings do
+		if finding.rule == "broken-script" and finding.script then
+			broken[finding.script] = true
+		end
+	end
+	-- Nobody knows what became of a problem in a text that just changed, or in a script that can't be read.
+	self.changes = Changes.compare(self.changes, findings, function(finding)
 		local item = self.known[finding.script]
-		return item ~= nil and isLate({ script = finding.script, text = item.text })
+		if item and (broken[finding.script] or isLate({ script = finding.script, text = item.text })) then
+			return true
+		end
+		for _, step in finding.path or {} do
+			if broken[step.script] then
+				return true
+			end
+		end
+		return false
 	end, started == true)
 	self.isStale = false
 	self.findings, self.scripts, self.unread = findings, answer.scripts, 0

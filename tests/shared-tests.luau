@@ -64,7 +64,7 @@ do
 		for _, text in texts do
 			local pressed = string.sub(text, 1, 1) == "!"
 			last = listOf((string.gsub(text, "!", "")))
-			changes = P.Changes.compare(changes, last, {}, function() return false end, pressed)
+			changes = P.Changes.compare(changes, last, function() return false end, pressed)
 		end
 		local words = {}
 		for _, one in last do table.insert(words, one.code .. (if one.change then "=" .. one.change else "")) end
@@ -88,24 +88,58 @@ do
 		test("unit", "changes: " .. (case[1] :: string), function() equal(follow(case[2] :: any), case[3]) end)
 	end
 	test("unit", "changes: a script with another name keeps what is known about its problems", function()
-		local changes = P.Changes.compare(nil, listOf("aB"), {}, function() return false end, true)
+		local changes = P.Changes.compare(nil, listOf("aB"), function() return false end, true)
 		local later = listOf("aBC")
-		changes = P.Changes.compare(changes, later, {}, function() return false end, false)
+		changes = P.Changes.compare(changes, later, function() return false end, false)
 		later = listOf("aBC", { where = "A.Renamed" })
-		changes = P.Changes.compare(changes, later, {}, function() return false end, false)
+		changes = P.Changes.compare(changes, later, function() return false end, false)
 		equal({ later[1].change or "", later[2].change, #changes.solved }, { "", "new", 0 })
 	end)
 	test("unit", "changes: what can't be known right now is neither solved nor back", function()
 		local function no() return false end
-		local changes = P.Changes.compare(nil, listOf("aBC"), {}, no, true)
-		changes = P.Changes.compare(changes, {}, {}, function() return true end, false)
+		local changes = P.Changes.compare(nil, listOf("aBC"), no, true)
+		changes = P.Changes.compare(changes, {}, function() return true end, false)
 		equal(#changes.solved, 0)
 		local later = listOf("aBC")
-		changes = P.Changes.compare(changes, later, {}, no, false)
+		changes = P.Changes.compare(changes, later, no, false)
 		equal({ later[1].change or "", later[2].change or "", #changes.solved }, { "", "", 0 })
-		-- What is held back is known, but not shown.
-		changes = P.Changes.compare(changes, {}, listOf("aBC"), no, false)
-		equal(#changes.solved, 0)
+	end)
+	test("unit", "problems with one cause are one entry, where the first of them is", function()
+		local function missing(where: string): any return finding({ rule = "failing-line", note = "'Config' does not exist here", where = where }) end
+		local cause = { where = "A", line = 1, script = 1, code = "local t = {}", says = "'t' has no 'x'" }
+		local function because(where: string): any return finding({ rule = "failing-line", where = where, path = { { where = where, line = 5, code = "" }, cause } }) end
+		local list = { missing("A"), finding({ rule = "failing-line", where = "B" }), missing("C"), because("D"), because("E"), missing("F"), because("G") }
+		local group = P.Report.group(list)[1]
+		local shape = {}
+		for _, entry in group.entries do
+			local names = {}
+			for _, place in entry.places do table.insert(names, place.where) end
+			table.insert(shape, table.concat(names, ""))
+		end
+		equal(shape, { "ACF", "B", "DEG" })
+		equal({ group.entries[1].isOne, group.entries[2].isOne }, { true, false })
+		equal(P.Report.causeText(group.entries[1]), "3 places with the same cause: 'Config' does not exist here")
+		equal(group.entries[3].step, cause)
+		equal(P.Report.headline(list), "7 problems from 3 causes")
+		equal(P.Report.headline({ missing("A"), missing("B") }), "2 problems", "two are shown one by one")
+		local text = P.Report.toText(list, 7, 0)
+		for _, line in { "- 3 places with the same cause: 'Config' does not exist here\n    - A, line 1: x()", "because of A, line 1: 't' has no 'x'" } do
+			assert(string.find(text, line, 1, true), line)
+		end
+	end)
+	test("unit", "broken scripts don't share a cause because Studio says the same about them", function()
+		local list = {}
+		for index = 1, 4 do list[index] = finding({ rule = "broken-script", note = "Expected 'end'", where = "S" .. index }) end
+		equal(P.Report.headline(list), "4 problems")
+	end)
+	test("unit", "what a broken script makes uncertain is held back, but no hidden code", function()
+		local broken = finding({ rule = "broken-script", script = 1 })
+		local hidden = finding({ rule = "hidden-code", label = "Hidden code", script = 1 })
+		local through = finding({ script = 2, path = { { script = 2, where = "B", line = 1 }, { script = 1, where = "A", line = 4 } } })
+		local apart = finding({ script = 3 })
+		equal(P.Report.holdBack({ broken, hidden, finding({ script = 1 }), through, apart }), { broken, hidden, apart })
+		equal(broken.holds, 2)
+		equal(P.Report.holdBack({ through, apart }), { through, apart })
 	end)
 	test("unit", "changes are told in one line, and nothing if there are none", function()
 		local list = { finding({ change = "new" }), finding({ change = "new" }), finding({ change = "back" }), finding({}) }

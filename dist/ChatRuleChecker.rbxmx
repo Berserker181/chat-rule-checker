@@ -622,7 +622,10 @@ end
 type Place = { where: string?, line: number?, twin: number?, target: any, finding: any }
 -- `meet` is one line where many of the problems in a group come together.
 type Meet = { where: string, line: number, twin: number?, count: number, target: any }
-type Group = { key: string, label: string, title: string, why: string, todo: string, places: { Place }, meet: Meet? }
+-- What a group shows, one below the other: a place, or many places with one cause. `step` is a line that is the cause,
+-- and `note` what all of them say.
+type Entry = { key: string, places: { Place }, isOne: boolean, step: any, note: string? }
+type Group = { key: string, label: string, title: string, why: string, todo: string, places: { Place }, entries: { Entry }, meet: Meet? }
 
 -- In a big game, twenty problems can all pass through one function. Fixing it there is far less work.
 local function findMeet(places: { Place }): Meet?
@@ -643,6 +646,56 @@ local function findMeet(places: { Place }): Meet?
 		end
 	end
 	return best
+end
+
+-- The cause of a problem, if others can have the same: a key, the line that is the cause, and words that all share.
+local function causeOf(finding): (string?, any, string?)
+	for _, step in finding.path or {} do
+		if step.says then
+			return `{step.where}|{step.twin}|{step.line}|{step.says}`, step, nil
+		end
+	end
+	if finding.rule == "missing-function" then
+		return finding.why, nil, nil -- It names the function and its script.
+	elseif finding.rule ~= "broken-script" and (finding.note or "") ~= "" then
+		return finding.note, nil, finding.note -- Such as a name that is nowhere.
+	end
+	return nil, nil, nil
+end
+
+-- Puts places with the same cause together, where the first of them is.
+local function toEntries(places: { Place }): { Entry }
+	local count: { [string]: number } = {}
+	local causes = {}
+	for index, place in places do
+		local key = causeOf(place.finding)
+		if key then
+			causes[index] = key
+			count[key] = (count[key] or 0) + 1
+		end
+	end
+	local entries: { Entry }, byCause: { [string]: Entry } = {}, {}
+	for index, place in places do
+		local cause = causes[index]
+		if not cause or count[cause] < MANY then
+			table.insert(entries, { key = Report.exactKey(place.finding), places = { place }, isOne = false, step = nil, note = nil })
+			continue
+		end
+		local entry = byCause[cause]
+		if not entry then
+			local _, step, note = causeOf(place.finding)
+			entry = { key = cause, places = {}, isOne = true, step = step, note = note }
+			byCause[cause] = entry
+			table.insert(entries, entry)
+		end
+		table.insert(entry.places, place)
+	end
+	return entries
+end
+
+-- What many places with one cause have in common, in words.
+function Report.causeText(entry: Entry): string
+	return `{#entry.places} places with the same cause` .. (if entry.note then `: {entry.note}` else ". One change may solve them all.")
 end
 
 -- A place in words. Two scripts can have the same name in the same place, and then the later ones say which they are.
@@ -671,7 +724,7 @@ function Report.group(findings): { Group }
 		local key = Report.groupKey(finding)
 		local group = byKey[key]
 		if not group then
-			group = { key = key, label = finding.label, title = finding.title, why = finding.why, todo = finding.todo, places = {}, meet = nil }
+			group = { key = key, label = finding.label, title = finding.title, why = finding.why, todo = finding.todo, places = {}, entries = {}, meet = nil }
 			byKey[key] = group
 			table.insert(groups, group)
 		end
@@ -684,7 +737,11 @@ function Report.group(findings): { Group }
 		for _, place in group.places do
 			table.insert(if place.finding.new then new else old, place)
 		end
-		group.places = table.move(old, 1, #old, #new + 1, new)
+		group.entries = toEntries(table.move(old, 1, #old, #new + 1, new))
+		group.places = {}
+		for _, entry in group.entries do
+			table.move(entry.places, 1, #entry.places, #group.places + 1, group.places)
+		end
 		group.meet = findMeet(group.places)
 	end
 	table.sort(groups, function(a, b)
@@ -747,6 +804,41 @@ function Report.since(findings, solved: number): string?
 		end
 	end
 	return if #parts > 0 then `Since the last check: {table.concat(parts, ", ")}.` else nil
+end
+
+-- Leaves out what can't be judged until a broken script is mended, and notes at that script how much it is. Hidden code
+-- stays: a script can be broken on purpose.
+function Report.holdBack(findings): { any }
+	local broken: { [any]: any } = {}
+	for _, finding in findings do
+		if finding.rule == "broken-script" and finding.script then
+			finding.holds = 0
+			broken[finding.script] = broken[finding.script] or finding
+		end
+	end
+	if next(broken) == nil then
+		return findings
+	end
+	local left = {}
+	for _, finding in findings do
+		local waitsFor = nil
+		if finding.rule ~= "broken-script" and finding.label ~= "Hidden code" then
+			waitsFor = broken[finding.script]
+			for _, step in finding.path or {} do
+				waitsFor = waitsFor or broken[step.script]
+			end
+		end
+		if waitsFor then
+			waitsFor.holds += 1
+		else
+			table.insert(left, finding)
+		end
+	end
+	return left
+end
+
+function Report.holdsText(count: number): string
+	return `{count} more {if count == 1 then "problem has" else "problems have"} to do with this script. {if count == 1 then "It comes" else "They come"} back to the list when it can be read again.`
 end
 
 -- Which findings to show. `text` is looked for in everything a person can read about a finding. `labels` and
@@ -876,9 +968,14 @@ function Report.count(findings): { { label: string, count: number } }
 	return list
 end
 
--- How many problems there are, in a few words.
+-- How many problems there are, in a few words. Many of them can have one cause.
 function Report.headline(findings): string
-	return if #findings == 0 then "No problems found" else `{#findings} {if #findings == 1 then "problem" else "problems"}`
+	local causes = 0
+	for _, group in Report.group(findings) do
+		causes += #group.entries
+	end
+	local text = `{#findings} {if #findings == 1 then "problem" else "problems"}`
+	return if #findings == 0 then "No problems found" elseif causes < #findings then `{text} from {causes} {if causes == 1 then "cause" else "causes"}` else text
 end
 
 local function checked(scripts: number): string
@@ -907,9 +1004,10 @@ function Report.summary(findings, scripts: number, unread: number): string
 	return text .. notRead(unread)
 end
 
--- A step is either a place that the problem passes through, or a line of the same script that says why it is there.
-function Report.stepText(step): string
-	return if step.says then `because of line {step.line}: {step.says}` else "then " .. Report.placeText(step)
+-- A step is either a place that the problem passes through, or a line that says why it is there. `script` is the number
+-- of the script with the problem.
+function Report.stepText(step, script: number?): string
+	return if step.says then `because of {if step.script == script then `line {step.line}` else Report.placeText(step)}: {step.says}` else "then " .. Report.placeText(step)
 end
 
 function Report.toText(findings, scripts: number, unread: number): string
@@ -921,16 +1019,29 @@ function Report.toText(findings, scripts: number, unread: number): string
 		if group.meet then
 			table.insert(lines, Report.meetText(group.meet))
 		end
-		for _, place in group.places do
+		for _, entry in group.entries do
+			if entry.isOne then
+				table.insert(lines, "- " .. Report.causeText(entry))
+				if entry.step then
+					table.insert(lines, "    " .. Report.stepText(entry.step))
+					table.insert(lines, "        " .. entry.step.code)
+				end
+				for _, place in entry.places do
+					table.insert(lines, `    - {Report.placeText(place)}: {place.finding.code or ""}`)
+				end
+				continue
+			end
+			local place = entry.places[1]
+			local finding = place.finding
 			table.insert(lines, "- " .. Report.placeText(place))
-			for _, text in { place.finding.note or "", place.finding.code or "" } do
+			for _, text in { finding.note or "", finding.code or "", if (finding.holds or 0) > 0 then Report.holdsText(finding.holds) else "" } do
 				if text ~= "" then
 					table.insert(lines, "    " .. text)
 				end
 			end
-			for index, step in place.finding.path or {} do
+			for index, step in finding.path or {} do
 				if index > 1 then
-					table.insert(lines, "    " .. Report.stepText(step))
+					table.insert(lines, "    " .. Report.stepText(step, finding.script))
 					table.insert(lines, "        " .. step.code)
 				end
 			end
@@ -1060,10 +1171,10 @@ local function pair(gone: { Record }, came: { any }, join: (Record, any) -> ())
 	end
 end
 
--- Compares the list with `old`, and sets the `change` of each finding: "new", "back", "changed" or nothing. `kept` are
--- problems that are there, but not on the list now. `isOpen` tells whether nobody can know right now if a problem that
+-- Compares the list with `old`, and sets the `change` of each finding: "new", "back", "changed" or nothing. `isOpen`
+-- tells whether nobody can know right now if a problem that
 -- is missing is still there. `pressed` means that the person asked for this check, so the marks from before go away.
-function Changes.compare(old: Changes?, list: { any }, kept: { any }, isOpen: (any) -> boolean, pressed: boolean): Changes
+function Changes.compare(old: Changes?, list: { any }, isOpen: (any) -> boolean, pressed: boolean): Changes
 	local before: { [string]: Record } = if old then old.records else {}
 	local base: { [string]: any } = if old then old.base else {}
 	local seen, count = if old then old.seen else {}, if old then old.count else 0
@@ -1077,17 +1188,15 @@ function Changes.compare(old: Changes?, list: { any }, kept: { any }, isOpen: (a
 	end
 	local records: { [string]: Record } = {}
 	local came = {}
-	for _, all in { list, kept } do
-		for _, finding in all do
-			local key = Report.exactKey(finding)
-			local known = before[key]
-			if not old then
-				records[key], base[key] = { finding = finding, origin = key }, finding
-			elseif known then
-				records[key] = { finding = finding, change = known.change, origin = known.origin }
-			else
-				table.insert(came, finding)
-			end
+	for _, finding in list do
+		local key = Report.exactKey(finding)
+		local known = before[key]
+		if not old then
+			records[key], base[key] = { finding = finding, origin = key }, finding
+		elseif known then
+			records[key] = { finding = finding, change = known.change, origin = known.origin }
+		else
+			table.insert(came, finding)
 		end
 	end
 	local gone = {}
@@ -1110,9 +1219,23 @@ function Changes.compare(old: Changes?, list: { any }, kept: { any }, isOpen: (a
 			end
 			records[key] = { finding = finding, change = change, origin = record.origin }
 		end)
+		-- What was in a script that nobody could read then isn't new. It was only out of sight.
+		local wasBroken: { [any]: boolean } = {}
+		for _, finding in base do
+			if finding.rule == "broken-script" and finding.script then
+				wasBroken[finding.script] = true
+			end
+		end
 		for _, finding in came do
 			local key = Report.exactKey(finding)
-			records[key] = records[key] or { finding = finding, change = if seen[key] then "back" else "new", origin = if base[key] then key else nil }
+			if records[key] then
+				continue
+			elseif not base[key] and not seen[key] and wasBroken[finding.script] then
+				base[key] = finding
+				records[key] = { finding = finding, origin = key }
+			else
+				records[key] = { finding = finding, change = if seen[key] then "back" else "new", origin = if base[key] then key else nil }
+			end
 		end
 	end
 	if count > MOST_SEEN then
@@ -2086,10 +2209,24 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		end
 	end
 	Report.number(answer.findings)
-	-- Nobody knows what became of a problem in a text that just changed.
-	self.changes = Changes.compare(self.changes, findings, {}, function(finding)
+	local broken: { [number]: boolean } = {}
+	for _, finding in answer.findings do
+		if finding.rule == "broken-script" and finding.script then
+			broken[finding.script] = true
+		end
+	end
+	-- Nobody knows what became of a problem in a text that just changed, or in a script that can't be read.
+	self.changes = Changes.compare(self.changes, findings, function(finding)
 		local item = self.known[finding.script]
-		return item ~= nil and isLate({ script = finding.script, text = item.text })
+		if item and (broken[finding.script] or isLate({ script = finding.script, text = item.text })) then
+			return true
+		end
+		for _, step in finding.path or {} do
+			if broken[step.script] then
+				return true
+			end
+		end
+		return false
 	end, started == true)
 	self.isStale = false
 	self.findings, self.scripts, self.unread = findings, answer.scripts, 0
@@ -3716,6 +3853,8 @@ local Report = ReportModule
 local ProblemsPage = {}
 
 local PLACES_SHOWN, KINDS_SHOWN = 20, 30
+-- Of many places with one cause.
+local LINKS_SHOWN = 5
 local OPEN_AT_FIRST = 2
 local WELCOME = "Finds bugs, broken scripts, hackable code, hidden code and chat rule problems. It never changes anything without asking you."
 local STEPS = {
@@ -3734,7 +3873,9 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	local activeView: string? = nil -- The name of the preset or saved search that is on.
 	local newBefore: { [string]: boolean } = {} -- The new problems that were on the page already.
 	local isOpen: { [string]: boolean } = {} -- By group. What the person opened stays open after the next check.
-	local limit: { [string]: number } = {} -- How many places of a group are shown.
+	local limit: { [string]: number } = {} -- How many entries of a group are shown.
+	local isWhole: { [string]: boolean } = {} -- By entry. Whether all links to places with one cause are shown.
+	local isSplit: { [string]: boolean } = {} -- By entry. Whether each of these places is shown like any other.
 	local kindsShown = KINDS_SHOWN
 	-- Which fixes are being looked at. An update of the list must not close them.
 	local isPreviewing: { [string]: boolean } = {}
@@ -3834,13 +3975,16 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		if finding.code then
 			controls.code(finding.code, area, 3)
 		end
+		if (finding.holds or 0) > 0 then
+			controls.text(Report.holdsText(finding.holds), area, 4, "dim")
+		end
 		-- Every script the problem passes through on its way, each one a click away.
 		for index, step in finding.path or {} do
 			if index > 1 then
-				controls.link(Report.stepText(step), area, 2 + index * 2, function()
+				controls.link(Report.stepText(step, finding.script), area, 3 + index * 2, function()
 					actions.open({ target = step.target, line = step.line })
 				end)
-				controls.code(step.code, area, 3 + index * 2)
+				controls.code(step.code, area, 4 + index * 2)
 			end
 		end
 		local buttons = controls.area(area, 1000, 14, true)
@@ -3898,6 +4042,54 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		controls.quiet("Ignore", buttons, 3, function()
 			actions.ignore({ finding })
 		end, "Hides this problem in this game. You can get it back.")
+	end
+
+	local function askToIgnore(findings: { any }, title: string)
+		controls.ask(`Ignore {#findings} problems?`, `"{title}" is hidden in {#findings} places of this game. New ones still show up.`, "Ignore them", function()
+			actions.ignore(findings)
+		end)
+	end
+
+	-- Many places with one cause: the cause, and a link to each place. `refresh` builds the group again.
+	local function addCause(entry: any, isOnly: boolean, parent: Instance, order: number, refresh: () -> ())
+		local area = controls.area(parent, order, 4)
+		controls.divider(area, 0)
+		controls.text(Report.causeText(entry), area, 1)
+		local step = entry.step
+		if step then
+			controls.link(Report.stepText(step), area, 2, function()
+				actions.open(step)
+			end, "Open the script at this line")
+			controls.code(step.code, area, 3)
+		end
+		for index, place in entry.places do
+			if index > LINKS_SHOWN and not isWhole[entry.key] then
+				break
+			end
+			controls.link(Report.changeText(place.finding) .. Report.placeText(place), area, 10 + index, function()
+				actions.open(place)
+			end)
+		end
+		local buttons = controls.area(area, 1e6, 14, true)
+		if #entry.places > LINKS_SHOWN and not isWhole[entry.key] then
+			controls.quiet(`Show all {#entry.places}`, buttons, 1, function()
+				isWhole[entry.key] = true
+				refresh()
+			end)
+		end
+		controls.quiet("Show each one", buttons, 2, function()
+			isSplit[entry.key] = true
+			refresh()
+		end, "With its code, and what you can do about it")
+		if not isOnly then
+			controls.quiet(`Ignore these {#entry.places}`, buttons, 3, function()
+				local findings = {}
+				for index, place in entry.places do
+					findings[index] = place.finding
+				end
+				askToIgnore(findings, findings[1].title)
+			end)
+		end
 	end
 
 	local function addFixAll(findings: { any }, what: string, parent: Instance, order: number)
@@ -3982,9 +4174,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 					actions.select(group.places)
 				end, "Selects them in the Explorer")
 				controls.quiet(`Ignore all {#all}`, together, 3, function()
-					controls.ask(`Ignore {#all} problems?`, `"{group.title}" is hidden in {#all} places of this game. New ones still show up.`, "Ignore them", function()
-						actions.ignore(all)
-					end)
+					askToIgnore(all, group.title)
 				end, "Hides all of these in this game. You can get them back.")
 			end
 			controls.divider(body, 1e6)
@@ -3992,15 +4182,35 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 				actions.turnOff(group.places[1].finding.rule, group.title, true)
 			end, "Never look for this again, in all your games. Settings can turn it on again.")
 			local shown = limit[group.key] or PLACES_SHOWN
-			for index, place in group.places do
-				if index > shown then
-					controls.button(`Show more ({#group.places - shown} left)`, "button", body, 10 + index, function()
-						limit[group.key] = shown + PLACES_SHOWN
-						setOpen(true)
-					end)
-					break
+			local function refresh()
+				setOpen(true)
+			end
+			local order, left = 10, #group.places
+			for _, entry in group.entries do
+				for index, place in entry.places do
+					if order >= 10 + shown then
+						controls.button(`Show more ({left} left)`, "button", body, order + 1, function()
+							limit[group.key] = shown + PLACES_SHOWN
+							refresh()
+						end)
+						return
+					end
+					order += 1
+					if entry.isOne and not isSplit[entry.key] then
+						addCause(entry, #group.entries == 1, body, order, refresh)
+						left -= #entry.places
+						break
+					end
+					addPlace(place, body, order)
+					left -= 1
+					if entry.isOne and index == #entry.places then
+						order += 1
+						controls.quiet("Show them as one", body, order, function()
+							isSplit[entry.key] = nil
+							refresh()
+						end)
+					end
 				end
-				addPlace(place, body, 10 + index)
 			end
 		end
 		head.Activated:Connect(function()
@@ -5041,7 +5251,7 @@ local function visible(): ({ any }, number)
 			table.insert(shown, finding)
 		end
 	end
-	return shown, ignored
+	return Report.holdBack(shown), ignored
 end
 
 -- Shows the list as it is now. `text` is the answer to what the person clicked, and `offer` something to do about it.

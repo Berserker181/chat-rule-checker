@@ -4,6 +4,8 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 ## 2.2.0-dev (not released yet)
 
+- **Many places with one cause are one entry.** If the name `Config` is missing in 128 lines, or 20 scripts call the same wrong function, the list says so once, with a link to each place. "Show each one" opens them up. The headline counts causes too, such as "470 problems from 33 causes" in one public project.
+- **A broken script comes first.** Problems that nobody can judge until it can be read again are held back, and its entry says how many. Hidden code is always shown.
 - **The list says what happened since your last check:** 2 new, 1 came back, 3 solved, 1 changed. A problem that you solved and that returns, for example with Undo, says CAME BACK. A line that you only wrote differently says CHANGED. Renaming a script no longer makes its old problems new.
 - **Two equal lines in one script are two problems.** Ignoring one no longer hides the other, and "Fix it" fixes the one that you pressed. What you ignored with an older version stays hidden.
 - **"Fix it" can't trade one problem for another.** A fix is tried on the whole game first. If it would cause anything new, in its own script or in another one, nothing is changed and the plugin says what it would have caused and where.

@@ -78,10 +78,10 @@ local function pair(gone: { Record }, came: { any }, join: (Record, any) -> ())
 	end
 end
 
--- Compares the list with `old`, and sets the `change` of each finding: "new", "back", "changed" or nothing. `kept` are
--- problems that are there, but not on the list now. `isOpen` tells whether nobody can know right now if a problem that
+-- Compares the list with `old`, and sets the `change` of each finding: "new", "back", "changed" or nothing. `isOpen`
+-- tells whether nobody can know right now if a problem that
 -- is missing is still there. `pressed` means that the person asked for this check, so the marks from before go away.
-function Changes.compare(old: Changes?, list: { any }, kept: { any }, isOpen: (any) -> boolean, pressed: boolean): Changes
+function Changes.compare(old: Changes?, list: { any }, isOpen: (any) -> boolean, pressed: boolean): Changes
 	local before: { [string]: Record } = if old then old.records else {}
 	local base: { [string]: any } = if old then old.base else {}
 	local seen, count = if old then old.seen else {}, if old then old.count else 0
@@ -95,17 +95,15 @@ function Changes.compare(old: Changes?, list: { any }, kept: { any }, isOpen: (a
 	end
 	local records: { [string]: Record } = {}
 	local came = {}
-	for _, all in { list, kept } do
-		for _, finding in all do
-			local key = Report.exactKey(finding)
-			local known = before[key]
-			if not old then
-				records[key], base[key] = { finding = finding, origin = key }, finding
-			elseif known then
-				records[key] = { finding = finding, change = known.change, origin = known.origin }
-			else
-				table.insert(came, finding)
-			end
+	for _, finding in list do
+		local key = Report.exactKey(finding)
+		local known = before[key]
+		if not old then
+			records[key], base[key] = { finding = finding, origin = key }, finding
+		elseif known then
+			records[key] = { finding = finding, change = known.change, origin = known.origin }
+		else
+			table.insert(came, finding)
 		end
 	end
 	local gone = {}
@@ -128,9 +126,23 @@ function Changes.compare(old: Changes?, list: { any }, kept: { any }, isOpen: (a
 			end
 			records[key] = { finding = finding, change = change, origin = record.origin }
 		end)
+		-- What was in a script that nobody could read then isn't new. It was only out of sight.
+		local wasBroken: { [any]: boolean } = {}
+		for _, finding in base do
+			if finding.rule == "broken-script" and finding.script then
+				wasBroken[finding.script] = true
+			end
+		end
 		for _, finding in came do
 			local key = Report.exactKey(finding)
-			records[key] = records[key] or { finding = finding, change = if seen[key] then "back" else "new", origin = if base[key] then key else nil }
+			if records[key] then
+				continue
+			elseif not base[key] and not seen[key] and wasBroken[finding.script] then
+				base[key] = finding
+				records[key] = { finding = finding, origin = key }
+			else
+				records[key] = { finding = finding, change = if seen[key] then "back" else "new", origin = if base[key] then key else nil }
+			end
 		end
 	end
 	if count > MOST_SEEN then

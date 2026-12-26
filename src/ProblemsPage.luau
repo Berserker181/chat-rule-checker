@@ -6,6 +6,8 @@ local Report = require("./Report")
 local ProblemsPage = {}
 
 local PLACES_SHOWN, KINDS_SHOWN = 20, 30
+-- Of many places with one cause.
+local LINKS_SHOWN = 5
 local OPEN_AT_FIRST = 2
 local WELCOME = "Finds bugs, broken scripts, hackable code, hidden code and chat rule problems. It never changes anything without asking you."
 local STEPS = {
@@ -24,7 +26,9 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	local activeView: string? = nil -- The name of the preset or saved search that is on.
 	local newBefore: { [string]: boolean } = {} -- The new problems that were on the page already.
 	local isOpen: { [string]: boolean } = {} -- By group. What the person opened stays open after the next check.
-	local limit: { [string]: number } = {} -- How many places of a group are shown.
+	local limit: { [string]: number } = {} -- How many entries of a group are shown.
+	local isWhole: { [string]: boolean } = {} -- By entry. Whether all links to places with one cause are shown.
+	local isSplit: { [string]: boolean } = {} -- By entry. Whether each of these places is shown like any other.
 	local kindsShown = KINDS_SHOWN
 	-- Which fixes are being looked at. An update of the list must not close them.
 	local isPreviewing: { [string]: boolean } = {}
@@ -124,13 +128,16 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		if finding.code then
 			controls.code(finding.code, area, 3)
 		end
+		if (finding.holds or 0) > 0 then
+			controls.text(Report.holdsText(finding.holds), area, 4, "dim")
+		end
 		-- Every script the problem passes through on its way, each one a click away.
 		for index, step in finding.path or {} do
 			if index > 1 then
-				controls.link(Report.stepText(step), area, 2 + index * 2, function()
+				controls.link(Report.stepText(step, finding.script), area, 3 + index * 2, function()
 					actions.open({ target = step.target, line = step.line })
 				end)
-				controls.code(step.code, area, 3 + index * 2)
+				controls.code(step.code, area, 4 + index * 2)
 			end
 		end
 		local buttons = controls.area(area, 1000, 14, true)
@@ -188,6 +195,54 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		controls.quiet("Ignore", buttons, 3, function()
 			actions.ignore({ finding })
 		end, "Hides this problem in this game. You can get it back.")
+	end
+
+	local function askToIgnore(findings: { any }, title: string)
+		controls.ask(`Ignore {#findings} problems?`, `"{title}" is hidden in {#findings} places of this game. New ones still show up.`, "Ignore them", function()
+			actions.ignore(findings)
+		end)
+	end
+
+	-- Many places with one cause: the cause, and a link to each place. `refresh` builds the group again.
+	local function addCause(entry: Report.Entry, isOnly: boolean, parent: Instance, order: number, refresh: () -> ())
+		local area = controls.area(parent, order, 4)
+		controls.divider(area, 0)
+		controls.text(Report.causeText(entry), area, 1)
+		local step = entry.step
+		if step then
+			controls.link(Report.stepText(step), area, 2, function()
+				actions.open(step)
+			end, "Open the script at this line")
+			controls.code(step.code, area, 3)
+		end
+		for index, place in entry.places do
+			if index > LINKS_SHOWN and not isWhole[entry.key] then
+				break
+			end
+			controls.link(Report.changeText(place.finding) .. Report.placeText(place), area, 10 + index, function()
+				actions.open(place)
+			end)
+		end
+		local buttons = controls.area(area, 1e6, 14, true)
+		if #entry.places > LINKS_SHOWN and not isWhole[entry.key] then
+			controls.quiet(`Show all {#entry.places}`, buttons, 1, function()
+				isWhole[entry.key] = true
+				refresh()
+			end)
+		end
+		controls.quiet("Show each one", buttons, 2, function()
+			isSplit[entry.key] = true
+			refresh()
+		end, "With its code, and what you can do about it")
+		if not isOnly then
+			controls.quiet(`Ignore these {#entry.places}`, buttons, 3, function()
+				local findings = {}
+				for index, place in entry.places do
+					findings[index] = place.finding
+				end
+				askToIgnore(findings, findings[1].title)
+			end)
+		end
 	end
 
 	local function addFixAll(findings: { any }, what: string, parent: Instance, order: number)
@@ -272,9 +327,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 					actions.select(group.places)
 				end, "Selects them in the Explorer")
 				controls.quiet(`Ignore all {#all}`, together, 3, function()
-					controls.ask(`Ignore {#all} problems?`, `"{group.title}" is hidden in {#all} places of this game. New ones still show up.`, "Ignore them", function()
-						actions.ignore(all)
-					end)
+					askToIgnore(all, group.title)
 				end, "Hides all of these in this game. You can get them back.")
 			end
 			controls.divider(body, 1e6)
@@ -282,15 +335,35 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 				actions.turnOff(group.places[1].finding.rule, group.title, true)
 			end, "Never look for this again, in all your games. Settings can turn it on again.")
 			local shown = limit[group.key] or PLACES_SHOWN
-			for index, place in group.places do
-				if index > shown then
-					controls.button(`Show more ({#group.places - shown} left)`, "button", body, 10 + index, function()
-						limit[group.key] = shown + PLACES_SHOWN
-						setOpen(true)
-					end)
-					break
+			local function refresh()
+				setOpen(true)
+			end
+			local order, left = 10, #group.places
+			for _, entry in group.entries do
+				for index, place in entry.places do
+					if order >= 10 + shown then
+						controls.button(`Show more ({left} left)`, "button", body, order + 1, function()
+							limit[group.key] = shown + PLACES_SHOWN
+							refresh()
+						end)
+						return
+					end
+					order += 1
+					if entry.isOne and not isSplit[entry.key] then
+						addCause(entry, #group.entries == 1, body, order, refresh)
+						left -= #entry.places
+						break
+					end
+					addPlace(place, body, order)
+					left -= 1
+					if entry.isOne and index == #entry.places then
+						order += 1
+						controls.quiet("Show them as one", body, order, function()
+							isSplit[entry.key] = nil
+							refresh()
+						end)
+					end
 				end
-				addPlace(place, body, 10 + index)
 			end
 		end
 		head.Activated:Connect(function()
