@@ -316,7 +316,7 @@ local function details(): string
 		`Chat Rule Checker {VERSION}`,
 		`Studio {studio}`,
 		`Checker program: {if answers then "answers" else "doesn't answer. " .. tostring(problem)}`,
-		`Last check: {session.scripts} {if session.scripts == 1 then "script" else "scripts"}, {session.unread} not read, {#session.findings} problems, {fixes} with a fix`,
+		`Last check: {session.scripts} {if session.scripts == 1 then "script" else "scripts"}, {session.unread} not read, {Report.problems(session.findings)} problems, {fixes} with a fix`,
 		`List is up to date: {if session:isBehind() then "no" else "yes"}`,
 		`Settings: watch {settingsStore:get("watch")}, models {settingsStore:get("models")}, playtest {settingsStore:get("playtest")}, calculations {session.wishes.interpreter}, names {session.wishes.ways}, hints {session.wishes.hints}`,
 		`Last message: {if string.find(lastProblem, "^The checker program") or lastProblem == STOPPED or lastProblem == "none" then lastProblem else "another error"}`,

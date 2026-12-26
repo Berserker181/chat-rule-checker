@@ -983,6 +983,15 @@ function Report.count(findings): { { label: string, count: number } }
 	return list
 end
 
+-- How many there are, without what could only be tidied up.
+function Report.problems(findings): number
+	local count = 0
+	for _, finding in findings do
+		count += if finding.label == "Tidy up" then 0 else 1
+	end
+	return count
+end
+
 -- How many problems there are, in a few words. Many of them can have one cause.
 -- `gaps` is what Report.gaps gave.
 function Report.headline(findings, gaps: { Gap }?): string
@@ -5042,6 +5051,7 @@ local WindowModule = (function()
 local TextService = game:GetService("TextService")
 
 local Controls = ControlsModule
+local Report = ReportModule
 local HelpPage = HelpPageModule
 local Look = LookModule
 local ProblemsPage = ProblemsPageModule
@@ -5271,7 +5281,8 @@ function Window.new(widget: any, cleaner: any, given: Actions)
 		look.clear(tabs)
 		for order, name in { "Problems", "Settings", "Help" } do
 			local isOn = name == current
-			local count = if name == "Problems" and not isTight and view and #view.shown > 0 then ` ({#view.shown})` else ""
+			local problems = if name == "Problems" and view then Report.problems(view.shown) else 0
+			local count = if problems > 0 and not isTight then ` ({problems})` else ""
 			local tab = controls.tab(name .. count, tabs, order, isOn, function()
 				-- Good news is old news on another page. An error isn't.
 				if messageKind == "success" then
@@ -5690,7 +5701,7 @@ local function details(): string
 		`Chat Rule Checker {VERSION}`,
 		`Studio {studio}`,
 		`Checker program: {if answers then "answers" else "doesn't answer. " .. tostring(problem)}`,
-		`Last check: {session.scripts} {if session.scripts == 1 then "script" else "scripts"}, {session.unread} not read, {#session.findings} problems, {fixes} with a fix`,
+		`Last check: {session.scripts} {if session.scripts == 1 then "script" else "scripts"}, {session.unread} not read, {Report.problems(session.findings)} problems, {fixes} with a fix`,
 		`List is up to date: {if session:isBehind() then "no" else "yes"}`,
 		`Settings: watch {settingsStore:get("watch")}, models {settingsStore:get("models")}, playtest {settingsStore:get("playtest")}, calculations {session.wishes.interpreter}, names {session.wishes.ways}, hints {session.wishes.hints}`,
 		`Last message: {if string.find(lastProblem, "^The checker program") or lastProblem == STOPPED or lastProblem == "none" then lastProblem else "another error"}`,

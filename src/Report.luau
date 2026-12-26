@@ -383,6 +383,15 @@ function Report.count(findings): { { label: string, count: number } }
 	return list
 end
 
+-- How many there are, without what could only be tidied up.
+function Report.problems(findings): number
+	local count = 0
+	for _, finding in findings do
+		count += if finding.label == "Tidy up" then 0 else 1
+	end
+	return count
+end
+
 -- How many problems there are, in a few words. Many of them can have one cause.
 -- `gaps` is what Report.gaps gave.
 function Report.headline(findings, gaps: { Gap }?): string

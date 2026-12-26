@@ -1717,6 +1717,7 @@ do
 		studio.wait(5)
 		studio.openAll()
 		studio.find("1 problem, 2 to tidy up")
+		studio.find("Problems (1)")
 		studio.find("Nothing uses this", "Loop that never pauses")
 		studio.find("ServerScriptService.Main, line 2", "An old function")
 		equal(studio.sees("NEW: "), false)

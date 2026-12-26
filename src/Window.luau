@@ -4,6 +4,7 @@
 local TextService = game:GetService("TextService")
 
 local Controls = require("./Controls")
+local Report = require("./Report")
 local HelpPage = require("./HelpPage")
 local Look = require("./Look")
 local ProblemsPage = require("./ProblemsPage")
@@ -233,7 +234,8 @@ function Window.new(widget: any, cleaner: any, given: Actions)
 		look.clear(tabs)
 		for order, name in { "Problems", "Settings", "Help" } do
 			local isOn = name == current
-			local count = if name == "Problems" and not isTight and view and #view.shown > 0 then ` ({#view.shown})` else ""
+			local problems = if name == "Problems" and view then Report.problems(view.shown) else 0
+			local count = if problems > 0 and not isTight then ` ({problems})` else ""
 			local tab = controls.tab(name .. count, tabs, order, isOn, function()
 				-- Good news is old news on another page. An error isn't.
 				if messageKind == "success" then
