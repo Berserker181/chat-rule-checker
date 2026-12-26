@@ -61,7 +61,8 @@ look = change(look, "settings().Studio.Theme", "lookTheme");
 look = change(look, /(\w+)\.Activated:Connect\(/g, "noteDown(lookPressable, $1, $1.Activated, ");
 look = change(look, /(\w+)\.MouseEnter:Connect\(/g, "noteDown(lookHoverable, $1, $1.MouseEnter, ");
 const helpers = `local lookTheme, lookThemeChanged = settings().Studio.Theme, Instance.new("BindableEvent")
-local lookPressable: any, lookHoverable: any = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+-- Without weak keys: Studio may drop an object from such a table while it is still on the screen.
+local lookPressable: any, lookHoverable: any = {}, {}
 local function noteDown(list: any, object: any, event: any, work: any)
 	list[object] = list[object] or {}
 	table.insert(list[object], work)

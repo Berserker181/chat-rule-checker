@@ -231,7 +231,7 @@ if lookMarker and not RunService:IsRunning() then
 				end
 				waitForText("8 places with the same cause")
 				scroll("8 places with the same cause")
-				picture(name .. " same cause, new")
+				picture(name .. " same cause new")
 				shop.Source = SHOP
 				pets.Source = (string.gsub(PETS, "Text = hatName", "Text  =  hatName"))
 				waitForText("Since the last check: 1 changed")

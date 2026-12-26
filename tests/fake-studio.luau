@@ -707,6 +707,13 @@ local function newStudio(options: any?): any
 	studio.actions = {}
 	studio.unloading = signal()
 	studio.globals = {
+		-- Studio may drop an instance from a table with weak keys while it is still in the game. Here it always does.
+		setmetatable = function(made, meta)
+			if meta.__mode ~= "k" then return setmetatable(made, meta) end
+			return setmetatable(made, { __newindex = function(self, key, value)
+				if not inside[key] then rawset(self, key, value) end
+			end })
+		end,
 		game = game, workspace = workspace, Enum = fakeEnum, task = task,
 		os = { clock = function()
 			now += studio.clockCost

@@ -3315,6 +3315,7 @@ function Look.new(cleaner: any)
 	local colors = Look.colors(settings().Studio.Theme)
 	local painted: { [any]: { [string]: string } } = {}
 	local sized: { [any]: string } = {}
+	local limited: { [any]: boolean } = {}
 	local scale, moves = 1, true
 
 	-- Gives something a colour, and keeps it right when the theme changes.
@@ -3354,11 +3355,23 @@ function Look.new(cleaner: any)
 		end
 	end
 
+	-- Holds a UISizeConstraint until its button is removed. Not in a table with weak keys: Studio may drop an object from
+	-- one while it is still on the screen.
+	function self.limit(most: any, size: Vector2)
+		limited[most] = true
+		most.MaxSize = size
+	end
+	function self.setLimit(size: Vector2)
+		for most in limited do
+			most.MaxSize = size
+		end
+	end
+
 	-- Destroys something, and forgets it and what is inside, so that its memory is freed.
 	function self.remove(object: Instance)
 		painted[object], sized[object] = nil, nil
 		for _, inner in object:GetDescendants() do
-			painted[inner], sized[inner] = nil, nil
+			painted[inner], sized[inner], limited[inner] = nil, nil, nil
 		end
 		object:Destroy()
 	end
@@ -3683,21 +3696,17 @@ function Controls.new(look: any, layer: any)
 
 	-- A long text on a button goes on below when the window is narrow. Most buttons are short and don't need it.
 	local LONG = 14
-	local kept: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 	local function mostWidth(): Vector2
 		return Vector2.new(math.max(80, layer.AbsoluteSize.X - 64), math.huge)
 	end
 	local function keepInside(button: any)
 		button.TextWrapped = true
 		local most = Instance.new("UISizeConstraint")
-		most.MaxSize = mostWidth()
+		look.limit(most, mostWidth())
 		most.Parent = button
-		kept[most] = true
 	end
 	layer:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		for most in kept do
-			most.MaxSize = mostWidth()
-		end
+		look.setLimit(mostWidth())
 	end)
 
 	-- Shows what the mouse does. `name` is the colour without the mouse, or nil if there is none.

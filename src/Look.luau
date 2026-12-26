@@ -118,6 +118,7 @@ function Look.new(cleaner: any)
 	local colors = Look.colors(settings().Studio.Theme)
 	local painted: { [any]: { [string]: string } } = {}
 	local sized: { [any]: string } = {}
+	local limited: { [any]: boolean } = {}
 	local scale, moves = 1, true
 
 	-- Gives something a colour, and keeps it right when the theme changes.
@@ -157,11 +158,23 @@ function Look.new(cleaner: any)
 		end
 	end
 
+	-- Holds a UISizeConstraint until its button is removed. Not in a table with weak keys: Studio may drop an object from
+	-- one while it is still on the screen.
+	function self.limit(most: any, size: Vector2)
+		limited[most] = true
+		most.MaxSize = size
+	end
+	function self.setLimit(size: Vector2)
+		for most in limited do
+			most.MaxSize = size
+		end
+	end
+
 	-- Destroys something, and forgets it and what is inside, so that its memory is freed.
 	function self.remove(object: Instance)
 		painted[object], sized[object] = nil, nil
 		for _, inner in object:GetDescendants() do
-			painted[inner], sized[inner] = nil, nil
+			painted[inner], sized[inner], limited[inner] = nil, nil, nil
 		end
 		object:Destroy()
 	end

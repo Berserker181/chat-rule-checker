@@ -285,21 +285,17 @@ function Controls.new(look: any, layer: any)
 
 	-- A long text on a button goes on below when the window is narrow. Most buttons are short and don't need it.
 	local LONG = 14
-	local kept: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 	local function mostWidth(): Vector2
 		return Vector2.new(math.max(80, layer.AbsoluteSize.X - 64), math.huge)
 	end
 	local function keepInside(button: any)
 		button.TextWrapped = true
 		local most = Instance.new("UISizeConstraint")
-		most.MaxSize = mostWidth()
+		look.limit(most, mostWidth())
 		most.Parent = button
-		kept[most] = true
 	end
 	layer:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		for most in kept do
-			most.MaxSize = mostWidth()
-		end
+		look.setLimit(mostWidth())
 	end)
 
 	-- Shows what the mouse does. `name` is the colour without the mouse, or nil if there is none.

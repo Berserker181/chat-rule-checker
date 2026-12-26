@@ -2565,6 +2565,17 @@ do
 		equal(shape()[1], "Vertical", "large text needs more room")
 		finish(studio)
 	end)
+	test("unit", "a width limit follows the window until its button is removed", function()
+		local look = P.Look.new({ listen = function() end })
+		local button, most = Instance.new("TextButton"), Instance.new("UISizeConstraint")
+		most.Parent = button
+		look.limit(most, newFlat(100, 1))
+		look.setLimit(newFlat(200, 1))
+		equal(most.MaxSize.X, 200)
+		look.remove(button)
+		look.setLimit(newFlat(300, 1))
+		equal(most.MaxSize.X, 200, "it is still held")
+	end)
 	test("regression", "the page moves for a moment after its cards were built, and goes to its top before that", function()
 		-- Studio leaves out the background of some cards until they move.
 		local studio = start(nil, onlyScript(PETS))

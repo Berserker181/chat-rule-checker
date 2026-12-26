@@ -12,7 +12,7 @@ const MODULES: &str =
 /// A script that has a stand-in for Studio, and a function that starts the plugin in it.
 fn with_plugin(plugin: &str, modules: &str, rest: &[&str]) -> String {
     let studio = include_str!("../../tests/fake-studio.luau");
-    let globals = "game workspace Enum task os elapsedTime DateTime Instance Vector3 CFrame Color3 Vector2 TweenInfo UDim UDim2 Font DockWidgetPluginGuiInfo version settings plugin print";
+    let globals = "game workspace Enum task os elapsedTime DateTime Instance Vector3 CFrame Color3 Vector2 TweenInfo UDim UDim2 Font DockWidgetPluginGuiInfo version settings plugin print setmetatable";
     let names: Vec<_> = globals.split(' ').collect();
     let values: Vec<_> = names.iter().map(|name| format!("g.{name}")).collect();
     format!(

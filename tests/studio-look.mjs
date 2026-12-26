@@ -27,12 +27,17 @@ public class CrcWindow {
 	[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
 	[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint id);
 	[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder text, int size);
+	// The largest one: some of Studio's own questions have the same title.
 	public static IntPtr Find(uint id, string title) {
-		IntPtr found = IntPtr.Zero;
+		IntPtr found = IntPtr.Zero; long most = 0;
 		EnumWindows((w, more) => {
 			uint owner; GetWindowThreadProcessId(w, out owner);
 			var text = new StringBuilder(200); GetWindowText(w, text, 200);
-			if (owner == id && IsWindowVisible(w) && text.ToString() == title) { found = w; return false; }
+			if (owner == id && IsWindowVisible(w) && text.ToString() == title) {
+				Rect r; GetWindowRect(w, out r);
+				long size = (long)(r.R - r.L) * (r.B - r.T);
+				if (size > most) { found = w; most = size; }
+			}
 			return true;
 		}, IntPtr.Zero);
 		return found;

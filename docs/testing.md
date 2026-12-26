@@ -249,6 +249,8 @@ Playtests:
   either. The plugin shows nothing from such a test.
 - A table that is used as a set of instances gives them in any order, and not the same one each time. Two runs of the self-test
   differed because of that.
+- Instances can disappear from a table with weak keys (`__mode = "k"`) while they are still in the game, when no other Lua
+  code holds them. So the plugin holds them, and lets go when it removes them. In the stand-in they disappear at once.
 - `Changed` on a script tells about `Enabled`, `RunContext` and `Name`. It also names `Source` when that is the same.
 
 ### Which scripts run where
