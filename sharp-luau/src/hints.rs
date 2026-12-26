@@ -52,7 +52,9 @@ pub fn read(source: &str) -> Vec<Hint> {
         let line = lines.line(one.span.start);
         // "local a, b, c" can have three of them. One entry for a line is enough.
         if let Some((rule, _)) = rule.filter(|(rule, _)| seen.insert((*rule, line))) {
-            found.push(Hint { rule, line, message: one.message });
+            // "'x' is never used; name it '_x' to silence" is advice for who uses the command line.
+            let message = one.message.split("; name it").next().unwrap_or_default().to_owned();
+            found.push(Hint { rule, line, message });
         }
     }
     found

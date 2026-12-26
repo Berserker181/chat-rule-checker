@@ -110,7 +110,7 @@ elseif marker then
 			table.clear(session.done)
 			table.clear(session.undone)
 			session.events, session.isStale = {}, true
-			session:wish({ ways = false })
+			session:wish({ ways = false, hints = false })
 			window.setInside(nil)
 			Selection:Set({})
 			if #usual > 0 then
@@ -253,6 +253,62 @@ elseif marker then
 			assert(table.concat(says, "|") == WANTED, table.concat(says, "|"))
 			made:Destroy()
 			waitFor("its end", function() return not has("failing-line", "ServerScriptService.Prices") end)
+			return nil
+		end)
+		step("one mistake in many scripts is one entry, and comes back with it", function()
+			local GOOD = "local Shop = {}\nfunction Shop.sell(it) print(it) end\nreturn Shop"
+			local shop = Instance.new("ModuleScript") :: any
+			shop.Name, shop.Source, shop.Parent = "ManyShop", (string.gsub(GOOD, "sell", "sel")), s.game
+			local made = { shop }
+			for index = 1, 6 do
+				table.insert(made, newScript("Buyer" .. index, `local Shop = require(script.Parent.ManyShop)\nShop.sell({index})`, s.game))
+			end
+			waitForText("6 places with the same cause")
+			local function first(): any
+				for _, finding in session.findings do
+					if finding.where == "ServerScriptService.Buyer1" then return finding end
+				end
+				return nil
+			end
+			assert(first().change == "new", `it is {first().change}`)
+			shop.Source = GOOD
+			waitFor("the end of all six", function() return not first() end)
+			shop.Source = (string.gsub(GOOD, "sell", "sel"))
+			waitForText("6 places with the same cause")
+			assert(first().change == "back", `it is {first().change}`)
+			for _, object in made do object:Destroy() end
+			waitFor("their end", function() return not first() end)
+			return nil
+		end)
+		step("what wasn't checked is told, and what could be tidied up comes with its setting", function()
+			local made = newScript("Gaps", "local old = 1\nloadstring(game.Name)()", s.game)
+			local function count(why: string): number
+				for _, gap in session.gaps do
+					if gap.why == why then return gap.count end
+				end
+				return 0
+			end
+			waitFor("the gap", function() return count("text") == 1 end)
+			waitForText("What wasn't checked (")
+			assert(not has("unused-code"), "nobody asked for hints")
+			session:wish({ hints = true })
+			waitFor("the hint", function() return has("unused-code", "ServerScriptService.Gaps") end)
+			assert(not has("unused-code", "ServerScriptService.Gaps").new, "a hint isn't new")
+			session:wish({ hints = false })
+			waitFor("no hint", function() return not has("unused-code") end)
+			made:Destroy()
+			waitFor("its end", function() return count("text") == 0 end)
+			return nil
+		end)
+		step("a half written line doesn't disturb the list", function()
+			local target = newScript("Half", LOOP, s.game)
+			waitFor("the problem", function() return not busy and has("freezing-loop", "ServerScriptService.Half") end)
+			target.Source = LOOP .. "\nlocal x = ("
+			waitFor("the program's answer", function() return has("broken-script", "ServerScriptService.Half") end)
+			assert(not onScreen("ServerScriptService.Half, line 5"), "it was told at once")
+			waitForText("NEW: ServerScriptService.Half")
+			target:Destroy()
+			waitFor("its end", function() return not has("broken-script", "ServerScriptService.Half") end)
 			return nil
 		end)
 		step("the names of Roblox are as Studio has them, and a wrong one is found", function()
@@ -749,6 +805,25 @@ elseif marker then
 				-- It takes 0.2 and 0.6 s. A version that needed 7 s passed every other test.
 				assert(took < size[2] / 2000 + 1, `checking {session.scripts} scripts took {took} s`)
 				assert(work.milliseconds < size[2] / 20 + 50, `the program took {work.milliseconds} ms for one edit`)
+				-- Cancel in the middle of the program's work. In a smaller game it would be over before.
+				if size[1] == 50000 then
+					local before, stoppedAt = session.check, nil :: number?
+					Program.check = function(...)
+						task.delay(0.005, function()
+							stoppedAt = os.clock()
+							cancelled = true
+							session:stop()
+						end)
+						return ask(...)
+					end
+					check()
+					idle()
+					Program.check = ask
+					local rest = os.clock() - (assert(stoppedAt, "it was over before it could be stopped") :: number)
+					print(string.format("CRC CANCEL %d scripts: stopped after %d ms", session.scripts, rest * 1000))
+					assert(session.check == before, "the results from before are gone")
+					assert(rest < 1, `it went on for {rest} s`)
+				end
 				-- The new setting. A Model has no "Touched", so here every script has a wrong name: more can't happen.
 				session:wish({ ways = true })
 				task.wait(1)

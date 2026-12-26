@@ -1,7 +1,12 @@
 //! Every rule has an example that it must find, and one with the right check that it must leave alone. The files in
 //! `tests/accuracy/rules/` have them, and `tests/plugin-tests.luau` those of the rules about things that are no scripts.
 
-use sharp_luau::game::{check_with_all, rules::RULES, Script};
+use sharp_luau::game::{
+    check_with_all,
+    rules::{Label, RULES},
+    Script,
+};
+use sharp_luau::hints;
 
 /// One piece of a rule's file: "found", "quiet" with the kind of check that is there, or "still" with a check of the
 /// wrong kind, which must not make the rule quiet.
@@ -44,7 +49,12 @@ fn problems(rule: &str, text: &str) -> Vec<String> {
             })
             .collect();
         let found = check_with_all(&scripts, &[]);
-        let speaks = found.iter().any(|finding| finding.rule.name == rule);
+        // Hints don't come from the checks. Good code has to be good for these too, but only in their own files.
+        let is_hint = RULES.iter().any(|one| one.name == rule && matches!(one.label, Label::Tidy));
+        let hints: Vec<_> =
+            part.scripts.iter().filter(|_| is_hint).flat_map(|(_, source)| hints::read(source)).collect();
+        let speaks =
+            found.iter().any(|finding| finding.rule.name == rule) || hints.iter().any(|hint| hint.rule == rule);
         let kind = part.kind.as_deref().unwrap_or("no check");
         if speaks != part.is_found {
             wrong.push(format!("{rule}, {kind}: it {}", if speaks { "speaks up" } else { "stays quiet" }));
@@ -52,6 +62,9 @@ fn problems(rule: &str, text: &str) -> Vec<String> {
         // Another rule about the same mistake is fine, but good code has to be good for all of them.
         if let (false, Some(other)) = (part.is_found, found.first()) {
             wrong.push(format!("{rule}, {kind}: {} on line {}", other.rule.name, other.place.line));
+        }
+        if let (false, Some(hint)) = (part.is_found, hints.first()) {
+            wrong.push(format!("{rule}, {kind}: {} on line {}", hint.rule, hint.line));
         }
         match &part.kind {
             Some(kind) if part.is_found => not_enough.push(kind.as_str()),

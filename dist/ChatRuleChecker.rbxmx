@@ -4375,14 +4375,15 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 				end, "Hides all of these in this game. You can get them back.")
 			end
 			controls.divider(body, 1e6)
-			controls.quiet("Turn this check off", body, 1e6 + 1, function()
+			local last = controls.area(body, 1e6 + 1, 14, true)
+			controls.quiet("Turn this check off", last, 1, function()
 				actions.turnOff(group.places[1].finding.rule, group.title, true)
 			end, "Never look for this again, in all your games. Settings can turn it on again.")
 			local details
-			controls.quiet("Technical details", body, 1e6 + 2, function()
+			controls.quiet("Technical details", last, 2, function()
 				details.Visible = not details.Visible
 			end)
-			details = controls.text(Report.technical(group), body, 1e6 + 3, "dim")
+			details = controls.text(Report.technical(group), body, 1e6 + 2, "dim")
 			details.Visible = false
 			local shown = limit[group.key] or PLACES_SHOWN
 			local function refresh()

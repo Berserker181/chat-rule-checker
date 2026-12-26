@@ -406,7 +406,9 @@ fn mistakes(source: &str, tree: &parser::Parsed) -> Vec<Mistake> {
             None => Cause { script: None, line: lines.line(reason.at), says: reason.says },
         };
         let because = error.because.into_iter().map(cause).collect();
-        found.push(Mistake { line, rule, message: error.message, because });
+        // "<eof>" is what Luau calls the end of a script.
+        let message = error.message.replace("got <eof>", "but the script ends here");
+        found.push(Mistake { line, rule, message, because });
     }
     found
 }

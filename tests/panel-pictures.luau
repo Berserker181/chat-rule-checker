@@ -93,6 +93,28 @@ do
 	local wide = open("Light", 760, 700)
 	wide.press("Check my game")
 	picture("13-wide-light", wide, 760, 700)
+	for _, theme in { "Dark", "Light" } do
+		local name = string.lower(theme)
+		local studio = open(theme, 380, 900)
+		local s = studio.services
+		for index = 1, 8 do
+			studio.new("Script", "Buyer" .. index, s.ServerScriptService, { Source = `local Wallet = require(script.Parent.Wallet)\n{string.rep("print(1)\n", index)}Wallet.ad({index})` })
+		end
+		studio.new("Script", "Maker", s.ServerScriptService, { Source = "local old = 1\nloadstring(game.Name)()\nwait(1)" })
+		studio.press("Settings")
+		studio.press("Also show what I could tidy up")
+		studio.press("Problems")
+		studio.press("Check my game")
+		studio.press("What wasn't checked")
+		picture("18-not-checked-" .. name, studio, 380, 900)
+		studio.press("What wasn't checked")
+		studio.press("Bug ")
+		picture("19-same-cause-" .. name, studio, 380, 1100)
+		studio.press("Technical details")
+		studio.press("Bug ")
+		studio.press("Tidy up ")
+		picture("20-tidy-up-" .. name, studio, 380, 1100)
+	end
 	local large = open("Dark", 380, 900)
 	large.press("Settings")
 	large.press("Extra large")
