@@ -20,6 +20,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::facts::{Call, End, Pass, Record, Store};
+use super::fixes::{self, Found, Refused, Trial, Verdict};
 use super::given::{self, Giver, Slot};
 use super::learn::{learn, Learned};
 use super::places::{Aims, Places};
@@ -31,8 +32,8 @@ use super::whole::{
     changed, has_same_functions, has_same_names, kinds, number_cell, text_cell, Asker, Cell, Game, Old, CHECK, FOLLOWS,
 };
 use super::{
-    check_fix, check_one, look, may_stay, mistakes, offer, on_all_cores, parse, picture, read, tree, Finding, Mistake,
-    Read, Reading, Script, STACK,
+    check_fix, check_one, look, may_stay, mistakes, offer, on_all_cores, parse, picture, read, sort_out, tree, Finding,
+    Mistake, Read, Reading, Script, Tried, STACK,
 };
 use crate::budget::{self, within, Budget, Over};
 use crate::gives::Offer;
@@ -98,7 +99,7 @@ pub enum Stopped {
 
 enum Job {
     Check { items: Vec<Item>, numbers: Vec<String>, budget: Arc<Budget>, reply: Sender<Result<Answer, Stopped>> },
-    Fix { findings: Vec<Finding>, budget: Arc<Budget>, reply: Sender<Result<Vec<bool>, Stopped>> },
+    Fix { findings: Vec<Finding>, budget: Arc<Budget>, reply: Sender<Result<Vec<Tried>, Stopped>> },
 }
 
 /// One game that is checked again and again.
@@ -106,17 +107,59 @@ enum Job {
 pub struct Session {
     /// To its thread, which ends when nobody can ask any more.
     jobs: Option<Sender<Job>>,
+    /// The game of the last check. The texts are shared, so this takes little room.
+    last: (Vec<Item>, Vec<String>),
+    /// While fixes were tried, something stopped it, so what is known is about another game.
+    is_astray: bool,
 }
 
 impl Session {
     /// Checks the game as it is now. `numbers` are the names of value objects that hold an asset number.
     pub fn check(&mut self, items: Vec<Item>, numbers: Vec<String>, budget: Arc<Budget>) -> Result<Answer, Stopped> {
+        self.last = (items.clone(), numbers.clone());
+        let answer = self.look(items, numbers, budget);
+        self.is_astray = false;
+        answer
+    }
+
+    fn look(&mut self, items: Vec<Item>, numbers: Vec<String>, budget: Arc<Budget>) -> Result<Answer, Stopped> {
         self.ask(|reply| Job::Check { items, numbers, budget, reply })
     }
 
     /// The same as [`check_fixes`](super::check_fixes), for findings of the last check.
-    pub fn check_fixes(&mut self, findings: Vec<Finding>, budget: Arc<Budget>) -> Result<Vec<bool>, Stopped> {
-        self.ask(|reply| Job::Fix { findings, budget, reply })
+    pub fn check_fixes(&mut self, findings: Vec<Finding>, budget: Arc<Budget>) -> Result<Vec<Verdict>, Stopped> {
+        let (items, numbers) = self.last.clone();
+        if std::mem::replace(&mut self.is_astray, true) {
+            self.look(items.clone(), numbers.clone(), budget.clone())?;
+        }
+        let scripts: Vec<usize> = findings.iter().map(|finding| finding.place.script).collect();
+        let tried = self.ask(|reply| Job::Fix { findings, budget: budget.clone(), reply })?;
+        let (mut verdicts, trials) = sort_out(tried, scripts.into_iter());
+        if !trials.is_empty() {
+            // Each trial is an edit for the session, and so is going back.
+            fixes::try_all(trials, &mut verdicts, |trials| self.with(&items, &numbers, trials, &budget))?;
+            self.with(&items, &numbers, &[], &budget)?;
+        }
+        self.is_astray = false;
+        Ok(verdicts)
+    }
+
+    /// Checks the game with the new texts of some scripts.
+    fn with(
+        &mut self,
+        items: &[Item],
+        numbers: &[String],
+        trials: &[&Trial],
+        budget: &Arc<Budget>,
+    ) -> Result<Found, Stopped> {
+        let mut items = items.to_vec();
+        for trial in trials {
+            if let Some(item) = items.iter_mut().find(|item| item.number == trial.script) {
+                item.source = trial.fixed.as_str().into();
+            }
+        }
+        let answer = self.look(items, numbers.to_vec(), budget.clone())?;
+        Ok(Found { findings: answer.findings, unfinished: answer.unfinished })
     }
 
     fn ask<T>(&mut self, job: impl FnOnce(Sender<Result<T, Stopped>>) -> Job) -> Result<T, Stopped> {
@@ -764,17 +807,26 @@ impl<'a> Index<'a> {
         Ok(())
     }
 
-    fn check_fixes(&self, findings: &[Finding], budget: &Arc<Budget>) -> Result<Vec<bool>, Stopped> {
-        let good = on_all_cores(findings.iter().collect(), |finding: &Finding| {
-            let (Some(at), Some(game)) = (self.position(finding.place.script), &self.game) else { return false };
+    fn check_fixes(&self, findings: &[Finding], budget: &Arc<Budget>) -> Result<Vec<Tried>, Stopped> {
+        let tried = on_all_cores(findings.iter().collect(), |finding: &Finding| {
+            let (Some(at), Some(game)) = (self.position(finding.place.script), &self.game) else {
+                return Err(Refused::DoesNotFit);
+            };
             let entry = &self.entries[at];
             let aims = |needs: &[Need]| self.places.aims(needs, entry.item.number, Some(&entry.item.path));
-            within(budget, || check_fix(&entry.text(), at, finding, game, aims)).unwrap_or(false)
+            let tried = within(budget, || check_fix(&entry.text(), at, finding, game, aims));
+            match tried.unwrap_or(Err(Refused::TooLong)) {
+                // Everybody else goes by the number of a script.
+                Err(Refused::Causes { rule, line, .. }) => {
+                    Err(Refused::Causes { rule, script: entry.item.number, line })
+                }
+                tried => tried,
+            }
         });
         if budget.is_cancelled() {
             Err(Stopped::Cancelled)
         } else {
-            Ok(good)
+            Ok(tried)
         }
     }
 

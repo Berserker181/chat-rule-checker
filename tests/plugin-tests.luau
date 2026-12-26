@@ -1726,6 +1726,26 @@ do
 		studio.find("Nothing was changed")
 		finish(studio)
 	end)
+	test("integration", "a fix that would cause another problem isn't made, and the reason is shown", function()
+		local studio = start(nil, many(2, PETS))
+		check(studio)
+		local why = "it would cause another problem in ServerScriptService.S2, line 3: This line stops the script."
+		studio.answer = function(path, status, body)
+			return status, if path == "/fix" then `\{"good":[false,true],"why":["{why}",""]}` else body
+		end
+		studio.press("Fix all 2")
+		studio.press("Apply 2 fixes")
+		studio.find("Fixed 1 of 2")
+		studio.find("At least one was left alone: " .. why)
+		equal(studio.scripts[1].Source, PETS)
+		studio.answer = function(path, status, body)
+			return status, if path == "/fix" then `\{"good":[false],"why":["{why}"]}` else body
+		end
+		applyFix(studio)
+		equal(studio.scripts[1].Source, PETS)
+		studio.find("Nothing was changed: " .. why)
+		finish(studio)
+	end)
 	test("concurrency", "nothing is fixed or undone while the game runs in this window", function()
 		local studio = start(nil, onlyScript(PETS))
 		check(studio)

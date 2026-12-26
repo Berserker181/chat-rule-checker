@@ -1058,6 +1058,12 @@ pub fn changed(old: Option<(&Learned, &[u32])>, new: Option<(&Learned, &[u32])>,
     }
 }
 
+/// Everything that a script tells the others, without the lines. If it stays the same, so do they.
+pub fn tells(script: &Learned, number: usize) -> (Vec<(Cell, u64)>, Vec<u64>) {
+    let records = &script.file.records;
+    (parts(script, number, &vec![0; records.len()]), records.iter().map(print).collect())
+}
+
 /// Would every call, in any script, still mean the same functions? This is everything that
 /// [`candidates`](super::follow::World::candidates) looks at, except the call.
 pub fn has_same_names(old: &Learned, new: &Learned) -> bool {

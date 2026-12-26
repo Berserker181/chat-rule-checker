@@ -164,9 +164,11 @@ function Program.reports(): ({ any }, number)
 	return answer.events, answer.unclear
 end
 
--- Tries the fixes of these findings. Returns whether each one solves its problem without making another.
-function Program.tryFixes(check: string, revision: number, findings: { number }): { boolean }
-	return ask("/fix", HttpService:JSONEncode({ check = check, revision = revision, findings = findings })).good
+-- Tries the fixes of these findings. Returns whether each one solves its problem without causing another, in any script,
+-- and what speaks against it, as the end of a sentence.
+function Program.tryFixes(check: string, revision: number, findings: { number }): ({ boolean }, { string })
+	local answer = ask("/fix", HttpService:JSONEncode({ check = check, revision = revision, findings = findings }))
+	return answer.good, answer.why or {}
 end
 
 return Program

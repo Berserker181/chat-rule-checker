@@ -4,6 +4,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 ## 2.2.0-dev (not released yet)
 
+- **"Fix it" can't trade one problem for another.** A fix is tried on the whole game first. If it would cause anything new, in its own script or in another one, nothing is changed and the plugin says what it would have caused and where.
 - **A name leads to the right module.** With two modules called `Config`, the checker goes by the way that the script writes: `script.Parent.Config`, `game.ReplicatedStorage.Shared.Config`, `WaitForChild`, `FindFirstChild`, a name for a folder, or `require("./Config")`. If a script of that name is only somewhere else, it isn't taken for this one. If two are in the same place, nothing certain is said.
 - **Modules inside of modules are followed:** `All.Shop.buy()` after `return { Shop = require(script.Shop) }`, functions that one module takes from another, what a `new` function makes, and simple classes that inherit from a class of another script.
 - **"Players can delete anything in your game" stays quiet** when a function of another script has just made the thing that is deleted (`Instance.new`, `:Clone()`).

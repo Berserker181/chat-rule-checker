@@ -9,6 +9,7 @@ mod bugs;
 mod checker;
 mod checks;
 mod facts;
+mod fixes;
 mod follow;
 mod given;
 mod hidden;
@@ -34,6 +35,7 @@ mod whole;
 pub mod work;
 
 use std::cell::OnceCell;
+use std::convert::Infallible;
 use std::num::NonZero;
 use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -43,6 +45,8 @@ use crate::budget::{self, within, Budget, Over, Steps};
 pub use checker::Edit;
 use checker::Problem;
 use facts::{File, OWN};
+use fixes::{Found, Moves, Trial};
+pub use fixes::{Refused, Verdict};
 use given::{Giver, Linked, Look, Slot};
 use learn::Learned;
 use parse::Parsed;
@@ -492,54 +496,85 @@ fn check_all(scripts: &[Script], numbers: &[&str], reading: Reading) -> Vec<Find
     checked.into_iter().flatten().collect()
 }
 
-/// The script with the fix of a finding, or nothing if the fix doesn't fit it.
-fn apply(source: &str, finding: &Finding) -> Option<String> {
-    let mut edits: Vec<&Edit> = finding.edits.iter().collect();
-    edits.sort_by_key(|edit| std::cmp::Reverse(edit.start));
-    let mut fixed = source.to_owned();
-    for edit in &edits {
-        if source.get(edit.start..edit.end)? != edit.old {
-            return None; // The script changed since the check.
-        }
-        fixed.replace_range(edit.start..edit.end, &edit.text);
-    }
-    (!edits.is_empty()).then_some(fixed)
-}
-
-/// Whether each finding can be fixed with its edits: the problem must be gone, nothing new may appear, and the
-/// script must still be readable. Each one is tried apart from the others.
-pub fn check_fixes(scripts: &[Script], numbers: &[&str], findings: &[&Finding]) -> Vec<bool> {
+/// Whether each finding can be fixed with its edits: the problem must be gone, nothing new may appear in any script, and
+/// the script must still be readable. Those that may be made are also good together, at most one in each script.
+pub fn check_fixes(scripts: &[Script], numbers: &[&str], findings: &[&Finding]) -> Vec<Verdict> {
     let (_, _, game) = learn(scripts, numbers, false, Reading::ByMeaning);
     let places = places(scripts);
-    on_all_cores(findings.to_vec(), |finding| {
+    let tried = on_all_cores(findings.to_vec(), |finding| {
         let index = finding.place.script;
-        scripts.get(index).is_some_and(|script| {
-            let aims = |needs: &[Need]| places.aims(needs, index, script.path);
-            check_fix(script, index, finding, &game, aims)
-        })
-    })
+        let Some(script) = scripts.get(index) else { return Err(Refused::DoesNotFit) };
+        let aims = |needs: &[Need]| places.aims(needs, index, script.path);
+        check_fix(script, index, finding, &game, aims)
+    });
+    let (mut verdicts, trials) = sort_out(tried, findings.iter().map(|finding| finding.place.script));
+    let check = |trials: &[&Trial]| -> Result<Found, Infallible> {
+        let mut new = scripts.to_vec();
+        for trial in trials {
+            new[trial.script].source = &trial.fixed;
+        }
+        Ok(Found { findings: self::check(&new, numbers), unfinished: Vec::new() })
+    };
+    let Ok(()) = fixes::try_all(trials, &mut verdicts, check);
+    verdicts
 }
 
+/// What came out of a fix in its own script: the new text, if the others have to be looked at with it too.
+type Tried = Result<Option<(String, Moves)>, Refused>;
+
+fn sort_out(tried: Vec<Tried>, scripts: impl Iterator<Item = usize>) -> (Vec<Verdict>, Vec<Trial>) {
+    let mut trials = Vec::new();
+    let verdicts = tried.into_iter().zip(scripts).enumerate().map(|(index, (tried, script))| {
+        if let Some((fixed, moves)) = tried? {
+            trials.push(Trial { index, script, fixed, moves });
+        }
+        Ok(())
+    });
+    (verdicts.collect(), trials)
+}
+
+/// Tries a fix on its own script.
 fn check_fix<'a>(
     script: &Script,
     index: usize,
     finding: &Finding,
     game: &Game,
     aims: impl Fn(&[Need]) -> Aims<'a>,
-) -> bool {
-    let Some(fixed) = apply(script.source, finding) else { return false };
-    let count = |source: &str| {
+) -> Tried {
+    let fixed = fixes::apply(script.source, &finding.edits).ok_or(Refused::DoesNotFit)?;
+    let moves = Moves::new(script.source, &finding.edits);
+    let look = |source: &str| {
         let tree = tree(source);
         let picture = picture(&tree, Reading::ByMeaning);
         let (parsed, file) = parse(&Script { source, ..*script }, &picture, aims(&picture.needs));
+        let file = File { script: index, ..file };
         let asker = Asker::new(&CHECK);
-        let problems = checker::check(&parsed, File { script: index, ..file }, Some(game.ask(&asker)));
+        let problems = checker::check(&parsed, file.clone(), Some(game.ask(&asker)));
+        let problems = problems.iter().filter(|problem| rule(problem.rule).on);
+        let lines = LineMap::new(source.as_bytes());
         let errors = lint::errors_in(source.as_bytes(), &tree);
-        // An unreadable script shows no other errors, so the two are counted apart.
-        let unreadable = errors.iter().filter(|error| error.rule == "Syntax").count();
-        let same = problems.iter().filter(|problem| problem.rule == finding.rule.name).count();
-        [same, problems.len(), unreadable, errors.len() - unreadable]
+        let errors: Vec<_> = errors.iter().map(|error| (error.rule, lines.line(error.span.start))).collect();
+        let problems: Vec<_> = problems.map(|problem| (problem.rule, problem.line)).collect();
+        let number = index;
+        let tells = (offer(source, &tree, number), whole::tells(&learn::learn(&parsed, file), number));
+        (problems, errors, tells)
     };
-    let (before, after) = (count(script.source), count(&fixed));
-    after[0] < before[0] && after[1] < before[1] && after[2] <= before[2] && after[3] <= before[3]
+    let (before, after) = (look(script.source), look(&fixed));
+    let count = |problems: &[(&str, u32)]| problems.iter().filter(|(name, _)| *name == finding.rule.name).count();
+    let causes = |name, line| Err(Refused::Causes { rule: name, script: index, line });
+    if let Some((name, line)) = fixes::first_new(&before.0, &after.0, &moves) {
+        // The same problem again, on the line that should be better now.
+        return if name == finding.rule.name && line == finding.place.line {
+            Err(Refused::Stays)
+        } else {
+            causes(name, line)
+        };
+    }
+    if let Some((name, line)) = fixes::first_new(&before.1, &after.1, &moves) {
+        return causes(if name == "Syntax" { "broken-script" } else { "failing-line" }, line);
+    }
+    if count(&after.0) >= count(&before.0) {
+        return Err(Refused::Stays);
+    }
+    Ok((before.2 != after.2).then_some((fixed, moves)))
 }

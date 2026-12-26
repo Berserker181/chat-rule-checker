@@ -306,7 +306,7 @@ fn fix_now(n: usize) {
     let found = answer(&server, &name);
     let ids = Json::List(vec![1.into()]);
     let (ms, good) = measure(20, |_| ask(&server, "/fix", &map([("check", name.clone()), ("findings", ids.clone())])));
-    assert_eq!(good, map([("good", Json::List(vec![Json::Bool(true)]))]));
+    assert_eq!(good, map([("good", Json::List(vec![Json::Bool(true)])), ("why", Json::List(vec!["".into()]))]));
     say("a fix after a check", n, ms, found);
 }
 
@@ -317,7 +317,7 @@ fn fix(n: usize) {
     let found = check(&scripts, &[]);
     let finding = found.iter().find(|finding| !finding.edits.is_empty()).expect("something to fix");
     let (ms, good) = measure(5, |_| check_fixes(&scripts, &[], &[finding]));
-    assert_eq!(good, [true]);
+    assert_eq!(good, [Ok(())]);
     say("a fix", n, ms, found.len());
 }
 

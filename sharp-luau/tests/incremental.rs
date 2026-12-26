@@ -13,7 +13,7 @@ use std::time::Instant;
 use sharp_luau::budget::Budget;
 use sharp_luau::game::session::{Answer, Item, Session, Stopped};
 use sharp_luau::game::side::Runs;
-use sharp_luau::game::{check, check_fixes, Finding, Script};
+use sharp_luau::game::{check, check_fixes, Finding, Refused, Script};
 use sharp_luau::json::Json;
 
 /// A game that can change, and a session that follows it.
@@ -236,13 +236,13 @@ fn a_fix_is_tried_without_reading_the_game_again() {
     let mut game = Followed::new(&[("Sign", SIGN), ("Spinner", loops), ("Other", OTHER)]);
     let answer = game.ask();
     let good = game.session.check_fixes(vec![answer.findings[0].clone()], Arc::default()).expect("nobody stopped it");
-    assert_eq!(good, [true]);
+    assert_eq!(good, [Ok(())]);
     let scripts = game.scripts();
     let fresh = check(&scripts, &[]);
     assert_eq!(check_fixes(&scripts, &[], &[&fresh[0]]), good);
     let mut wrong = answer.findings[0].clone();
     wrong.place.script = 77;
-    assert_eq!(game.session.check_fixes(vec![wrong], Arc::default()), Ok(vec![false]));
+    assert_eq!(game.session.check_fixes(vec![wrong], Arc::default()), Ok(vec![Err(Refused::DoesNotFit)]));
 }
 
 // Budget ----------------------------------------------------------------------------------------

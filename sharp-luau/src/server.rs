@@ -26,8 +26,9 @@
 //!    `work` says what the check did: `{changed, parsed, checked, invalidated, reused, keptFindings, complete, memory,
 //!    milliseconds}`. Only what a change needs is done again: see `game/session.rs`. A newer `/scripts`, `/check` or
 //!    `/finish` for the same check stops one that still runs, which then answers 409.
-//! 4. `/fix` with `{check, revision, findings: [id]}` answers `{good: [bool]}`: whether each fix, on its own, solves
-//!    its problem without causing another. The plugin is what changes the game, after asking.
+//! 4. `/fix` with `{check, revision, findings: [id]}` answers `{good: [bool], why: [text]}`: whether each fix solves its
+//!    problem without causing another, in any script. Those that do can be made together, at most one in each script.
+//!    `why` has the reason against a fix, as the end of a sentence. The plugin is what changes the game, after asking.
 //!
 //! `/finish` with `{check}` forgets a check, to make room. `/snapshot` with `{check}` answers what is known about it.
 //!
@@ -57,9 +58,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use crate::budget::Budget;
-use crate::game::rules::{Rule, RULES};
+use crate::game::rules::{self, Rule, RULES};
 use crate::game::session::{Counts, Session, Stopped};
-use crate::game::{self, timings, Edit, Finding, Place};
+use crate::game::{self, timings, Edit, Finding, Place, Refused, Verdict};
 use crate::json::{map, Json};
 use crate::lookups::{Asked, Lookups};
 use crate::room::Mode;
@@ -614,8 +615,24 @@ fn check_fixes(check: &mut Check, body: &Json, budget: Arc<Budget>) -> Answer {
     let Some(findings) = findings else {
         return refuse(400, "The game was checked again since. Look for the problem in the new list.");
     };
-    let good = check.session.check_fixes(findings, budget).or_else(stopped)?;
-    Ok(map([("good", Json::List(good.into_iter().map(Json::Bool).collect()))]))
+    let scripts = check.snapshot.read(body)?;
+    let verdicts = check.session.check_fixes(findings, budget).or_else(stopped)?;
+    let why = |verdict: &Verdict| match verdict {
+        Ok(()) => String::new(),
+        Err(Refused::DoesNotFit) => "the script isn't the one that was checked any more.".into(),
+        Err(Refused::Stays) => "it wouldn't solve the problem.".into(),
+        Err(Refused::TooLong) => "finding out if it is safe takes too long.".into(),
+        Err(Refused::Causes { rule, script, line }) => {
+            format!(
+                "it would cause another problem in {}, line {line}: {}.",
+                scripts.about(*script).0,
+                rules::rule(rule).title
+            )
+        }
+    };
+    let good = verdicts.iter().map(|verdict| Json::Bool(verdict.is_ok())).collect();
+    let why = verdicts.iter().map(|verdict| why(verdict).as_str().into()).collect();
+    Ok(map([("good", Json::List(good)), ("why", Json::List(why))]))
 }
 
 /// Reads a request: its path and its body, or why it is refused.

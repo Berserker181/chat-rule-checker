@@ -632,8 +632,9 @@ end
 
 -- Fixes these problems. Fixes in one script can move or solve each other, so each round fixes at most one problem in
 -- each script, and then the game is checked again. `step` runs before each fix and may stop with an error.
--- What was fixed until then stays, and can be undone. Returns how many were fixed, and what went wrong.
-function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?): (number, any)
+-- What was fixed until then stays, and can be undone. Returns how many were fixed, what went wrong, and the first reason
+-- why a fix wasn't made, as the end of a sentence.
+function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?): (number, any, string?)
 	local wanted: { [string]: number } = {}
 	for _, finding in findings do
 		local key = Report.key(finding)
@@ -641,13 +642,15 @@ function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?):
 	end
 	local batch: { Change } = {}
 	local wasRestarted = false
+	local reason: string? = nil
 
-	local function writeRound(round: { any }, good: { boolean }, changed: { [Instance]: boolean })
+	local function writeRound(round: { any }, good: { boolean }, why: { string }, changed: { [Instance]: boolean })
 		for index, finding in round do
 			if step then
 				step(#batch)
 			end
 			wanted[Report.key(finding)] -= 1
+			reason = reason or (if good[index] then nil else why[index])
 			local change = if good[index] then fixOne(self, finding) else nil
 			if change then
 				table.insert(batch, change)
@@ -667,7 +670,7 @@ function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?):
 		if #round == 0 then
 			return false
 		end
-		local answered, good = pcall(Program.tryFixes, self.check, self.revision, ids)
+		local answered, good, why = pcall(Program.tryFixes, self.check, self.revision, ids)
 		if not answered then
 			if not Program.isLost(good) or wasRestarted then
 				error(good, 0)
@@ -678,7 +681,7 @@ function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?):
 			return true
 		end
 		local changed = {}
-		local ok, problem = pcall(writeRound, round, good, changed)
+		local ok, problem = pcall(writeRound, round, good, why, changed)
 		if next(changed) then
 			self:update(changed)
 		end
@@ -700,7 +703,7 @@ function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?):
 	if #batch > 0 then
 		remember(self, { name = name, changes = batch })
 	end
-	return #batch, if ok then nil else problem
+	return #batch, if ok then nil else problem, reason
 end
 
 -- Moves one batch of changes back (or forward again). Scripts that were edited since keep their edits, and can be

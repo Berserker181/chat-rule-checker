@@ -4,6 +4,7 @@
 //! With `--reasons` it says on standard error how many calls, modules and values could be followed, and why not more.
 //! With `--loops` it says on standard error how many loops of each kind there are, and prints them instead of the findings.
 //! With `--all` it also uses the rules that are still being tried out.
+//! With `--fixes` it tries every fix and says whether it is good.
 //! With `--interpreter off|fast|balanced|deep` the interpreter helps that much.
 //! Reads lines of "project TAB full name of the script TAB file", and prints each finding as a line of JSON. After another TAB
 //! there can be the place of the script in the game, if that isn't its name.
@@ -14,7 +15,7 @@ use std::sync::Arc;
 
 use sharp_luau::budget::{self, Budget};
 use sharp_luau::game::reasons::{loops, reasons, Reasons};
-use sharp_luau::game::{check, check_by_words, check_with_all, timings, Place, Script};
+use sharp_luau::game::{check, check_by_words, check_fixes, check_with_all, timings, Place, Script};
 use sharp_luau::json::Json;
 use sharp_luau::loops::Kind;
 use sharp_luau::room::Mode;
@@ -27,6 +28,7 @@ fn main() {
     let by_words = std::env::args().any(|arg| arg == "--by-words");
     let counts = std::env::args().any(|arg| arg == "--reasons");
     let kinds = std::env::args().any(|arg| arg == "--loops");
+    let fixes = std::env::args().any(|arg| arg == "--fixes");
     let all = std::env::args().any(|arg| arg == "--all");
     let mode = std::env::args().skip_while(|arg| arg != "--interpreter").nth(1);
     let mode = mode.map_or(Mode::default(), |name| Mode::named(&name).expect("off, fast, balanced or deep"));
@@ -74,6 +76,8 @@ fn main() {
             eprintln!("{project}, {} scripts\n{of_project}\n", scripts.len());
             all_reasons.join(&of_project);
         }
+        let fixable: Vec<_> = found.iter().filter(|finding| fixes && !finding.edits.is_empty()).collect();
+        let mut verdicts = check_fixes(&scripts, &[], &fixable).into_iter();
         for finding in found {
             let text = |text: &str| Json::from(text);
             let name = |place: &Place| files[place.script].0;
@@ -81,6 +85,8 @@ fn main() {
                 let says = place.says.as_ref().map(|says| format!(" ({says})")).unwrap_or_default();
                 text(&format!("{}:{} {}{says}", name(place), place.line, place.code))
             };
+            let is_tried = fixes && !finding.edits.is_empty();
+            let verdict = if is_tried { verdicts.next().map(|one| format!("{one:?}")) } else { None };
             let fields = [
                 ("project", text(project)),
                 ("rule", text(finding.rule.name)),
@@ -93,7 +99,9 @@ fn main() {
                 ("route", Json::List(finding.path.iter().map(step).collect())),
                 ("edits", Json::List(finding.edits.iter().map(|edit| text(&edit.text)).collect())),
             ];
-            let line = Json::Map(fields.map(|(name, value)| (name.to_owned(), value)).into());
+            let mut fields: Vec<_> = fields.map(|(name, value)| (name.to_owned(), value)).into();
+            fields.extend(verdict.map(|verdict| ("fix".to_owned(), text(&verdict))));
+            let line = Json::Map(fields);
             writeln!(out, "{line}").expect("output");
         }
     }

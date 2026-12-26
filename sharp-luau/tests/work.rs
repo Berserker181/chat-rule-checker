@@ -57,5 +57,5 @@ fn a_check_does_exactly_this_much_work() {
     let rules: Vec<_> = found.iter().map(|finding| finding.rule.name).collect();
     assert_eq!(fixable.len(), 1, "{rules:?}");
     check_fixes(&scripts, &[], &fixable[..1]);
-    assert_eq!(work::take(), work::Work { scripts: 21, functions: 52, steps: 716 }, "trying one fix");
+    assert_eq!(work::take(), work::Work { scripts: 21, functions: 60, steps: 784 }, "trying one fix");
 }

@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 
-use sharp_luau::game::{self, Script};
+use sharp_luau::game::{self, Refused, Script};
 use sharp_luau::json::{map, Json};
 use sharp_luau::server::{listen, take_over, Server};
 
@@ -106,9 +106,15 @@ fn checks_a_game_and_fixes_it() {
         let ids = vec![finding.get("id").expect("an id").clone()];
         map([("check", name.clone()), ("findings", Json::List(ids))])
     };
-    let answer = |good: bool| map([("good", Json::List(vec![Json::Bool(good)]))]);
-    assert_eq!(ask(address, "/fix", &fix(&found[1])), answer(true));
-    assert_eq!(ask(address, "/fix", &fix(&found[0])), answer(false), "nothing to fix it with");
+    let answer = |good: bool, why: &str| {
+        map([("good", Json::List(vec![Json::Bool(good)])), ("why", Json::List(vec![why.into()]))])
+    };
+    assert_eq!(ask(address, "/fix", &fix(&found[1])), answer(true, ""));
+    assert_eq!(
+        ask(address, "/fix", &fix(&found[0])),
+        answer(false, "the script isn't the one that was checked any more."),
+        "nothing to fix it with"
+    );
     let fixed = "while true do task.wait()\n\tprint('é')\nend";
     // The new text replaces the old one, and the old problem can't be fixed again.
     add(address, &name, vec![script(9, "Spinner", fixed)]);
@@ -125,7 +131,10 @@ fn refuses_a_fix_that_breaks_the_script() {
     unfinished.edits[0].text = " task.wait(".into();
     let mut older = good.clone();
     older.edits[0].old = "x".into();
-    assert_eq!(game::check_fixes(&scripts, &[], &[&good, &unfinished, &older]), [true, false, false]);
+    assert_eq!(
+        game::check_fixes(&scripts, &[], &[&good, &unfinished, &older]),
+        [Ok(()), Err(Refused::Causes { rule: "broken-script", script: 0, line: 3 }), Err(Refused::DoesNotFit)]
+    );
 }
 
 /// The new line goes behind the type of what the function gives back.
@@ -142,7 +151,7 @@ fn fixes_a_function_with_types() {
             assert_eq!(found.len(), 1, "{source}");
             assert_eq!(found[0].rule.name, "unfiltered-text", "{source}");
             assert!(!found[0].edits.is_empty(), "{source}");
-            assert_eq!(game::check_fixes(&scripts, &[], &[&found[0]]), [true], "{source}\n{:?}", found[0].edits);
+            assert_eq!(game::check_fixes(&scripts, &[], &[&found[0]]), [Ok(())], "{source}\n{:?}", found[0].edits);
         }
     }
 }

@@ -162,6 +162,7 @@
 		"/check work.reused",
 		"/check work.workedOut",
 		"/fix good",
+		"/fix why",
 		"/scripts scripts",
 		"/start check",
 		"/start protocol"

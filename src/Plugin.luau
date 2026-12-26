@@ -246,7 +246,7 @@ local function fix(findings: { any })
 		if isPlaying() then
 			return
 		end
-		local fixed, problem = session:fix(findings, function(done)
+		local fixed, problem, reason = session:fix(findings, function(done)
 			if #findings > 1 then
 				window.setBusy(true, done / #findings, `Fixing... {done} of {#findings}`)
 				task.wait()
@@ -257,9 +257,10 @@ local function fix(findings: { any })
 			lastProblem = tostring(problem)
 			show(lastProblem .. (if fixed > 0 then ` {fixed} of {#findings} {if fixed == 1 then "is" else "are"} fixed. You can undo that.` else ""), if lastProblem == STOPPED then "info" else "error")
 		elseif fixed == 0 then
-			show("Nothing was changed: the script may have changed since the check. Check your game again.", "warning")
+			show(`Nothing was changed: {reason or "the script may have changed since the check. Check your game again."}`, "warning")
 		else
-			show(if #findings == 1 then "Fixed. Playtest it to make sure it works." else `Fixed {fixed} of {#findings}. Playtest your game to make sure it works.`, "success")
+			local left = if reason then ` At least one was left alone: {reason}` else ""
+			show(if #findings == 1 then "Fixed. Playtest it to make sure it works." else `Fixed {fixed} of {#findings}. Playtest your game to make sure it works.{left}`, if reason then "warning" else "success")
 		end
 	end)
 end
