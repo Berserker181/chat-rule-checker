@@ -13,7 +13,7 @@ const logs = join(process.env.LOCALAPPDATA, "Roblox/logs");
 const camera = join(tmpdir(), "crc-window-picture.ps1");
 writeFileSync(
 	camera,
-	`param([int]$Id, [string]$Picture)
+	`param([int]$Id, [string]$Picture, [long]$Window = 0)
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System; using System.Text; using System.Runtime.InteropServices;
@@ -41,16 +41,18 @@ public class CrcWindow {
 "@
 [void][CrcWindow]::SetProcessDPIAware()
 # Only the panel's own window, never the rest of Studio. Studio calls each floating panel this.
-$window = [CrcWindow]::Find($Id, "RobloxStudio")
-if ($window -eq [IntPtr]::Zero) { Write-Output "CAMERA: no window with that title"; exit 0 }
+# So the one of the first picture is kept: another plugin can open its panel later.
+$handle = if ($Window) { [IntPtr]$Window } else { [CrcWindow]::Find($Id, "RobloxStudio") }
+if ($handle -eq [IntPtr]::Zero) { Write-Output "CAMERA: no window with that title"; exit 0 }
 $r = New-Object CrcWindow+Rect
-[void][CrcWindow]::GetWindowRect($window, [ref]$r)
+if (-not [CrcWindow]::GetWindowRect($handle, [ref]$r)) { Write-Output "CAMERA: the window is gone"; exit 0 }
 $bitmap = New-Object System.Drawing.Bitmap(($r.R - $r.L), ($r.B - $r.T))
 $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
 $dc = $graphics.GetHdc()
-[void][CrcWindow]::PrintWindow($window, $dc, 2)
+[void][CrcWindow]::PrintWindow($handle, $dc, 2)
 $graphics.ReleaseHdc($dc)
 $bitmap.Save($Picture, [System.Drawing.Imaging.ImageFormat]::Png)
+Write-Output "WINDOW $($handle.ToInt64())"
 `,
 );
 const server = spawn(program, ["serve", "--port", "34911"], { stdio: ["ignore", "ignore", "inherit"] });
@@ -68,6 +70,7 @@ const list = () => readdirSync(logs).filter((name) => name.endsWith(".log"));
 const read = new Map(list().filter((name) => Date.now() - statSync(join(logs, name)).mtimeMs > 120_000).map((name) => [name, statSync(join(logs, name)).size]));
 const halves = new Map();
 let count = 0;
+let panel = "0"; // The window of the first picture.
 function follow(name) {
 	const file = openSync(join(logs, name), "r");
 	try {
@@ -83,8 +86,9 @@ function follow(name) {
 				const look = text.match(/^CRC LOOK (.*)/)?.[1];
 				if (look) {
 					const picture = join(out, `${String(++count).padStart(2, "0")}-${look.toLowerCase().replaceAll(" ", "-")}.png`);
-					const said = execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", camera, "-Id", id, "-Picture", picture], { encoding: "utf8" });
-					if (said.trim()) console.log(said.trim());
+					const said = execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", camera, "-Id", id, "-Picture", picture, "-Window", panel], { encoding: "utf8" }).trim();
+					panel = said.match(/^WINDOW (\d+)$/)?.[1] ?? panel;
+					if (!said.startsWith("WINDOW ")) console.log(said || "CAMERA: no answer");
 				}
 				// Another test that ended just before this has such a line too, but no pictures.
 				if (count && text.startsWith("CRC DONE")) end(text.endsWith(" 0 failed") ? 0 : 1);
