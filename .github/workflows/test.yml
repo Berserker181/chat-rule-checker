@@ -35,8 +35,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest often finds no free computer, and then the run fails after 15 minutes without testing anything.
-        os: [windows-latest, macos-15-intel]
+        # The other kinds of Mac often find no free computer, and then the run fails after 15 minutes without testing
+        # anything. macos-15-intel didn't get one five times in a row.
+        os: [windows-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:

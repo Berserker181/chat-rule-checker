@@ -13,9 +13,9 @@ fn broken(source: &str) -> Option<String> {
 
 #[test]
 fn a_mistake_is_described_as_in_studio() {
-    let expected = "Expected type, got <eof>";
-    assert_eq!(broken("local x:").as_deref(), Some(expected));
-    assert_eq!(ask(b"local x:"), Answer::Mistake { line: 1, message: expected.into() });
+    // Only the end of the script has other words in the plugin, because "<eof>" says nothing to most people.
+    assert_eq!(broken("local x:").as_deref(), Some("Expected type, but the script ends here"));
+    assert_eq!(ask(b"local x:"), Answer::Mistake { line: 1, message: "Expected type, got <eof>".into() });
 }
 
 /// Ulua 0.1.7 doesn't know `if local` yet, and Studio does.

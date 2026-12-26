@@ -13,7 +13,7 @@ pub enum Label {
     Check,
     Soon,
     Later,
-    /// Only shown to somebody who asked for it.
+    /// Only shown to somebody who asked for it. Nobody has judged enough of these to promise how often they are right.
     Tidy,
 }
 
@@ -614,7 +614,7 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         name: "unreachable-code",
-        sure: Certainty::Likely,
+        sure: Certainty::Look,
         since: "2.2.0",
         on: true,
         label: Label::Tidy,
@@ -624,7 +624,7 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         name: "old-function",
-        sure: Certainty::Sure,
+        sure: Certainty::Look,
         since: "2.2.0",
         on: true,
         label: Label::Tidy,
