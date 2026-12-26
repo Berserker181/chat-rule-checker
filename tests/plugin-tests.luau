@@ -2565,6 +2565,23 @@ do
 		equal(shape()[1], "Vertical", "large text needs more room")
 		finish(studio)
 	end)
+	test("regression", "the page moves for a moment after its cards were built, and goes to its top before that", function()
+		-- Studio leaves out the background of some cards until they move.
+		local studio = start(nil, onlyScript(PETS))
+		check(studio)
+		studio.wait(1)
+		local tall = studio.buttonOf("Fix it")
+		while tall.Name ~= "Tall" do tall = tall.Parent end
+		local list, moves = tall.Parent, {}
+		list.CanvasPosition = newFlat(0, 40)
+		tall:GetPropertyChangedSignal("Position"):Connect(function()
+			table.insert(moves, `{tall.Position[4]} at {list.CanvasPosition.Y}`)
+		end)
+		check(studio)
+		studio.wait(1)
+		equal(moves, { "1 at 0", "0 at 0" })
+		finish(studio)
+	end)
 	test("regression", "a list that changed on a hidden page is built again when the page is shown", function()
 		-- Studio leaves out the background of cards that were built on a hidden page.
 		local studio = startSample()

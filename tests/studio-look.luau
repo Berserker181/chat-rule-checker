@@ -79,6 +79,22 @@ if lookMarker and not RunService:IsRunning() then
 			print("CRC LOOK " .. name)
 			task.wait(4)
 		end
+		-- The list scrolled to a text, or to somewhere in the middle.
+		local function scroll(text: string?)
+			local object = find(text or "What wasn't checked") or error(`not on screen: {text}`, 0)
+			local frame = object.Parent
+			while not frame:IsA("ScrollingFrame") do frame = frame.Parent end
+			frame.CanvasPosition = if text then Vector2.new(0, math.max(0, frame.CanvasPosition.Y + object.AbsolutePosition.Y - frame.AbsolutePosition.Y - 60)) else Vector2.new(0, 260)
+			task.wait(0.3)
+		end
+		local function waitForText(text: string)
+			local start = os.clock()
+			while not find(text) do
+				if os.clock() - start > 20 then error("never came: " .. text, 0) end
+				task.wait(0.2)
+			end
+			task.wait(0.5)
+		end
 		local function step(name: string, body: () -> ())
 			local ok, problem = pcall(body)
 			if not ok then report(name, false, problem) end
@@ -121,6 +137,8 @@ if lookMarker and not RunService:IsRunning() then
 			step(name, function()
 				setLookTheme(assert(themes[name], "no such theme"))
 				picture(name .. " start")
+				-- The second check begins while the list is scrolled down. Studio left out the first card then.
+				if name == "Light" then scroll() end
 				press("Check my game")
 				report("the check worked", #session.findings > 3, #session.findings)
 				picture(name .. " problems")
@@ -185,6 +203,70 @@ if lookMarker and not RunService:IsRunning() then
 			resize(280, 680)
 			picture("Dark narrow")
 		end)
+		-- One mistake in many scripts, and what happened to a problem since the last check.
+		local SHOP = "local Shop = {}\nfunction Shop.sell(it) print(it) end\nreturn Shop"
+		local PETS = "game.ReplicatedStorage.NameHat.OnServerEvent:Connect(function(player, hatName)\n\tworkspace.Hats.Label.Text = hatName\nend)"
+		local made = {}
+		local function add(class: string, name: string, source: string): any
+			local object = Instance.new(class) :: any
+			object.Name, object.Source, object.Parent = name, source, game:GetService("ServerScriptService")
+			table.insert(made, object)
+			return object
+		end
+		for _, name in { "Dark", "Light" } do
+			step("what changed, " .. name, function()
+				resize(380, 680)
+				setLookTheme(themes[name])
+				window.goToTop()
+				add("Script", "Maker", "local old = 1\nloadstring(game.Name)()")
+				local pets = add("Script", "LookPets", PETS)
+				press("Check my game")
+				press("What wasn't checked")
+				picture(name .. " not checked")
+				press("What wasn't checked")
+				press("Check my game") -- So that nothing of this is new any more.
+				local shop = add("ModuleScript", "LookShop", (string.gsub(SHOP, "sell", "sel")))
+				for index = 1, 8 do
+					add("Script", "Buyer" .. index, `local Shop = require(script.Parent.LookShop)\nShop.sell({index})`)
+				end
+				waitForText("8 places with the same cause")
+				scroll("8 places with the same cause")
+				picture(name .. " same cause, new")
+				shop.Source = SHOP
+				pets.Source = (string.gsub(PETS, "Text = hatName", "Text  =  hatName"))
+				waitForText("Since the last check: 1 changed")
+				window.goToTop()
+				picture(name .. " since the last check")
+				if not find("CHANGED: ") then
+					for _, finding in session.findings do
+						if finding.change == "changed" then
+							press(finding.title)
+							break
+						end
+					end
+				end
+				scroll("CHANGED: ")
+				picture(name .. " changed")
+				shop.Source = (string.gsub(SHOP, "sell", "sel"))
+				waitForText("CAME BACK: ")
+				scroll("8 places with the same cause")
+				picture(name .. " came back")
+				press("Settings")
+				scroll("Also show what I could tidy up")
+				picture(name .. " tidy up switch")
+				press("Also show what I could tidy up")
+				press("Problems")
+				press("Tidy up ")
+				picture(name .. " tidy up")
+				press("Show everything")
+				press("Settings")
+				press("Also show what I could tidy up")
+				press("Problems")
+			end)
+			for _, object in made do object:Destroy() end
+			table.clear(made)
+			task.wait(3)
+		end
 		-- What the person had before stays theirs: the test has its own settings.
 		print(`CRC DONE {passes} passed, {failures} failed`)
 	end)

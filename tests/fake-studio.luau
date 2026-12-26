@@ -55,7 +55,7 @@ local THEMES = {
 -- Classes ------------------------------------------------------------------------
 
 local GUI = { Size = "", Position = "", AutomaticSize = "", BackgroundColor3 = "", BackgroundTransparency = 0, BorderSizePixel = 1, LayoutOrder = 0, Visible = true, ZIndex = 1, AnchorPoint = "", ClipsDescendants = false, AbsoluteSize = newFlat(380, 560), AbsolutePosition = newFlat(0, 0) }
-local TEXT = { Text = "", Font = "", TextSize = 14, TextWrapped = false, TextXAlignment = "", TextYAlignment = "", TextColor3 = "", TextBounds = newFlat(50, 14) }
+local TEXT = { Text = "", Font = "", TextSize = 14, TextWrapped = false, TextXAlignment = "", TextYAlignment = "", TextColor3 = "", TextBounds = newFlat(50, 14), TextFits = true }
 local PART = { Position = newVector(0, 0, 0), Size = newVector(4, 1, 2), Anchored = false, CanCollide = true }
 local SCRIPT = { Source = "", Enabled = true, RunContext = fakeEnum.RunContext.Legacy }
 local function class(...): any
@@ -92,7 +92,7 @@ local PARENTS = {
 	BasePart = { Part = true, WedgePart = true, MeshPart = true, UnionOperation = true, Seat = true, SpawnLocation = true },
 	GuiObject = { Frame = true, ScrollingFrame = true, TextLabel = true, TextButton = true, TextBox = true },
 }
-local EVENTS = { DescendantAdded = true, DescendantRemoving = true, Activated = true, MouseEnter = true, MouseLeave = true, MouseButton1Down = true, MouseButton1Up = true, Focused = true, FocusLost = true, Click = true, CharacterAdded = true, PlayerAdded = true, OnServerEvent = true }
+local EVENTS = { DescendantAdded = true, DescendantRemoving = true, Activated = true, MouseEnter = true, MouseLeave = true, MouseButton1Down = true, MouseButton1Up = true, Focused = true, FocusLost = true, InputChanged = true, Click = true, CharacterAdded = true, PlayerAdded = true, OnServerEvent = true }
 
 -- Roblox's Random, but simple.
 local Random = { new = function(seed: number): any

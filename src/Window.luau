@@ -267,8 +267,8 @@ function Window.new(widget: any, cleaner: any, given: Actions)
 	end
 	-- Shows the list from its top, for example after a new check.
 	function self.goToTop()
+		pages.Problems.frame.CanvasPosition = Vector2.zero -- Before the page is built again.
 		self.go("Problems")
-		pages.Problems.frame.CanvasPosition = Vector2.zero
 	end
 	self.go("Problems")
 	root:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeSides)

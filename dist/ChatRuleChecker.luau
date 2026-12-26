@@ -3509,6 +3509,26 @@ function Controls.new(look: any, layer: any)
 		end)
 		return frame, inside
 	end
+	-- Studio sometimes leaves out the background of rounded cards that were built just now, until they move. So the page
+	-- moves by one pixel, and back as soon as the cards were drawn once. `inside` is anything on the page.
+	local redrawn: { [any]: number } = {}
+	function self.redraw(inside: any)
+		local tall = inside
+		while tall and tall.Name ~= "Tall" do
+			tall = tall.Parent
+		end
+		if not tall then
+			return
+		end
+		local count = (redrawn[tall] or 0) + 1
+		redrawn[tall] = count
+		tall.Position = UDim2.fromOffset(0, 1)
+		task.delay(0.05, function()
+			if redrawn[tall] == count then -- Otherwise there are newer cards.
+				tall.Position = UDim2.fromOffset(0, 0)
+			end
+		end)
+	end
 	-- Scrolls until something that just appeared can be seen, but never past its top.
 	function self.reveal(object: any)
 		-- Studio needs a moment to work out where it is.
@@ -4099,6 +4119,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	gapsButton = controls.quiet("", top, 4, function()
 		showsGaps = not showsGaps
 		renderGaps()
+		controls.redraw(gapsArea)
 	end, "Shows what the checker couldn't look into, and why")
 
 	local advice = controls.area(page, 4, 0)
@@ -4530,6 +4551,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		if #shown == 0 and #view.shown > 0 then
 			controls.text("Nothing here matches. Try other words, or show everything.", results, 1, "dim")
 		end
+		controls.redraw(results)
 	end
 
 	-- Search and filters -------------------------------------------------------------------
@@ -5274,8 +5296,8 @@ function Window.new(widget: any, cleaner: any, given: Actions)
 	end
 	-- Shows the list from its top, for example after a new check.
 	function self.goToTop()
+		pages.Problems.frame.CanvasPosition = Vector2.zero -- Before the page is built again.
 		self.go("Problems")
-		pages.Problems.frame.CanvasPosition = Vector2.zero
 	end
 	self.go("Problems")
 	root:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeSides)

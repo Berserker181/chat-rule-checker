@@ -275,6 +275,8 @@ Windows of plugins:
 - An automatically sized text gets no higher than the nearest parent with a fixed height, also in a scrolling frame.
 - Rounded cards that are built on a hidden page can miss their background when the page is shown, until it scrolls. Their
   properties look normal. So the panel builds a page again when it changed while it was hidden.
+- The same can happen to the first card on a page in sight, when the list is built again after a new check. So the page
+  moves by one pixel for a moment after its cards were built (`redraw` in `Controls.luau`).
 
 ## How the panel looks
 
@@ -291,6 +293,7 @@ folder, open the second, and run
 on Windows, at least two minutes after another test in Studio, because it also reads what Studio wrote just before. It
 saves a picture of each state, and `CRC` lines tell about text that is cut off or hard to read. Look at the
 pictures too: Studio can leave something out and still report it as shown. Remove `LookTest.rbxmx` afterwards.
+`node tests/run.mjs full` runs it in the stand-in first, which only shows that it reaches every state.
 
 ## Do the tests notice a mistake?
 

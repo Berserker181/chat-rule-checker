@@ -111,6 +111,26 @@ function Controls.new(look: any, layer: any)
 		end)
 		return frame, inside
 	end
+	-- Studio sometimes leaves out the background of rounded cards that were built just now, until they move. So the page
+	-- moves by one pixel, and back as soon as the cards were drawn once. `inside` is anything on the page.
+	local redrawn: { [any]: number } = {}
+	function self.redraw(inside: any)
+		local tall = inside
+		while tall and tall.Name ~= "Tall" do
+			tall = tall.Parent
+		end
+		if not tall then
+			return
+		end
+		local count = (redrawn[tall] or 0) + 1
+		redrawn[tall] = count
+		tall.Position = UDim2.fromOffset(0, 1)
+		task.delay(0.05, function()
+			if redrawn[tall] == count then -- Otherwise there are newer cards.
+				tall.Position = UDim2.fromOffset(0, 0)
+			end
+		end)
+	end
 	-- Scrolls until something that just appeared can be seen, but never past its top.
 	function self.reveal(object: any)
 		-- Studio needs a moment to work out where it is.

@@ -118,7 +118,7 @@ function cargoTest(name, args, { ignored = [], look, ...more } = {}) {
 
 // These need files or time. They have their own steps, or a program of their own: tests/panel-pictures.mjs for "pictures",
 // and tests/changes.mjs for the public projects.
-const HAVE_THEIR_OWN_STEP = ["the_self_test_passes_in_the_stand_in", "benchmark", "pictures", "random_changes_in_public_projects"];
+const HAVE_THEIR_OWN_STEP = ["the_self_test_passes_in_the_stand_in", "the_look_test_reaches_every_state", "benchmark", "pictures", "random_changes_in_public_projects"];
 
 // What the kinds of tests are made of ---------------------------------------------------------------------------------
 
@@ -447,6 +447,9 @@ async function selfTest() {
 		(await cargoTest("Studio self-test in the stand-in", ["--test", "plugin", "--", "--ignored", "--nocapture", "the_self_test"], {
 			env: { CRC_SELF_TEST: files },
 			look: (output, result) => studioProblem(output, result),
+		})) &&
+		(await cargoTest("test with pictures in the stand-in", ["--test", "plugin", "--", "--ignored", "--nocapture", "the_look_test"], {
+			env: { CRC_SELF_TEST: files },
 		}));
 	rmSync(files, { recursive: true });
 	return passed;

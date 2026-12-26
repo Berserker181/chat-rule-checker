@@ -65,6 +65,21 @@ fn the_self_test_passes_in_the_stand_in() {
     );
 }
 
+/// The same for the test that takes pictures in the real Studio.
+#[test]
+#[ignore = "needs the files that tests/studio-test.mjs makes"]
+fn the_look_test_reaches_every_state() {
+    let folder = std::env::var("CRC_SELF_TEST").expect("CRC_SELF_TEST: the folder that tests/studio-test.mjs wrote to");
+    let read =
+        |name: &str| std::fs::read_to_string(format!("{folder}/{name}")).expect("run tests/studio-test.mjs first");
+    let place = format!("local PLACE = [==[{}]==]", read("LookGame.rbxlx"));
+    let test = read("LookTest.rbxmx");
+    support::run(
+        "look-test",
+        &with_plugin(script(&test), "", &[&place, include_str!("../../tests/look-test-here.luau")]),
+    );
+}
+
 /// Measures how long the plugin takes. See docs/testing.md.
 #[test]
 #[ignore = "this measures, and proves nothing"]

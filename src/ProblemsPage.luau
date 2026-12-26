@@ -99,6 +99,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	gapsButton = controls.quiet("", top, 4, function()
 		showsGaps = not showsGaps
 		renderGaps()
+		controls.redraw(gapsArea)
 	end, "Shows what the checker couldn't look into, and why")
 
 	local advice = controls.area(page, 4, 0)
@@ -530,6 +531,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		if #shown == 0 and #view.shown > 0 then
 			controls.text("Nothing here matches. Try other words, or show everything.", results, 1, "dim")
 		end
+		controls.redraw(results)
 	end
 
 	-- Search and filters -------------------------------------------------------------------
