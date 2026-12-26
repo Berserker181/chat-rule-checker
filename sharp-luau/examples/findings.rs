@@ -5,6 +5,7 @@
 //! With `--loops` it says on standard error how many loops of each kind there are, and prints them instead of the findings.
 //! With `--all` it also uses the rules that are still being tried out.
 //! With `--fixes` it tries every fix and says whether it is good.
+//! With `--gaps` it prints what couldn't be looked into, instead of the findings.
 //! With `--interpreter off|fast|balanced|deep` the interpreter helps that much.
 //! Reads lines of "project TAB full name of the script TAB file", and prints each finding as a line of JSON. After another TAB
 //! there can be the place of the script in the game, if that isn't its name.
@@ -15,6 +16,7 @@ use std::sync::Arc;
 
 use sharp_luau::budget::{self, Budget};
 use sharp_luau::game::reasons::{loops, reasons, Reasons};
+use sharp_luau::game::session::{Item, Session};
 use sharp_luau::game::{check, check_by_words, check_fixes, check_with_all, timings, Place, Script};
 use sharp_luau::json::Json;
 use sharp_luau::loops::Kind;
@@ -29,6 +31,7 @@ fn main() {
     let counts = std::env::args().any(|arg| arg == "--reasons");
     let kinds = std::env::args().any(|arg| arg == "--loops");
     let fixes = std::env::args().any(|arg| arg == "--fixes");
+    let gaps = std::env::args().any(|arg| arg == "--gaps");
     let all = std::env::args().any(|arg| arg == "--all");
     let mode = std::env::args().skip_while(|arg| arg != "--interpreter").nth(1);
     let mode = mode.map_or(Mode::default(), |name| Mode::named(&name).expect("off, fast, balanced or deep"));
@@ -60,6 +63,23 @@ fn main() {
                 *counted.entry(kind).or_insert(0) += 1;
                 writeln!(out, "{project}\t{}:{line}\t{}", files[script].0, kind.words()).expect("output");
             }
+            continue;
+        }
+        if gaps {
+            let item = |(number, script): (usize, &Script)| Item {
+                number,
+                name: script.name.unwrap_or_default().into(),
+                path: script.path.unwrap_or_default().into(),
+                source: script.source.into(),
+                runs: script.runs,
+            };
+            let items = scripts.iter().enumerate().map(item).collect();
+            let answer = Session::default().check(items, Vec::new(), Arc::default()).expect("nobody stops it");
+            for (script, line, kind) in answer.gaps {
+                let code = files[script].1.lines().nth(line as usize - 1).unwrap_or_default().trim();
+                writeln!(out, "{project}\t{}\t{}:{line}\t{code}", kind.name(), files[script].0).expect("output");
+            }
+            eprintln!("{project}: {} of {} calls are open", answer.calls.1, answer.calls.0);
             continue;
         }
         let work = || match (by_words, all) {

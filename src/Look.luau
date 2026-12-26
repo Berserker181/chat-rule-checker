@@ -22,6 +22,7 @@ local LABELS = {
 	["Check this"] = Color3.fromRGB(170, 115, 0),
 	["February 2027"] = Color3.fromRGB(20, 140, 150),
 	["May 2027"] = Color3.fromRGB(50, 120, 215),
+	["Tidy up"] = Color3.fromRGB(105, 115, 130),
 }
 local KINDS = {
 	info = Color3.fromRGB(50, 120, 215),

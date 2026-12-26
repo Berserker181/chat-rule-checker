@@ -138,6 +138,11 @@ impl<'a> Places<'a> {
         all
     }
 
+    /// How many scripts have this name.
+    pub fn count(&self, name: &str) -> usize {
+        self.by_name.get(name).map_or(0, Vec::len)
+    }
+
     fn end(&self, need: &Need, own: Option<&str>) -> Option<End> {
         let leads_away = need.steps.iter().any(|step| LEAD_AWAY.contains(&&**step));
         if need.base == Base::Script {

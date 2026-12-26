@@ -8,6 +8,8 @@ local ProblemsPage = {}
 local PLACES_SHOWN, KINDS_SHOWN = 20, 30
 -- Of many places with one cause.
 local LINKS_SHOWN = 5
+-- A longer way is folded, with its first and last step in sight.
+local STEPS_SHOWN = 4
 local OPEN_AT_FIRST = 2
 local WELCOME = "Finds bugs, broken scripts, hackable code, hidden code and chat rule problems. It never changes anything without asking you."
 local STEPS = {
@@ -52,7 +54,10 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	local headline = controls.title("", top, 1, "head")
 	local coverage = controls.small("", top, 2)
 	local sinceLine = controls.small("", top, 3)
-	local tools = controls.area(top, 4, 16, true)
+	local gapsButton
+	local showsGaps = false
+	local gapsArea = controls.area(top, 5, 6)
+	local tools = controls.area(top, 6, 16, true)
 	local reportBox
 	local undoButton = controls.quiet("Undo last fix", tools, 1, actions.undo, "Puts back the text from before the last fix")
 	local redoButton = controls.quiet("Redo", tools, 2, actions.redo, "Does the fix again that you just undid")
@@ -60,7 +65,41 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		controls.selectAll(reportBox, actions.report(matching))
 		say("Press Ctrl+C (Cmd+C on Mac) to copy the report.")
 	end, "The problems on this page as text, to send to somebody")
-	reportBox = controls.box(top, 5)
+	reportBox = controls.box(top, 7)
+	-- What wasn't checked: one line, until the person wants to know more.
+	local function renderGaps()
+		look.clear(gapsArea)
+		gapsArea.Visible = showsGaps and #view.gaps > 0
+		if not gapsArea.Visible then
+			return
+		end
+		local card = controls.card(gapsArea, 1, 8)
+		controls.text("This is no problem by itself. It only says where one could hide.", card, 0, "dim")
+		for order, gap in view.gaps do
+			local area = controls.area(card, order, 2)
+			controls.title(`{gap.title} ({gap.count})`, area, 1, "text")
+			controls.text(gap.why, area, 2)
+			for index, place in gap.places do
+				if index > LINKS_SHOWN then
+					break
+				end
+				controls.link(Report.placeText(place), area, 2 + index, function()
+					actions.open(place)
+				end)
+			end
+			if gap.count > LINKS_SHOWN then
+				controls.small(`And {gap.count - LINKS_SHOWN} more.`, area, 100)
+			end
+		end
+		local calls = Report.callsText(view.calls)
+		if calls then
+			controls.text(calls, card, 100, "dim")
+		end
+	end
+	gapsButton = controls.quiet("", top, 4, function()
+		showsGaps = not showsGaps
+		renderGaps()
+	end, "Shows what the checker couldn't look into, and why")
 
 	local advice = controls.area(page, 4, 0)
 
@@ -115,7 +154,8 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 
 	-- One problem ----------------------------------------------------------------------
 
-	local function addPlace(place: Report.Place, parent: Instance, order: number)
+	-- `refresh` builds the group again.
+	local function addPlace(place: Report.Place, parent: Instance, order: number, refresh: () -> ())
 		local finding = place.finding
 		local area = controls.area(parent, order, 4)
 		controls.divider(area, 0)
@@ -132,8 +172,15 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			controls.text(Report.holdsText(finding.holds), area, 4, "dim")
 		end
 		-- Every script the problem passes through on its way, each one a click away.
-		for index, step in finding.path or {} do
-			if index > 1 then
+		local steps, key = finding.path or {}, Report.exactKey(finding)
+		local isFolded = #steps > STEPS_SHOWN + 1 and not isWhole[key]
+		for index, step in steps do
+			if isFolded and index == 3 then
+				controls.quiet(`Show the {#steps - 3} steps between`, area, 9, function()
+					isWhole[key] = true
+					refresh()
+				end)
+			elseif index > 1 and (not isFolded or index == 2 or index == #steps) then
 				controls.link(Report.stepText(step, finding.script), area, 3 + index * 2, function()
 					actions.open({ target = step.target, line = step.line })
 				end)
@@ -149,7 +196,6 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		end
 		if finding.fixable then
 			local confirm: any = nil
-			local key = Report.exactKey(finding)
 			local setPreview
 			function setPreview(on: boolean)
 				isPreviewing[key] = if on then true else nil
@@ -203,7 +249,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		end)
 	end
 
-	-- Many places with one cause: the cause, and a link to each place. `refresh` builds the group again.
+	-- Many places with one cause: the cause, and a link to each place.
 	local function addCause(entry: Report.Entry, isOnly: boolean, parent: Instance, order: number, refresh: () -> ())
 		local area = controls.area(parent, order, 4)
 		controls.divider(area, 0)
@@ -304,9 +350,13 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			local todo = controls.area(body, 2, 2)
 			controls.title("What to do", todo, 1, "text")
 			controls.text(group.todo, todo, 2)
+			local sure = Report.sureText(group.places[1].finding)
+			if sure then
+				controls.small(sure, body, 3)
+			end
 			local meet = group.meet
 			if meet then
-				controls.link(Report.meetText(meet), body, 3, function()
+				controls.link(Report.meetText(meet), body, 4, function()
 					actions.open(meet)
 				end)
 			end
@@ -334,6 +384,12 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			controls.quiet("Turn this check off", body, 1e6 + 1, function()
 				actions.turnOff(group.places[1].finding.rule, group.title, true)
 			end, "Never look for this again, in all your games. Settings can turn it on again.")
+			local details
+			controls.quiet("Technical details", body, 1e6 + 2, function()
+				details.Visible = not details.Visible
+			end)
+			details = controls.text(Report.technical(group), body, 1e6 + 3, "dim")
+			details.Visible = false
 			local shown = limit[group.key] or PLACES_SHOWN
 			local function refresh()
 				setOpen(true)
@@ -354,7 +410,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 						left -= #entry.places
 						break
 					end
-					addPlace(place, body, order)
+					addPlace(place, body, order, refresh)
 					left -= 1
 					if entry.isOne and index == #entry.places then
 						order += 1
@@ -586,7 +642,9 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			return
 		end
 		local hasProblems = #view.shown > 0
-		headline.Text = Report.headline(view.shown)
+		headline.Text = Report.headline(view.shown, view.gaps)
+		gapsButton.Visible, gapsButton.Text = #view.gaps > 0, Report.gapsText(view.gaps)
+		renderGaps()
 		coverage.Text = (if view.note then view.note .. " " else "") .. Report.coverage(view.shown, view.scripts, view.unread)
 		local since = Report.since(view.shown, view.solved)
 		sinceLine.Text, sinceLine.Visible = since or "", since ~= nil

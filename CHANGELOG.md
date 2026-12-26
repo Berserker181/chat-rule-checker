@@ -4,6 +4,9 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 ## 2.2.0-dev (not released yet)
 
+- **"What wasn't checked"** says in one line what the checker couldn't look into, such as code that is made while the game runs, modules from Roblox's website, or a module that isn't in the game. Press it to see the places. A game without problems but with such gaps says "No problems found in what could be checked".
+- **Settings > Tidy up** also shows unused code, code that never runs, old functions and lines that look like a small mistake. It is off at first. These come last and don't count as problems.
+- **Each kind of problem says how sure the checker is.** Its technical name is under "Technical details", and a long way through many scripts is folded.
 - **Many places with one cause are one entry.** If the name `Config` is missing in 128 lines, or 20 scripts call the same wrong function, the list says so once, with a link to each place. "Show each one" opens them up. The headline counts causes too, such as "470 problems from 33 causes" in one public project.
 - **A broken script comes first.** Problems that nobody can judge until it can be read again are held back, and its entry says how many. Hidden code is always shown.
 - **The list says what happened since your last check:** 2 new, 1 came back, 3 solved, 1 changed. A problem that you solved and that returns, for example with Undo, says CAME BACK. A line that you only wrote differently says CHANGED. Renaming a script no longer makes its old problems new.

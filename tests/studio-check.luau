@@ -110,7 +110,7 @@ elseif marker then
 			table.clear(session.done)
 			table.clear(session.undone)
 			session.events, session.isStale = {}, true
-			session:setLooksForNames(false)
+			session:wish({ ways = false })
 			window.setInside(nil)
 			Selection:Set({})
 			if #usual > 0 then
@@ -315,11 +315,11 @@ elseif marker then
 			config.Source = string.gsub(RIGHT, "Step = 20", "Step = 30")
 			waitFor("the mistake again", isShown)
 			idle()
-			session:setInterpreter("off")
+			session:wish({ interpreter = "off" })
 			config.Source ..= "\n"
 			waitFor("no calculations", function() return not isShown() end)
 			idle()
-			session:setInterpreter("balanced")
+			session:wish({ interpreter = "balanced" })
 			config.Source ..= "\n"
 			waitFor("the calculations", isShown)
 			main:Destroy()
@@ -602,7 +602,7 @@ elseif marker then
 			handle.Anchored = true
 			handle.Parent = door
 			local one = newScript("Opener", "local door = workspace.CheckerDoor\ndoor.Handel.Anchored = true\nprint(door.Handle.Position, door.Name, door.PrimaryPart)", s.game)
-			session:setLooksForNames(true)
+			session:wish({ ways = true })
 			local function noted(): any
 				local found = has("missing-thing", "ServerScriptService.Opener")
 				return found and found.note
@@ -618,7 +618,7 @@ elseif marker then
 			both.Anchored = true
 			both.Parent = door
 			waitFor("no wrong name", function() return not noted() end, 20)
-			session:setLooksForNames(false)
+			session:wish({ ways = false })
 			one:Destroy()
 			door:Destroy()
 			equal(note, 'Workspace.CheckerDoor has no "Handel". Did you mean "Handle"?')
@@ -750,7 +750,7 @@ elseif marker then
 				assert(took < size[2] / 2000 + 1, `checking {session.scripts} scripts took {took} s`)
 				assert(work.milliseconds < size[2] / 20 + 50, `the program took {work.milliseconds} ms for one edit`)
 				-- The new setting. A Model has no "Touched", so here every script has a wrong name: more can't happen.
-				session:setLooksForNames(true)
+				session:wish({ ways = true })
 				task.wait(1)
 				local function look(changed: { [Instance]: boolean }): (number, number)
 					longest = 0
@@ -769,7 +769,7 @@ elseif marker then
 				for _, finding in session.findings do
 					if finding.rule == "missing-thing" then missing += 1 end
 				end
-				session:setLooksForNames(false)
+				session:wish({ ways = false })
 				print(string.format("CRC NAMES %d scripts: %d wrong names in %d ms, longest frame %d ms; a quiet look %d ms, longest frame %d ms; one edit %d ms, longest frame %d ms", session.scripts, missing, turnedOn * 1000, turnedOnFrame * 1000, again * 1000, againFrame * 1000, typed * 1000, typedFrame * 1000))
 				assert(missing >= size[2], `only {missing} wrong names in {session.scripts} scripts`)
 				assert(turnedOn < size[2] / 1000 + 1, `looking for names took {turnedOn} s`)

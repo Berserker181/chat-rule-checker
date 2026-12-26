@@ -11,6 +11,7 @@ mod checks;
 mod facts;
 mod fixes;
 mod follow;
+pub mod gaps;
 mod given;
 mod hidden;
 mod known;
@@ -149,7 +150,7 @@ pub(crate) fn on_all_cores<T: Send, R: Send>(items: Vec<T>, work: impl Fn(T) -> 
 pub(crate) const STACK: usize = 64 << 20;
 
 /// The text of a line, without the space around it and not too long.
-fn shorten(text: &str) -> String {
+pub(crate) fn shorten(text: &str) -> String {
     let text = text.trim_matches(|c: char| c.is_ascii_whitespace() || c == '\u{b}');
     if text.len() <= 90 {
         return text.to_owned();

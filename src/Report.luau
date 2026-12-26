@@ -11,6 +11,7 @@ local LABELS = {
 	{ name = "Check this", count = "to check", meaning = "Might be a problem. You need to look." },
 	{ name = "February 2027", count = "to change by February 2027", meaning = "May break when Roblox changes R15 avatars on February 18, 2027." },
 	{ name = "May 2027", count = "to change by May 2027", meaning = "Roblox lists it as unsupported in the new chat system." },
+	{ name = "Tidy up", count = "to tidy up", meaning = "No mistake, but the script would be clearer without it. You asked for these in Settings." },
 }
 local MANY = 3
 local LINES_AROUND, STEP_LINES_AROUND = 15, 8
@@ -63,7 +64,7 @@ local function causeOf(finding): (string?, any, string?)
 	end
 	if finding.rule == "missing-function" then
 		return finding.why, nil, nil -- It names the function and its script.
-	elseif finding.rule ~= "broken-script" and (finding.note or "") ~= "" then
+	elseif finding.rule ~= "broken-script" and finding.rule ~= "unused-code" and (finding.note or "") ~= "" then
 		return finding.note, nil, finding.note -- Such as a name that is nowhere.
 	end
 	return nil, nil, nil
@@ -375,13 +376,89 @@ function Report.count(findings): { { label: string, count: number } }
 end
 
 -- How many problems there are, in a few words. Many of them can have one cause.
-function Report.headline(findings): string
-	local causes = 0
+-- `gaps` is what Report.gaps gave.
+function Report.headline(findings, gaps: { Gap }?): string
+	local problems, tidy, causes = 0, 0, 0
 	for _, group in Report.group(findings) do
-		causes += #group.entries
+		if group.label == "Tidy up" then
+			tidy += #group.places
+		else
+			problems += #group.places
+			causes += #group.entries
+		end
 	end
-	local text = `{#findings} {if #findings == 1 then "problem" else "problems"}`
-	return if #findings == 0 then "No problems found" elseif causes < #findings then `{text} from {causes} {if causes == 1 then "cause" else "causes"}` else text
+	local text = `{problems} {if problems == 1 then "problem" else "problems"}`
+	if problems == 0 then
+		text = if gaps and #gaps > 0 then "No problems found in what could be checked" else "No problems found"
+	elseif causes < problems then
+		text ..= ` from {causes} {if causes == 1 then "cause" else "causes"}`
+	end
+	return if tidy > 0 then `{text}, {tidy} to tidy up` else text
+end
+
+-- What couldn't be looked into, for one reason. Not all places have to be in the list.
+export type Gap = { title: string, why: string, count: number, places: { any } }
+local GAPS = {
+	{ why = "text", title = "Code that is made while the game runs", says = "loadstring turns a text into code. Nobody can check that text before it is there." },
+	{ why = "asset", title = "Things from Roblox's website", says = "They are loaded while the game runs. What is inside them isn't checked." },
+	{ why = "picked", title = "Modules that are picked while the game runs", says = "The modules in your game are checked, but not what these lines do with them." },
+	{ why = "missing", title = "Modules that aren't in the game", says = "There is no script at that place. What is done with them isn't checked." },
+	{ why = "several", title = "Modules with a name that several scripts have", says = "The checker can't tell which one is meant. What is done with them is only checked in part." },
+	{ why = "broken-script", title = "Scripts that are broken", says = "Only simple things are checked in them until they can be read." },
+	{ why = "unread-script", title = "Scripts that couldn't be read", says = "Nothing in them was checked." },
+}
+
+-- What wasn't checked, in plain words. `given` is from the program, and `findings` is everything that was found.
+function Report.gaps(given: { any }, findings): { Gap }
+	local byWhy: { [string]: { count: number, places: { any } } } = {}
+	for _, gap in given do
+		byWhy[gap.why] = gap
+	end
+	for _, finding in findings do
+		if finding.rule == "broken-script" or finding.rule == "unread-script" then
+			local gap = byWhy[finding.rule] or { count = 0, places = {} }
+			byWhy[finding.rule] = gap
+			gap.count += 1
+			table.insert(gap.places, finding)
+		end
+	end
+	local gaps: { Gap } = {}
+	for _, known in GAPS do
+		local gap = byWhy[known.why]
+		if gap then
+			table.insert(gaps, { title = known.title, why = known.says, count = gap.count, places = gap.places })
+		end
+	end
+	return gaps
+end
+
+function Report.gapsText(gaps: { Gap }): string
+	local count = 0
+	for _, gap in gaps do
+		count += gap.count
+	end
+	return `What wasn't checked ({count})`
+end
+
+-- How far the calls in the scripts can be followed, or nil if there is nothing to say.
+function Report.callsText(calls: { all: number, open: number }): string?
+	return if calls.open > 0 then `For {calls.open} of {calls.all} calls nobody can say before the game runs which function they start, for example because other code hands it over. A problem that goes through one of them can be missed.` else nil
+end
+
+-- For somebody who knows more, or wants to look something up.
+function Report.technical(group: Group): string
+	local finding = group.places[1].finding
+	return `Name of this check: {finding.rule}. Certainty: {finding.sure or "unknown"}. Places: {#group.places}, causes: {#group.entries}.`
+end
+
+-- How sure the checker is, in words.
+local SURE = {
+	sure = "The checker is sure about this.",
+	likely = "This is likely, but there can be a good reason for it that the checker doesn't see.",
+	look = "The checker can't tell if this is a problem in your game. You need to look.",
+}
+function Report.sureText(finding): string?
+	return SURE[finding.sure]
 end
 
 local function checked(scripts: number): string
@@ -416,7 +493,7 @@ function Report.stepText(step, script: number?): string
 	return if step.says then `because of {if step.script == script then `line {step.line}` else Report.placeText(step)}: {step.says}` else "then " .. Report.placeText(step)
 end
 
-function Report.toText(findings, scripts: number, unread: number): string
+function Report.toText(findings, scripts: number, unread: number, gaps: { Gap }?): string
 	local lines = { "Chat Rule Checker", Report.summary(findings, scripts, unread), "" }
 	for _, group in Report.group(findings) do
 		table.insert(lines, `{string.upper(group.label)}: {group.title}`)
@@ -451,6 +528,13 @@ function Report.toText(findings, scripts: number, unread: number): string
 					table.insert(lines, "        " .. step.code)
 				end
 			end
+		end
+		table.insert(lines, "")
+	end
+	if gaps and #gaps > 0 then
+		table.insert(lines, Report.gapsText(gaps))
+		for _, gap in gaps do
+			table.insert(lines, `- {gap.title}: {gap.count}. {gap.why}`)
 		end
 		table.insert(lines, "")
 	end

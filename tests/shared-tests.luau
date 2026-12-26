@@ -141,6 +141,33 @@ do
 		equal(broken.holds, 2)
 		equal(P.Report.holdBack({ through, apart }), { through, apart })
 	end)
+	test("unit", "what wasn't checked is told by reason, and an empty list says so", function()
+		local broken, unread = finding({ rule = "broken-script" }), finding({ rule = "unread-script" })
+		local gaps = P.Report.gaps({ { why = "missing", count = 7, places = {} }, { why = "text", count = 1, places = {} }, { why = "something new", count = 1, places = {} } }, { broken, unread, finding({}) })
+		local shape = {}
+		for _, gap in gaps do table.insert(shape, `{gap.title} {gap.count}`) end
+		equal(shape, { "Code that is made while the game runs 1", "Modules that aren't in the game 7", "Scripts that are broken 1", "Scripts that couldn't be read 1" })
+		equal(P.Report.gapsText(gaps), "What wasn't checked (10)")
+		equal(P.Report.headline({}, gaps), "No problems found in what could be checked")
+		equal(P.Report.headline({}, {}), "No problems found")
+		assert(string.find(P.Report.toText({}, 1, 0, gaps), "What wasn't checked (10)\n- Code that is made", 1, true))
+		equal(P.Report.callsText({ all = 5, open = 0 }), nil)
+	end)
+	test("unit", "what could be tidied up doesn't count as a problem", function()
+		local tidy = finding({ rule = "unused-code", label = "Tidy up", note = "'x' is never used" })
+		equal(P.Report.headline({ tidy, tidy, tidy }), "No problems found, 3 to tidy up")
+		equal(P.Report.headline({ tidy, finding({}) }), "1 problem, 1 to tidy up")
+		equal(#P.Report.group({ tidy, tidy, tidy })[1].entries, 3, "one name in three scripts has no common cause")
+	end)
+	test("unit", "changes: other settings make nothing new and solve nothing", function()
+		local function no() return false end
+		local changes = P.Changes.compare(nil, listOf("aBC"), no, true)
+		local later = listOf("aBcD")
+		changes = P.Changes.compare(changes, later, no, false, true)
+		equal({ later[1].change or "", later[2].change or "", #changes.solved }, { "", "", 0 })
+		changes = P.Changes.compare(changes, listOf("aBcd"), no, false)
+		equal(#changes.solved, 1)
+	end)
 	test("unit", "changes are told in one line, and nothing if there are none", function()
 		local list = { finding({ change = "new" }), finding({ change = "new" }), finding({ change = "back" }), finding({}) }
 		equal(P.Report.since(list, 3), "Since the last check: 2 new, 1 came back, 3 solved.")
@@ -247,7 +274,7 @@ do
 	end)
 	test("randomized", "no problem is lost or doubled by grouping, for 200 random lists", function()
 		local random = Random.new(7)
-		local labels = { "Fix this", "Hackable", "Hidden code", "Bug", "Check this", "February 2027", "May 2027" }
+		local labels = { "Fix this", "Hackable", "Hidden code", "Bug", "Check this", "February 2027", "May 2027", "Tidy up" }
 		for _ = 1, 200 do
 			local list, seen = {}, {}
 			for index = 1, random:NextInteger(0, 40) do

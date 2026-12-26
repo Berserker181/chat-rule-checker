@@ -26,6 +26,7 @@ pub mod flow;
 pub mod game;
 pub mod gives;
 pub mod heap;
+pub mod hints;
 pub mod json;
 pub mod lexer;
 pub mod lint;

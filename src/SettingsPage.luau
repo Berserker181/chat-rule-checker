@@ -70,7 +70,11 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	controls.text("Scripts go to things by their names, like workspace.Door.Handle. This looks whether something with that name is there right now.", work, 6)
 	addSwitches({ { name = "names", text = "Look for names that aren't in the game (new)" } }, work)
 
-	local window = section("This window", 3)
+	local tidy = section("Tidy up", 3)
+	controls.text("Code that nothing uses or reaches, old functions, and lines that look like a small mistake. They come last on the list, and don't count as problems.", tidy, 2)
+	addSwitches({ { name = "hints", text = "Also show what I could tidy up" } }, tidy)
+
+	local window = section("This window", 4)
 	controls.text("Text size", window, 2)
 	local sizes = controls.area(window, 3, 6, true)
 	local function showSizes()
@@ -87,10 +91,10 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	addSwitches(WINDOW, window)
 	controls.small("The colours follow the theme that you chose for Studio.", window, 20)
 
-	local hidden = section("Hidden problems", 4)
+	local hidden = section("Hidden problems", 5)
 	local hiddenList = controls.area(hidden, 2, 6)
 
-	local move = section("On another computer", 5)
+	local move = section("On another computer", 6)
 	controls.text("Settings, saved searches and what you ignored in this game, as text.", move, 2)
 	local settingsBox, pasteArea, pasteBox
 	local row = controls.area(move, 3, 8, true)

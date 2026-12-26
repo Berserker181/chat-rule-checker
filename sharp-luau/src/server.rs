@@ -21,6 +21,13 @@
 //!    to things in the game that the scripts write, so that the plugin can look where they lead. `from` is "game" or
 //!    "script", and `kinds` has a sign for each name: ":" for one that can only be a child, and "." for one that can also
 //!    be a property. The first `before` names are about another line. See [`crate::lookups`].
+//!    With `gaps: true` the answer has `gaps: [{why, count, places: [{script, text, where, line, code}]}]`: what couldn't
+//!    be looked into, with the first places of each kind. `why` is "text", "asset", "picked", "missing" or "several":
+//!    see [`gaps::Kind`]. `calls: {all, open}` says how many calls there are, and for how many nobody can say which
+//!    function they run.
+//!    With `hints: true` the findings also have those with the label "Tidy up": unused or unreachable code, old functions
+//!    and odd lines. See [`crate::hints`].
+//!    A finding has `sure`: "sure", "likely" or "look", for what the checker claims.
 //!    A finding in a script, and each step of its `path`, has the `script` and the `text` that it is about.
 //!    A finding that can be fixed has `edits: [{start, end, old, text, line}]`, in bytes counted from 0.
 //!    `work` says what the check did: `{changed, parsed, checked, invalidated, reused, keptFindings, complete, memory,
@@ -50,6 +57,7 @@ mod playtests;
 mod snapshot;
 
 use std::collections::hash_map::RandomState;
+use std::collections::HashSet;
 use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener, TcpStream};
@@ -58,15 +66,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use crate::budget::Budget;
+use crate::diag::LineMap;
 use crate::game::rules::{self, Rule, RULES};
 use crate::game::session::{Counts, Session, Stopped};
-use crate::game::{self, timings, Edit, Finding, Place, Refused, Verdict};
+use crate::game::{self, gaps, timings, Edit, Finding, Place, Refused, Verdict};
+use crate::hints::Hints;
 use crate::json::{map, Json};
 use crate::lookups::{Asked, Lookups};
 use crate::room::Mode;
 use crate::ways::Base;
 use playtests::{Playtests, Process};
-use snapshot::{out_of_step, Snapshot};
+use snapshot::{out_of_step, Scripts, Snapshot};
 
 pub const PORT: u16 = 34910;
 /// The ways of talking that this program knows. The number goes up when both sides would no longer understand each
@@ -85,6 +95,8 @@ const LARGEST_TOTAL: usize = 1 << 30;
 /// In one window: the list on the page, its next version, and a model that was just added.
 const MOST_IN_WINDOW: usize = 4;
 const MOST_CHECKS: usize = 32;
+/// Places of one kind that couldn't be looked into. Nobody reads more of them.
+const MOST_GAPS: usize = 50;
 const MOST_CONNECTIONS: usize = 16;
 const PATIENCE: Duration = Duration::from_secs(20);
 /// For each script: about 20 seconds. Only thousands of connected functions in one script take that long.
@@ -120,6 +132,8 @@ struct Check {
     mode: Mode,
     /// The ways to things in the game that the scripts write, for a plugin that wants to look for them.
     lookups: Lookups,
+    /// What could be tidied up, for a plugin that wants to show it.
+    hints: Hints,
 }
 
 impl Check {
@@ -502,6 +516,7 @@ fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn
         add("id", (index + 1).into());
         add("rule", finding.rule.name.into());
         add("label", finding.rule.label.name().into());
+        add("sure", finding.rule.sure.name().into());
         add("title", finding.rule.title.into());
         add("why", finding.why.as_str().into());
         add("todo", finding.todo.as_str().into());
@@ -525,6 +540,25 @@ fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn
         }
         findings.push(Json::Map(entry));
     }
+    let wants = |name| matches!(body.get(name), Some(Json::Bool(true)));
+    let sources = || scripts.items.iter().map(|item| (item.number, item.source.clone())).collect::<Vec<_>>();
+    if wants("hints") {
+        let told: HashSet<(usize, u32)> = check.findings.iter().map(|one| (one.place.script, one.place.line)).collect();
+        for (number, hints) in check.hints.ask(&sources(), &budget) {
+            // A real problem on the same line is worth more.
+            for hint in hints.iter().filter(|hint| !told.contains(&(number, hint.line))) {
+                let source = scripts.source(number);
+                let code = game::shorten(LineMap::new(source.as_bytes()).text(source, hint.line));
+                let mut entry = about(rules::rule(hint.rule), scripts.about(number).0);
+                let more = place(&Place { script: number, line: hint.line, code, says: None });
+                entry.extend(more.into_iter().filter(|(name, _)| name != "where"));
+                entry.push(("note".to_owned(), hint.message.as_str().into()));
+                findings.push(Json::Map(entry));
+            }
+        }
+    } else {
+        check.hints = Hints::default();
+    }
     let took_too_long = RULES.iter().find(|rule| rule.name == "unread-script").expect("there is such a rule");
     for number in &done.unfinished {
         let (path, version) = scripts.about(*number);
@@ -539,9 +573,8 @@ fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn
     let count = scripts.items.len();
     let (all, problems) = (plural(count, "script"), plural(findings.len(), "problem"));
     let of = if check.place.is_empty() { String::new() } else { format!(" of {}", check.place) };
-    let ways = if matches!(body.get("ways"), Some(Json::Bool(true))) {
-        let sources: Vec<_> = scripts.items.iter().map(|item| (item.number, item.source.clone())).collect();
-        check.lookups.ask(&sources, &budget)
+    let ways = if wants("ways") {
+        check.lookups.ask(&sources(), &budget)
     } else {
         check.lookups = Lookups::default();
         Vec::new()
@@ -572,14 +605,44 @@ fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn
     let counts = &done.counts;
     let again = if counts.is_complete { String::new() } else { format!(" ({} of them again)", counts.checked) };
     tell(&format!("Checked {all}{of}{again} in {:.1} seconds: {problems}.", counts.took.as_secs_f32()));
-    Ok(map([
+    let mut answer = vec![
         ("check", check.name.as_str().into()),
         ("revision", check.snapshot.revision().into()),
         ("scripts", count.into()),
         ("findings", Json::List(findings)),
         ("ways", ways),
         ("work", work(counts, &budget)),
-    ]))
+    ];
+    if wants("gaps") {
+        answer.push(("gaps", tell_gaps(&done.gaps, &scripts)));
+        answer.push(("calls", map([("all", done.calls.0.into()), ("open", done.calls.1.into())])));
+    }
+    Ok(Json::Map(answer.into_iter().map(|(name, value)| (name.to_owned(), value)).collect()))
+}
+
+/// What couldn't be looked into, by its reason.
+fn tell_gaps(all: &[(usize, u32, gaps::Kind)], scripts: &Scripts) -> Json {
+    let tell = |why: gaps::Kind| {
+        let of_this = || all.iter().filter(move |(.., kind)| *kind == why);
+        let place = |(number, line, _): &(usize, u32, gaps::Kind)| {
+            let (path, version) = scripts.about(*number);
+            let source = scripts.source(*number);
+            map([
+                ("script", (*number).into()),
+                ("text", version.into()),
+                ("where", path.into()),
+                ("line", (*line as usize).into()),
+                ("code", game::shorten(LineMap::new(source.as_bytes()).text(source, *line)).as_str().into()),
+            ])
+        };
+        let places = of_this().take(MOST_GAPS).map(place).collect();
+        (
+            of_this().count(),
+            map([("why", why.name().into()), ("count", of_this().count().into()), ("places", Json::List(places))]),
+        )
+    };
+    let told = gaps::Kind::ALL.into_iter().map(tell);
+    Json::List(told.filter(|(count, _)| *count > 0).map(|(_, one)| one).collect())
 }
 
 /// What there is to say about a rule and a thing in the game.
@@ -588,6 +651,7 @@ fn about(rule: &Rule, place: &str) -> Vec<(String, Json)> {
         ("where", place),
         ("rule", rule.name),
         ("label", rule.label.name()),
+        ("sure", rule.sure.name()),
         ("title", rule.title),
         ("why", rule.why),
         ("todo", rule.todo),

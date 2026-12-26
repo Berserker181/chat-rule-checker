@@ -13,6 +13,8 @@ pub enum Label {
     Check,
     Soon,
     Later,
+    /// Only shown to somebody who asked for it.
+    Tidy,
 }
 
 impl Label {
@@ -25,6 +27,7 @@ impl Label {
             Self::Check => "Check this",
             Self::Soon => "February 2027",
             Self::Later => "May 2027",
+            Self::Tidy => "Tidy up",
         }
     }
 }
@@ -598,6 +601,46 @@ pub const RULES: &[Rule] = &[
         title: "A player died or fell right after appearing",
         why: "During your playtest a player died or fell out of the world within a few seconds of appearing, before they could do much.",
         todo: "Check what is under and around the spawn, and scripts that change Health.",
+    },
+    Rule {
+        name: "unused-code",
+        sure: Certainty::Look,
+        since: "2.2.0",
+        on: true,
+        label: Label::Tidy,
+        title: "Nothing uses this",
+        why: "The script makes this, but never uses it. That is no mistake by itself, but sometimes a name is misspelled somewhere, or a part is missing.",
+        todo: "If you don't need it, delete it. If you do, look for the line that should use it.",
+    },
+    Rule {
+        name: "unreachable-code",
+        sure: Certainty::Likely,
+        since: "2.2.0",
+        on: true,
+        label: Label::Tidy,
+        title: "This code never runs",
+        why: "The lines before it always leave this part of the script first.",
+        todo: "Delete it, or move it above the line that leaves.",
+    },
+    Rule {
+        name: "old-function",
+        sure: Certainty::Sure,
+        since: "2.2.0",
+        on: true,
+        label: Label::Tidy,
+        title: "An old function",
+        why: "Roblox still runs this, but has a newer way that works better, and new things only come to that one.",
+        todo: "Use the newer one. Then playtest that part of your game.",
+    },
+    Rule {
+        name: "odd-code",
+        sure: Certainty::Look,
+        since: "2.2.0",
+        on: true,
+        label: Label::Tidy,
+        title: "This line may not do what you meant",
+        why: "The game can run this line, but the way it is written is often a small mistake.",
+        todo: "Read the line again. If it does what you want, you can ignore this.",
     },
 ];
 

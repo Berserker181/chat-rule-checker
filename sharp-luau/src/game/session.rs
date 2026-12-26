@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use super::facts::{Call, End, Pass, Record, Store};
 use super::fixes::{self, Found, Refused, Trial, Verdict};
+use super::gaps::{self, Gaps};
 use super::given::{self, Giver, Slot};
 use super::learn::{learn, Learned};
 use super::places::{Aims, Places};
@@ -86,6 +87,10 @@ pub struct Answer {
     pub findings: Vec<Finding>,
     /// The scripts that took more than the budget allowed. Nothing is known about their problems.
     pub unfinished: Vec<usize>,
+    /// What couldn't be looked into: the number of the script, the line and the reason, in the order of the scripts.
+    pub gaps: Vec<(usize, u32, gaps::Kind)>,
+    /// How many calls there are, and for how many nobody can say which function they run.
+    pub calls: (usize, usize),
     pub counts: Counts,
 }
 
@@ -235,6 +240,7 @@ struct Entry<'a> {
     /// What came out when it was looked at with what its modules give. Its mistakes take the place of those above.
     slot: Slot,
     findings: Vec<Finding>,
+    gaps: Gaps,
     /// The facts about the game that the findings came from, also those that weren't there.
     asked: Box<[Cell]>,
     /// The findings aren't true any more, or were never made.
@@ -304,6 +310,7 @@ struct Lesson<'a> {
     needs: Vec<Need>,
     aims: Aims<'a>,
     learned: Learned<'a>,
+    gaps: Gaps,
 }
 
 impl<'a> Index<'a> {
@@ -384,6 +391,15 @@ impl<'a> Index<'a> {
                 .filter(|entry| entry.is_unfinished())
                 .map(|entry| entry.item.number)
                 .collect(),
+            gaps: self
+                .entries
+                .iter()
+                .flat_map(|entry| entry.gaps.known(&self.places).map(|(line, kind)| (entry.item.number, line, kind)))
+                .collect(),
+            calls: self
+                .entries
+                .iter()
+                .fold((0, 0), |(all, open), entry| (all + entry.gaps.calls, open + entry.gaps.open_calls)),
             counts,
         })
     }
@@ -446,7 +462,7 @@ impl<'a> Index<'a> {
                 budget::between();
                 let offer = within(budget, || offer(script.source, &tree, item.number)).unwrap_or_default();
                 budget::between();
-                (mistakes, offer, picture(&tree, Reading::ByMeaning))
+                (mistakes, offer, picture(&tree, Reading::ByMeaning), tree.errors.is_empty())
             })
         });
         let mut kept = 0;
@@ -456,16 +472,19 @@ impl<'a> Index<'a> {
                 (item.number, &*item.path, script, known, may_stay(&mut kept, script.source))
             })
             .collect();
-        type Work<'w, 'a> = (usize, &'w str, Script<'a>, Result<(Option<Vec<Mistake>>, Offer, Picture), Over>, bool);
+        type Work<'w, 'a> =
+            (usize, &'w str, Script<'a>, Result<(Option<Vec<Mistake>>, Offer, Picture, bool), Over>, bool);
         let learned = on_all_cores(work, |(number, path, script, known, stays): Work<'_, 'a>| {
             let _timer = timings::script(Some(path));
-            let (mistakes, offer, picture) = known?;
+            let (mistakes, offer, picture, is_readable) = known?;
             within(budget, || {
                 let aims = places.aims(&picture.needs, number, Some(path));
                 let (parsed, file) = read(&script, &picture, aims.clone());
                 let learned = learn(&parsed, file.clone());
+                // Without a picture nobody can read it, and that is told anyway.
+                let gaps = if is_readable { Gaps::find(&parsed, &picture) } else { Gaps::default() };
                 let read = stays.then_some((parsed, file));
-                Lesson { read, mistakes, offer, needs: picture.needs, aims, learned }
+                Lesson { read, mistakes, offer, needs: picture.needs, aims, learned, gaps }
             })
         });
         if budget.is_cancelled() {
@@ -556,10 +575,18 @@ impl<'a> Index<'a> {
                     let aims = Aims::nothing(item.number);
                     let (parsed, file) = parse(&nothing, &Picture::default(), aims.clone());
                     let learned = learn(&parsed, file);
-                    Lesson { read: None, mistakes: None, offer: Offer::default(), needs: Vec::new(), aims, learned }
+                    Lesson {
+                        read: None,
+                        mistakes: None,
+                        offer: Offer::default(),
+                        needs: Vec::new(),
+                        aims,
+                        learned,
+                        gaps: Gaps::default(),
+                    }
                 }
             };
-            let Lesson { read, mistakes: new_mistakes, offer, needs, aims, learned: new } = lesson;
+            let Lesson { read, mistakes: new_mistakes, offer, needs, aims, learned: new, gaps } = lesson;
             self.is_unlinked |= before.as_ref().is_none_or(|before| before.offer != offer);
             let (told, mistakes, slot) = before.map_or((None, None, Slot::default()), |before| {
                 // The mistakes only depend on the text, and on what modules give.
@@ -586,7 +613,7 @@ impl<'a> Index<'a> {
             self.entries.push(Entry {
                 name: script.name.unwrap_or_default(),
                 source: script.source,
-                bytes: size(&learned) + offer.inside(&mut Seen::default()),
+                bytes: size(&learned) + offer.inside(&mut Seen::default()) + gaps.size(),
                 learned,
                 is_unread,
                 mistakes,
@@ -595,6 +622,7 @@ impl<'a> Index<'a> {
                 aims,
                 slot,
                 findings: Vec::new(),
+                gaps,
                 asked: Box::default(),
                 is_due: gave_up.is_none(),
                 gave_up,

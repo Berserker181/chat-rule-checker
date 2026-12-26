@@ -21,6 +21,7 @@ local DEFAULTS = {
 	evaluate = true, -- Let the checker program work out safe calculations.
 	names = false, -- Look for names in scripts that lead nowhere in the game.
 	depth = "Balanced", -- How much of that. One of CHOICES.
+	hints = false, -- Also show what could be tidied up.
 }
 -- What a setting that isn't yes or no can be.
 local CHOICES: { [string]: { string } } = { textSize = { "Normal", "Large", "Extra large" }, depth = { "Fast", "Balanced", "Deep" } }

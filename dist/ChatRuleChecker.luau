@@ -117,6 +117,7 @@ local DEFAULTS = {
 	evaluate = true, -- Let the checker program work out safe calculations.
 	names = false, -- Look for names in scripts that lead nowhere in the game.
 	depth = "Balanced", -- How much of that. One of CHOICES.
+	hints = false, -- Also show what could be tidied up.
 }
 -- What a setting that isn't yes or no can be.
 local CHOICES: { [string]: { string } } = { textSize = { "Normal", "Large", "Extra large" }, depth = { "Fast", "Balanced", "Deep" } }
@@ -505,10 +506,18 @@ function Program.send(check: string, revision: number, scripts: { Entry }, objec
 	return refused
 end
 
--- Checks what was sent. With `ways`, the answer also has the ways to things in the game that the scripts write: see Ways.
--- `interpreter` is how much the program may work out: "off", "fast", "balanced" or "deep". An older program doesn't know that and leaves it out. `revision` and `count`, the number of scripts, say what the answer has to be about.
-function Program.check(check: string, revision: number, count: number, numbers: { string }, items: { Item }, interpreter: string, ways: boolean): { scripts: number, findings: { any }, ways: { any }? }
-	local answer = ask("/check", HttpService:JSONEncode({ check = check, revision = revision, count = count, numbers = numbers, items = items, interpreter = interpreter, ways = ways }))
+-- What a check can do besides the usual. `interpreter` is how much the program may work out: "off", "fast", "balanced" or
+-- "deep". With `ways`, the answer also has the ways to things in the game that the scripts write: see Ways. With `hints`
+-- it has what could be tidied up. An older program doesn't know some of these and leaves them out.
+type Wishes = { interpreter: string, ways: boolean, hints: boolean }
+type Answer = { scripts: number, findings: { any }, ways: { any }?, gaps: { any }?, calls: { all: number, open: number }? }
+
+-- Checks what was sent. `revision` and `count`, the number of scripts, say what the answer has to be about.
+function Program.check(check: string, revision: number, count: number, numbers: { string }, items: { Item }, wishes: Wishes): Answer
+	local answer = ask("/check", HttpService:JSONEncode({
+		check = check, revision = revision, count = count, numbers = numbers, items = items,
+		interpreter = wishes.interpreter, ways = wishes.ways, hints = wishes.hints, gaps = true,
+	}))
 	if answer.check ~= check or answer.revision ~= revision then
 		error(Program.OUT_OF_STEP, 0)
 	end
@@ -601,6 +610,7 @@ local LABELS = {
 	{ name = "Check this", count = "to check", meaning = "Might be a problem. You need to look." },
 	{ name = "February 2027", count = "to change by February 2027", meaning = "May break when Roblox changes R15 avatars on February 18, 2027." },
 	{ name = "May 2027", count = "to change by May 2027", meaning = "Roblox lists it as unsupported in the new chat system." },
+	{ name = "Tidy up", count = "to tidy up", meaning = "No mistake, but the script would be clearer without it. You asked for these in Settings." },
 }
 local MANY = 3
 local LINES_AROUND, STEP_LINES_AROUND = 15, 8
@@ -653,7 +663,7 @@ local function causeOf(finding): (string?, any, string?)
 	end
 	if finding.rule == "missing-function" then
 		return finding.why, nil, nil -- It names the function and its script.
-	elseif finding.rule ~= "broken-script" and (finding.note or "") ~= "" then
+	elseif finding.rule ~= "broken-script" and finding.rule ~= "unused-code" and (finding.note or "") ~= "" then
 		return finding.note, nil, finding.note -- Such as a name that is nowhere.
 	end
 	return nil, nil, nil
@@ -965,13 +975,89 @@ function Report.count(findings): { { label: string, count: number } }
 end
 
 -- How many problems there are, in a few words. Many of them can have one cause.
-function Report.headline(findings): string
-	local causes = 0
+-- `gaps` is what Report.gaps gave.
+function Report.headline(findings, gaps: { Gap }?): string
+	local problems, tidy, causes = 0, 0, 0
 	for _, group in Report.group(findings) do
-		causes += #group.entries
+		if group.label == "Tidy up" then
+			tidy += #group.places
+		else
+			problems += #group.places
+			causes += #group.entries
+		end
 	end
-	local text = `{#findings} {if #findings == 1 then "problem" else "problems"}`
-	return if #findings == 0 then "No problems found" elseif causes < #findings then `{text} from {causes} {if causes == 1 then "cause" else "causes"}` else text
+	local text = `{problems} {if problems == 1 then "problem" else "problems"}`
+	if problems == 0 then
+		text = if gaps and #gaps > 0 then "No problems found in what could be checked" else "No problems found"
+	elseif causes < problems then
+		text ..= ` from {causes} {if causes == 1 then "cause" else "causes"}`
+	end
+	return if tidy > 0 then `{text}, {tidy} to tidy up` else text
+end
+
+-- What couldn't be looked into, for one reason. Not all places have to be in the list.
+type Gap = { title: string, why: string, count: number, places: { any } }
+local GAPS = {
+	{ why = "text", title = "Code that is made while the game runs", says = "loadstring turns a text into code. Nobody can check that text before it is there." },
+	{ why = "asset", title = "Things from Roblox's website", says = "They are loaded while the game runs. What is inside them isn't checked." },
+	{ why = "picked", title = "Modules that are picked while the game runs", says = "The modules in your game are checked, but not what these lines do with them." },
+	{ why = "missing", title = "Modules that aren't in the game", says = "There is no script at that place. What is done with them isn't checked." },
+	{ why = "several", title = "Modules with a name that several scripts have", says = "The checker can't tell which one is meant. What is done with them is only checked in part." },
+	{ why = "broken-script", title = "Scripts that are broken", says = "Only simple things are checked in them until they can be read." },
+	{ why = "unread-script", title = "Scripts that couldn't be read", says = "Nothing in them was checked." },
+}
+
+-- What wasn't checked, in plain words. `given` is from the program, and `findings` is everything that was found.
+function Report.gaps(given: { any }, findings): { Gap }
+	local byWhy: { [string]: { count: number, places: { any } } } = {}
+	for _, gap in given do
+		byWhy[gap.why] = gap
+	end
+	for _, finding in findings do
+		if finding.rule == "broken-script" or finding.rule == "unread-script" then
+			local gap = byWhy[finding.rule] or { count = 0, places = {} }
+			byWhy[finding.rule] = gap
+			gap.count += 1
+			table.insert(gap.places, finding)
+		end
+	end
+	local gaps: { Gap } = {}
+	for _, known in GAPS do
+		local gap = byWhy[known.why]
+		if gap then
+			table.insert(gaps, { title = known.title, why = known.says, count = gap.count, places = gap.places })
+		end
+	end
+	return gaps
+end
+
+function Report.gapsText(gaps: { Gap }): string
+	local count = 0
+	for _, gap in gaps do
+		count += gap.count
+	end
+	return `What wasn't checked ({count})`
+end
+
+-- How far the calls in the scripts can be followed, or nil if there is nothing to say.
+function Report.callsText(calls: { all: number, open: number }): string?
+	return if calls.open > 0 then `For {calls.open} of {calls.all} calls nobody can say before the game runs which function they start, for example because other code hands it over. A problem that goes through one of them can be missed.` else nil
+end
+
+-- For somebody who knows more, or wants to look something up.
+function Report.technical(group: Group): string
+	local finding = group.places[1].finding
+	return `Name of this check: {finding.rule}. Certainty: {finding.sure or "unknown"}. Places: {#group.places}, causes: {#group.entries}.`
+end
+
+-- How sure the checker is, in words.
+local SURE = {
+	sure = "The checker is sure about this.",
+	likely = "This is likely, but there can be a good reason for it that the checker doesn't see.",
+	look = "The checker can't tell if this is a problem in your game. You need to look.",
+}
+function Report.sureText(finding): string?
+	return SURE[finding.sure]
 end
 
 local function checked(scripts: number): string
@@ -1006,7 +1092,7 @@ function Report.stepText(step, script: number?): string
 	return if step.says then `because of {if step.script == script then `line {step.line}` else Report.placeText(step)}: {step.says}` else "then " .. Report.placeText(step)
 end
 
-function Report.toText(findings, scripts: number, unread: number): string
+function Report.toText(findings, scripts: number, unread: number, gaps: { Gap }?): string
 	local lines = { "Chat Rule Checker", Report.summary(findings, scripts, unread), "" }
 	for _, group in Report.group(findings) do
 		table.insert(lines, `{string.upper(group.label)}: {group.title}`)
@@ -1041,6 +1127,13 @@ function Report.toText(findings, scripts: number, unread: number): string
 					table.insert(lines, "        " .. step.code)
 				end
 			end
+		end
+		table.insert(lines, "")
+	end
+	if gaps and #gaps > 0 then
+		table.insert(lines, Report.gapsText(gaps))
+		for _, gap in gaps do
+			table.insert(lines, `- {gap.title}: {gap.count}. {gap.why}`)
 		end
 		table.insert(lines, "")
 	end
@@ -1169,8 +1262,9 @@ end
 
 -- Compares the list with `old`, and sets the `change` of each finding: "new", "back", "changed" or nothing. `isOpen`
 -- tells whether nobody can know right now if a problem that
--- is missing is still there. `pressed` means that the person asked for this check, so the marks from before go away.
-function Changes.compare(old: Changes?, list: { any }, isOpen: (any) -> boolean, pressed: boolean): Changes
+-- is missing is still there. `pressed` means that the person asked for this check, so the marks from before go away. `isOther`
+-- means that the settings are other ones, so what comes and goes says nothing about the game.
+function Changes.compare(old: Changes?, list: { any }, isOpen: (any) -> boolean, pressed: boolean, isOther: boolean?): Changes
 	local before: { [string]: Record } = if old then old.records else {}
 	local base: { [string]: any } = if old then old.base else {}
 	local seen, count = if old then old.seen else {}, if old then old.count else 0
@@ -1204,6 +1298,18 @@ function Changes.compare(old: Changes?, list: { any }, isOpen: (any) -> boolean,
 		else
 			table.insert(gone, record)
 		end
+	end
+	if isOther then
+		for _, record in gone do
+			if record.origin then
+				base[record.origin] = nil
+			end
+		end
+		for _, finding in came do
+			local key = Report.exactKey(finding)
+			base[key], records[key] = finding, { finding = finding, origin = key }
+		end
+		gone, came = {}, {}
 	end
 	if #came > 0 then
 		pair(gone, came, function(record, finding)
@@ -1945,10 +2051,12 @@ type Session = typeof(setmetatable({} :: {
 	-- What the program has. This only changes when it answered, so nothing gets lost when it is away.
 	sent: { [number]: { mark: string, text: number? } },
 	revision: number, -- How often something was sent.
-	interpreter: string, -- How much the program may work out: see Program.check.
-	looksForNames: boolean, -- Whether to look where the names in the scripts lead: see Ways.
+	wishes: any,
+	isOther: boolean, -- What is wished for changed since the last check.
 	ways: { any }, -- From the last check.
 	missing: { any }, -- The names that lead nowhere, as items for the program.
+	gaps: { any }, -- What the program couldn't look into, by reason.
+	calls: { all: number, open: number }, -- How many calls there are, and how many can lead anywhere.
 	count: number, -- How many scripts the program has.
 	-- What the list of findings doesn't know yet.
 	changed: Set,
@@ -1976,7 +2084,7 @@ type Session = typeof(setmetatable({} :: {
 local function newScan(): any
 	return {
 		check = "", known = {}, tree = {}, watched = {}, isWatched = {}, unreadable = {}, things = { items = {}, objects = {}, numbers = {} },
-		sent = {}, revision = 0, count = 0, changed = {}, isStale = false, ways = {}, missing = {},
+		sent = {}, revision = 0, count = 0, changed = {}, isStale = false, ways = {}, missing = {}, gaps = {}, calls = { all = 0, open = 0 },
 	}
 end
 
@@ -1984,7 +2092,7 @@ function Session.new(): Session
 	local self = newScan()
 	self.events, self.findings, self.changes, self.scripts, self.unread, self.done, self.undone = {}, {}, nil, 0, 0, {}, {}
 	self.steps, self.lastStep = {}, 0
-	self.interpreter, self.looksForNames = "balanced", false
+	self.wishes, self.isOther = { interpreter = "balanced", ways = false, hints = false }, false
 	self.idOf, self.lastId, self.lastText, self.twins, self.gone = {}, 0, 0, {}, {}
 	return setmetatable(self, Session) :: any
 end
@@ -2155,7 +2263,7 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		local items = table.clone(self.things.items)
 		table.move(self.events, 1, #self.events, #items + 1, items)
 		table.move(self.missing, 1, #self.missing, #items + 1, items)
-		return Program.check(self.check, self.revision, self.count, self.things.numbers, items, self.interpreter, self.looksForNames)
+		return Program.check(self.check, self.revision, self.count, self.things.numbers, items, self.wishes)
 	end
 	local answer = ask()
 	self.ways = answer.ways or {}
@@ -2211,8 +2319,15 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 			broken[finding.script] = true
 		end
 	end
+	-- Half a line of code is often something to tidy up, so these come and go without a word.
+	local real = {}
+	for _, finding in findings do
+		if finding.label ~= "Tidy up" then
+			table.insert(real, finding)
+		end
+	end
 	-- Nobody knows what became of a problem in a text that just changed, or in a script that can't be read.
-	self.changes = Changes.compare(self.changes, findings, function(finding)
+	self.changes = Changes.compare(self.changes, real, function(finding)
 		local item = self.known[finding.script]
 		if item and (broken[finding.script] or isLate({ script = finding.script, text = item.text })) then
 			return true
@@ -2223,8 +2338,17 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 			end
 		end
 		return false
-	end, started == true)
-	self.isStale = false
+	end, started == true, self.isOther)
+	self.isStale, self.isOther = false, false
+	self.gaps, self.calls = answer.gaps or {}, answer.calls or { all = 0, open = 0 }
+	for _, gap in self.gaps do
+		for _, place in gap.places do
+			local item = self.known[place.script]
+			if item then
+				place.target, place.twin = item.target, item.twin
+			end
+		end
+	end
 	self.findings, self.scripts, self.unread = findings, answer.scripts, 0
 	for _, item in findings do
 		self.unread += if item.rule == "unread-script" then 1 else 0
@@ -2288,19 +2412,15 @@ function Session.isBehind(self: Session): boolean
 	return self.isStale or next(self.changed) ~= nil
 end
 
--- How much the program may work out from now on.
-function Session.setInterpreter(self: Session, interpreter: string)
-	if interpreter ~= self.interpreter then
-		self.interpreter = interpreter
-		self.isStale = self.check ~= ""
-	end
-end
-
--- Whether to look for names in the scripts that lead nowhere.
-function Session.setLooksForNames(self: Session, looks: boolean)
-	if looks ~= self.looksForNames then
-		self.looksForNames = looks
-		self.isStale = self.check ~= ""
+-- What the program should do from now on. What isn't in `wishes` stays as it is.
+function Session.wish(self: Session, wishes: { [string]: any })
+	local all: any = self.wishes
+	for name, value in wishes do
+		if all[name] ~= value then
+			all[name] = value
+			self.isOther = self.changes ~= nil
+			self.isStale = self.check ~= ""
+		end
 	end
 end
 
@@ -3063,6 +3183,7 @@ local LABELS = {
 	["Check this"] = Color3.fromRGB(170, 115, 0),
 	["February 2027"] = Color3.fromRGB(20, 140, 150),
 	["May 2027"] = Color3.fromRGB(50, 120, 215),
+	["Tidy up"] = Color3.fromRGB(105, 115, 130),
 }
 local KINDS = {
 	info = Color3.fromRGB(50, 120, 215),
@@ -3851,6 +3972,8 @@ local ProblemsPage = {}
 local PLACES_SHOWN, KINDS_SHOWN = 20, 30
 -- Of many places with one cause.
 local LINKS_SHOWN = 5
+-- A longer way is folded, with its first and last step in sight.
+local STEPS_SHOWN = 4
 local OPEN_AT_FIRST = 2
 local WELCOME = "Finds bugs, broken scripts, hackable code, hidden code and chat rule problems. It never changes anything without asking you."
 local STEPS = {
@@ -3895,7 +4018,10 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	local headline = controls.title("", top, 1, "head")
 	local coverage = controls.small("", top, 2)
 	local sinceLine = controls.small("", top, 3)
-	local tools = controls.area(top, 4, 16, true)
+	local gapsButton
+	local showsGaps = false
+	local gapsArea = controls.area(top, 5, 6)
+	local tools = controls.area(top, 6, 16, true)
 	local reportBox
 	local undoButton = controls.quiet("Undo last fix", tools, 1, actions.undo, "Puts back the text from before the last fix")
 	local redoButton = controls.quiet("Redo", tools, 2, actions.redo, "Does the fix again that you just undid")
@@ -3903,7 +4029,41 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		controls.selectAll(reportBox, actions.report(matching))
 		say("Press Ctrl+C (Cmd+C on Mac) to copy the report.")
 	end, "The problems on this page as text, to send to somebody")
-	reportBox = controls.box(top, 5)
+	reportBox = controls.box(top, 7)
+	-- What wasn't checked: one line, until the person wants to know more.
+	local function renderGaps()
+		look.clear(gapsArea)
+		gapsArea.Visible = showsGaps and #view.gaps > 0
+		if not gapsArea.Visible then
+			return
+		end
+		local card = controls.card(gapsArea, 1, 8)
+		controls.text("This is no problem by itself. It only says where one could hide.", card, 0, "dim")
+		for order, gap in view.gaps do
+			local area = controls.area(card, order, 2)
+			controls.title(`{gap.title} ({gap.count})`, area, 1, "text")
+			controls.text(gap.why, area, 2)
+			for index, place in gap.places do
+				if index > LINKS_SHOWN then
+					break
+				end
+				controls.link(Report.placeText(place), area, 2 + index, function()
+					actions.open(place)
+				end)
+			end
+			if gap.count > LINKS_SHOWN then
+				controls.small(`And {gap.count - LINKS_SHOWN} more.`, area, 100)
+			end
+		end
+		local calls = Report.callsText(view.calls)
+		if calls then
+			controls.text(calls, card, 100, "dim")
+		end
+	end
+	gapsButton = controls.quiet("", top, 4, function()
+		showsGaps = not showsGaps
+		renderGaps()
+	end, "Shows what the checker couldn't look into, and why")
 
 	local advice = controls.area(page, 4, 0)
 
@@ -3958,7 +4118,8 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 
 	-- One problem ----------------------------------------------------------------------
 
-	local function addPlace(place: any, parent: Instance, order: number)
+	-- `refresh` builds the group again.
+	local function addPlace(place: any, parent: Instance, order: number, refresh: () -> ())
 		local finding = place.finding
 		local area = controls.area(parent, order, 4)
 		controls.divider(area, 0)
@@ -3975,8 +4136,15 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			controls.text(Report.holdsText(finding.holds), area, 4, "dim")
 		end
 		-- Every script the problem passes through on its way, each one a click away.
-		for index, step in finding.path or {} do
-			if index > 1 then
+		local steps, key = finding.path or {}, Report.exactKey(finding)
+		local isFolded = #steps > STEPS_SHOWN + 1 and not isWhole[key]
+		for index, step in steps do
+			if isFolded and index == 3 then
+				controls.quiet(`Show the {#steps - 3} steps between`, area, 9, function()
+					isWhole[key] = true
+					refresh()
+				end)
+			elseif index > 1 and (not isFolded or index == 2 or index == #steps) then
 				controls.link(Report.stepText(step, finding.script), area, 3 + index * 2, function()
 					actions.open({ target = step.target, line = step.line })
 				end)
@@ -3992,7 +4160,6 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		end
 		if finding.fixable then
 			local confirm: any = nil
-			local key = Report.exactKey(finding)
 			local setPreview
 			function setPreview(on: boolean)
 				isPreviewing[key] = if on then true else nil
@@ -4046,7 +4213,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		end)
 	end
 
-	-- Many places with one cause: the cause, and a link to each place. `refresh` builds the group again.
+	-- Many places with one cause: the cause, and a link to each place.
 	local function addCause(entry: any, isOnly: boolean, parent: Instance, order: number, refresh: () -> ())
 		local area = controls.area(parent, order, 4)
 		controls.divider(area, 0)
@@ -4147,9 +4314,13 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			local todo = controls.area(body, 2, 2)
 			controls.title("What to do", todo, 1, "text")
 			controls.text(group.todo, todo, 2)
+			local sure = Report.sureText(group.places[1].finding)
+			if sure then
+				controls.small(sure, body, 3)
+			end
 			local meet = group.meet
 			if meet then
-				controls.link(Report.meetText(meet), body, 3, function()
+				controls.link(Report.meetText(meet), body, 4, function()
 					actions.open(meet)
 				end)
 			end
@@ -4177,6 +4348,12 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			controls.quiet("Turn this check off", body, 1e6 + 1, function()
 				actions.turnOff(group.places[1].finding.rule, group.title, true)
 			end, "Never look for this again, in all your games. Settings can turn it on again.")
+			local details
+			controls.quiet("Technical details", body, 1e6 + 2, function()
+				details.Visible = not details.Visible
+			end)
+			details = controls.text(Report.technical(group), body, 1e6 + 3, "dim")
+			details.Visible = false
 			local shown = limit[group.key] or PLACES_SHOWN
 			local function refresh()
 				setOpen(true)
@@ -4197,7 +4374,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 						left -= #entry.places
 						break
 					end
-					addPlace(place, body, order)
+					addPlace(place, body, order, refresh)
 					left -= 1
 					if entry.isOne and index == #entry.places then
 						order += 1
@@ -4429,7 +4606,9 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			return
 		end
 		local hasProblems = #view.shown > 0
-		headline.Text = Report.headline(view.shown)
+		headline.Text = Report.headline(view.shown, view.gaps)
+		gapsButton.Visible, gapsButton.Text = #view.gaps > 0, Report.gapsText(view.gaps)
+		renderGaps()
 		coverage.Text = (if view.note then view.note .. " " else "") .. Report.coverage(view.shown, view.scripts, view.unread)
 		local since = Report.since(view.shown, view.solved)
 		sinceLine.Text, sinceLine.Visible = since or "", since ~= nil
@@ -4644,7 +4823,11 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	controls.text("Scripts go to things by their names, like workspace.Door.Handle. This looks whether something with that name is there right now.", work, 6)
 	addSwitches({ { name = "names", text = "Look for names that aren't in the game (new)" } }, work)
 
-	local window = section("This window", 3)
+	local tidy = section("Tidy up", 3)
+	controls.text("Code that nothing uses or reaches, old functions, and lines that look like a small mistake. They come last on the list, and don't count as problems.", tidy, 2)
+	addSwitches({ { name = "hints", text = "Also show what I could tidy up" } }, tidy)
+
+	local window = section("This window", 4)
 	controls.text("Text size", window, 2)
 	local sizes = controls.area(window, 3, 6, true)
 	local function showSizes()
@@ -4661,10 +4844,10 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	addSwitches(WINDOW, window)
 	controls.small("The colours follow the theme that you chose for Studio.", window, 20)
 
-	local hidden = section("Hidden problems", 4)
+	local hidden = section("Hidden problems", 5)
 	local hiddenList = controls.area(hidden, 2, 6)
 
-	local move = section("On another computer", 5)
+	local move = section("On another computer", 6)
 	controls.text("Settings, saved searches and what you ignored in this game, as text.", move, 2)
 	local settingsBox, pasteArea, pasteBox
 	local row = controls.area(move, 3, 8, true)
@@ -5166,11 +5349,14 @@ end)
 -- Games that were never published all have the number 0, so they are told apart by name.
 local settingsStore = Settings.new(plugin, if game.GameId ~= 0 then tostring(game.GameId) else "0_" .. Settings.code(game.Name))
 local session = Session.new()
-local function applyInterpreter()
-	session:setInterpreter(if settingsStore:get("evaluate") then string.lower(settingsStore:get("depth")) else "off")
-	session:setLooksForNames(settingsStore:get("names"))
+local function applyWishes()
+	session:wish({
+		interpreter = if settingsStore:get("evaluate") then string.lower(settingsStore:get("depth")) else "off",
+		ways = settingsStore:get("names"),
+		hints = settingsStore:get("hints"),
+	})
 end
-applyInterpreter()
+applyWishes()
 local window
 
 -- One thing at a time ----------------------------------------------------------
@@ -5268,7 +5454,7 @@ local function show(text: string?, kind: string?, offer: any?, note: string?)
 	for _, finding in if session.changes then session.changes.solved else {} do
 		solved += if settingsStore:isOff(finding.rule) or isIgnored(finding) then 0 else 1
 	end
-	window.show({ shown = shown, solved = solved, ignored = ignored, undo = #session.done, redo = #session.undone, off = off, views = settingsStore.views, scripts = session.scripts, unread = session.unread, note = note, tellsNew = isQuiet })
+	window.show({ shown = shown, solved = solved, gaps = Report.gaps(session.gaps, session.findings), calls = session.calls, ignored = ignored, undo = #session.done, redo = #session.undone, off = off, views = settingsStore.views, scripts = session.scripts, unread = session.unread, note = note, tellsNew = isQuiet })
 	if text then
 		window.say(text, kind, offer)
 	elseif not isQuiet then
@@ -5412,7 +5598,7 @@ local function details(): string
 		`Checker program: {if answers then "answers" else "doesn't answer. " .. tostring(problem)}`,
 		`Last check: {session.scripts} {if session.scripts == 1 then "script" else "scripts"}, {session.unread} not read, {#session.findings} problems, {fixes} with a fix`,
 		`List is up to date: {if session:isBehind() then "no" else "yes"}`,
-		`Settings: watch {settingsStore:get("watch")}, models {settingsStore:get("models")}, playtest {settingsStore:get("playtest")}, calculations {session.interpreter}, names {session.looksForNames}`,
+		`Settings: watch {settingsStore:get("watch")}, models {settingsStore:get("models")}, playtest {settingsStore:get("playtest")}, calculations {session.wishes.interpreter}, names {session.wishes.ways}, hints {session.wishes.hints}`,
 		`Last message: {if string.find(lastProblem, "^The checker program") or lastProblem == STOPPED or lastProblem == "none" then lastProblem else "another error"}`,
 	}, "\n")
 end
@@ -5479,7 +5665,7 @@ window = Window.new(widget, cleaner, {
 		end } else nil)
 	end,
 	report = function(findings)
-		return Report.toText(findings, session.scripts, session.unread)
+		return Report.toText(findings, session.scripts, session.unread, Report.gaps(session.gaps, session.findings))
 	end,
 	details = details,
 	saveView = function(view)
@@ -5503,7 +5689,7 @@ window = Window.new(widget, cleaner, {
 	importSettings = function(text)
 		if settingsStore:import(text) then
 			window.applySettings()
-			applyInterpreter()
+			applyWishes()
 			show("These settings are used now.", "success")
 		else
 			window.say("These aren't settings of this plugin. Copy the whole text on the other computer, and paste it again.", "error")
@@ -5514,7 +5700,7 @@ window = Window.new(widget, cleaner, {
 	end,
 	setSetting = function(name, value)
 		settingsStore:set(name, value)
-		applyInterpreter()
+		applyWishes()
 	end,
 	selectionOnly = function(on)
 		selectionOnly = on

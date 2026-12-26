@@ -53,6 +53,10 @@ impl Scripts {
         let at = self.items.binary_search_by_key(&number, |item| item.number).expect("only scripts of this check");
         (&self.items[at].path, self.versions[at])
     }
+    pub fn source(&self, number: usize) -> &str {
+        let at = self.items.binary_search_by_key(&number, |item| item.number).expect("only scripts of this check");
+        &self.items[at].source
+    }
 }
 
 /// A change that the program and the plugin would understand differently. The plugin then sends everything again.

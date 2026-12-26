@@ -80,8 +80,9 @@ end
 
 -- Compares the list with `old`, and sets the `change` of each finding: "new", "back", "changed" or nothing. `isOpen`
 -- tells whether nobody can know right now if a problem that
--- is missing is still there. `pressed` means that the person asked for this check, so the marks from before go away.
-function Changes.compare(old: Changes?, list: { any }, isOpen: (any) -> boolean, pressed: boolean): Changes
+-- is missing is still there. `pressed` means that the person asked for this check, so the marks from before go away. `isOther`
+-- means that the settings are other ones, so what comes and goes says nothing about the game.
+function Changes.compare(old: Changes?, list: { any }, isOpen: (any) -> boolean, pressed: boolean, isOther: boolean?): Changes
 	local before: { [string]: Record } = if old then old.records else {}
 	local base: { [string]: any } = if old then old.base else {}
 	local seen, count = if old then old.seen else {}, if old then old.count else 0
@@ -115,6 +116,18 @@ function Changes.compare(old: Changes?, list: { any }, isOpen: (any) -> boolean,
 		else
 			table.insert(gone, record)
 		end
+	end
+	if isOther then
+		for _, record in gone do
+			if record.origin then
+				base[record.origin] = nil
+			end
+		end
+		for _, finding in came do
+			local key = Report.exactKey(finding)
+			base[key], records[key] = finding, { finding = finding, origin = key }
+		end
+		gone, came = {}, {}
 	end
 	if #came > 0 then
 		pair(gone, came, function(record, finding)

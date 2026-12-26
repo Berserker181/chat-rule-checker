@@ -40,10 +40,12 @@ export type Session = typeof(setmetatable({} :: {
 	-- What the program has. This only changes when it answered, so nothing gets lost when it is away.
 	sent: { [number]: { mark: string, text: number? } },
 	revision: number, -- How often something was sent.
-	interpreter: string, -- How much the program may work out: see Program.check.
-	looksForNames: boolean, -- Whether to look where the names in the scripts lead: see Ways.
+	wishes: Program.Wishes,
+	isOther: boolean, -- What is wished for changed since the last check.
 	ways: { Ways.Way }, -- From the last check.
 	missing: { any }, -- The names that lead nowhere, as items for the program.
+	gaps: { any }, -- What the program couldn't look into, by reason.
+	calls: { all: number, open: number }, -- How many calls there are, and how many can lead anywhere.
 	count: number, -- How many scripts the program has.
 	-- What the list of findings doesn't know yet.
 	changed: Set,
@@ -71,7 +73,7 @@ export type Session = typeof(setmetatable({} :: {
 local function newScan(): any
 	return {
 		check = "", known = {}, tree = {}, watched = {}, isWatched = {}, unreadable = {}, things = { items = {}, objects = {}, numbers = {} },
-		sent = {}, revision = 0, count = 0, changed = {}, isStale = false, ways = {}, missing = {},
+		sent = {}, revision = 0, count = 0, changed = {}, isStale = false, ways = {}, missing = {}, gaps = {}, calls = { all = 0, open = 0 },
 	}
 end
 
@@ -79,7 +81,7 @@ function Session.new(): Session
 	local self = newScan()
 	self.events, self.findings, self.changes, self.scripts, self.unread, self.done, self.undone = {}, {}, nil, 0, 0, {}, {}
 	self.steps, self.lastStep = {}, 0
-	self.interpreter, self.looksForNames = "balanced", false
+	self.wishes, self.isOther = { interpreter = "balanced", ways = false, hints = false }, false
 	self.idOf, self.lastId, self.lastText, self.twins, self.gone = {}, 0, 0, {}, {}
 	return setmetatable(self, Session) :: any
 end
@@ -250,7 +252,7 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		local items = table.clone(self.things.items)
 		table.move(self.events, 1, #self.events, #items + 1, items)
 		table.move(self.missing, 1, #self.missing, #items + 1, items)
-		return Program.check(self.check, self.revision, self.count, self.things.numbers, items, self.interpreter, self.looksForNames)
+		return Program.check(self.check, self.revision, self.count, self.things.numbers, items, self.wishes)
 	end
 	local answer = ask()
 	self.ways = answer.ways or {}
@@ -306,8 +308,15 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 			broken[finding.script] = true
 		end
 	end
+	-- Half a line of code is often something to tidy up, so these come and go without a word.
+	local real = {}
+	for _, finding in findings do
+		if finding.label ~= "Tidy up" then
+			table.insert(real, finding)
+		end
+	end
 	-- Nobody knows what became of a problem in a text that just changed, or in a script that can't be read.
-	self.changes = Changes.compare(self.changes, findings, function(finding)
+	self.changes = Changes.compare(self.changes, real, function(finding)
 		local item = self.known[finding.script]
 		if item and (broken[finding.script] or isLate({ script = finding.script, text = item.text })) then
 			return true
@@ -318,8 +327,17 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 			end
 		end
 		return false
-	end, started == true)
-	self.isStale = false
+	end, started == true, self.isOther)
+	self.isStale, self.isOther = false, false
+	self.gaps, self.calls = answer.gaps or {}, answer.calls or { all = 0, open = 0 }
+	for _, gap in self.gaps do
+		for _, place in gap.places do
+			local item = self.known[place.script]
+			if item then
+				place.target, place.twin = item.target, item.twin
+			end
+		end
+	end
 	self.findings, self.scripts, self.unread = findings, answer.scripts, 0
 	for _, item in findings do
 		self.unread += if item.rule == "unread-script" then 1 else 0
@@ -383,19 +401,15 @@ function Session.isBehind(self: Session): boolean
 	return self.isStale or next(self.changed) ~= nil
 end
 
--- How much the program may work out from now on.
-function Session.setInterpreter(self: Session, interpreter: string)
-	if interpreter ~= self.interpreter then
-		self.interpreter = interpreter
-		self.isStale = self.check ~= ""
-	end
-end
-
--- Whether to look for names in the scripts that lead nowhere.
-function Session.setLooksForNames(self: Session, looks: boolean)
-	if looks ~= self.looksForNames then
-		self.looksForNames = looks
-		self.isStale = self.check ~= ""
+-- What the program should do from now on. What isn't in `wishes` stays as it is.
+function Session.wish(self: Session, wishes: { [string]: any })
+	local all: any = self.wishes
+	for name, value in wishes do
+		if all[name] ~= value then
+			all[name] = value
+			self.isOther = self.changes ~= nil
+			self.isStale = self.check ~= ""
+		end
 	end
 end
 

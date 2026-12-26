@@ -20,7 +20,7 @@ struct Names<'a> {
     requires: Set<&'a str>,
 }
 
-fn is_number_value(p: &Parsed, range: Range) -> bool {
+pub(super) fn is_number_value(p: &Parsed, range: Range) -> bool {
     let mut found = false;
     for index in range.first..=range.last {
         let (kind, value) = (p.kind(index), p.value(index));
@@ -101,7 +101,7 @@ fn is_script(p: &Parsed, index: At) -> bool {
 }
 
 /// Is a function such as "loadstring" just mentioned here, and neither used nor given another name?
-fn is_only_named(p: &Parsed, index: At) -> bool {
+pub(super) fn is_only_named(p: &Parsed, index: At) -> bool {
     let (name, previous, next) = (p.code(index), p.code(index - 1), p.code(index + 1));
     if next == "(" {
         return previous == "function";

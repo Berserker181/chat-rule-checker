@@ -137,10 +137,18 @@ function Program.send(check: string, revision: number, scripts: { Entry }, objec
 	return refused
 end
 
--- Checks what was sent. With `ways`, the answer also has the ways to things in the game that the scripts write: see Ways.
--- `interpreter` is how much the program may work out: "off", "fast", "balanced" or "deep". An older program doesn't know that and leaves it out. `revision` and `count`, the number of scripts, say what the answer has to be about.
-function Program.check(check: string, revision: number, count: number, numbers: { string }, items: { Item }, interpreter: string, ways: boolean): { scripts: number, findings: { any }, ways: { any }? }
-	local answer = ask("/check", HttpService:JSONEncode({ check = check, revision = revision, count = count, numbers = numbers, items = items, interpreter = interpreter, ways = ways }))
+-- What a check can do besides the usual. `interpreter` is how much the program may work out: "off", "fast", "balanced" or
+-- "deep". With `ways`, the answer also has the ways to things in the game that the scripts write: see Ways. With `hints`
+-- it has what could be tidied up. An older program doesn't know some of these and leaves them out.
+export type Wishes = { interpreter: string, ways: boolean, hints: boolean }
+export type Answer = { scripts: number, findings: { any }, ways: { any }?, gaps: { any }?, calls: { all: number, open: number }? }
+
+-- Checks what was sent. `revision` and `count`, the number of scripts, say what the answer has to be about.
+function Program.check(check: string, revision: number, count: number, numbers: { string }, items: { Item }, wishes: Wishes): Answer
+	local answer = ask("/check", HttpService:JSONEncode({
+		check = check, revision = revision, count = count, numbers = numbers, items = items,
+		interpreter = wishes.interpreter, ways = wishes.ways, hints = wishes.hints, gaps = true,
+	}))
 	if answer.check ~= check or answer.revision ~= revision then
 		error(Program.OUT_OF_STEP, 0)
 	end
