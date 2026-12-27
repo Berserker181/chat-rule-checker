@@ -13,13 +13,15 @@ pub enum Label {
     Check,
     Soon,
     Later,
+    /// Only a hint: in public projects, the rules with this label were wrong more often than right.
+    Maybe,
     /// Only shown to somebody who asked for it. Nobody has judged enough of these to promise how often they are right.
     Tidy,
 }
 
 impl Label {
-    pub const ALL: [Self; 8] =
-        [Self::Fix, Self::Hack, Self::Hidden, Self::Bug, Self::Check, Self::Soon, Self::Later, Self::Tidy];
+    pub const ALL: [Self; 9] =
+        [Self::Fix, Self::Hack, Self::Hidden, Self::Bug, Self::Check, Self::Soon, Self::Later, Self::Maybe, Self::Tidy];
     pub fn name(self) -> &'static str {
         match self {
             Self::Fix => "Fix this",
@@ -29,6 +31,7 @@ impl Label {
             Self::Check => "Check this",
             Self::Soon => "February 2027",
             Self::Later => "May 2027",
+            Self::Maybe => "Maybe",
             Self::Tidy => "Tidy up",
         }
     }
@@ -111,7 +114,7 @@ pub const RULES: &[Rule] = &[
         sure: Certainty::Look,
         since: "0.1.0",
         on: true,
-        label: Label::Fix,
+        label: Label::Maybe,
         title: "Player text is shown without a filter",
         why: "Text a player typed reaches other players here, and this code doesn't filter it first. Roblox's rules require a filter.",
         todo: "Run the text through TextService:FilterStringAsync, then show the filtered result. Allow one change per minute for each player. If this is a conversation, use TextChatService instead.",
@@ -178,10 +181,10 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         name: "scrambled-code",
-        sure: Certainty::Likely,
+        sure: Certainty::Look,
         since: "0.1.0",
         on: true,
-        label: Label::Hidden,
+        label: Label::Maybe,
         title: "Scrambled code or text",
         why: "This is written so that people can't read it. Harmful scripts often do this.",
         todo: "If you don't know why it's there, remove the script or the model it came with.",
@@ -238,20 +241,20 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         name: "missing-function",
-        sure: Certainty::Sure,
+        sure: Certainty::Look,
         since: "0.1.0",
         on: true,
-        label: Label::Bug,
+        label: Label::Maybe,
         title: "Calls a function that doesn't exist",
         why: "The other script has no function with this name, so this line stops the script with an error.",
         todo: "Check the spelling, or add the function to the other script.",
     },
     Rule {
         name: "wrong-call",
-        sure: Certainty::Likely,
+        sure: Certainty::Look,
         since: "0.1.0",
         on: true,
-        label: Label::Bug,
+        label: Label::Maybe,
         title: "Mixes up \".\" and \":\"",
         why: "The function was written for the other one, so every value lands in the wrong place. The script may stop with an error or do the wrong thing.",
         todo: "Call it the same way it was written.",

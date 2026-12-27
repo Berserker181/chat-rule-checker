@@ -99,6 +99,7 @@ Ara, filtrele ve aramalarını kaydet. Sen çalışırken liste kendiliğinden g
 | **Check this** | Sorun olabilir. Senin bakman gerekir |
 | **February 2027** | Roblox 18 Şubat 2027'de R15 avatarlarını değiştirdiğinde bozulabilir |
 | **May 2027** | Roblox bunu yeni sohbet sisteminde desteklenmiyor olarak gösteriyor |
+| **Maybe** | Yalnızca bir ipucu. Herkese açık projelerde bu denetimler doğrudan çok yanlış çıktı |
 
 </details>
 

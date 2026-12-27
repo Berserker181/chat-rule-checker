@@ -325,7 +325,7 @@ type IsIt = fn(&str, &str) -> bool;
 /// What a person should never lose sight of by accident.
 const CRITICAL: [(&str, IsIt); 3] = [
     ("Hackable", |_, label| label == "Hackable"),
-    ("Hidden code", |_, label| label == "Hidden code"),
+    ("Hidden code", |rule, label| label == "Hidden code" || rule == "scrambled-code"),
     ("Broken scripts", |rule, _| rule == BROKEN),
 ];
 

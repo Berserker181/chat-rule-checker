@@ -217,7 +217,7 @@ end
 function History.count(day: Day): number
 	local count = 0
 	for label, rules in day.kinds do
-		for _, one in if label == "Tidy up" then {} else rules do
+		for _, one in if Report.isProblem(label) then rules else {} do
 			count += one
 		end
 	end
@@ -241,7 +241,7 @@ function History.reason(history: History, index: number): string?
 	local change: { [string]: number } = {}
 	for sign, one in { [1] = day, [-1] = before } :: { [number]: Day } do
 		for label, rules in one.kinds do
-			for rule, count in if label == "Tidy up" then {} else rules do
+			for rule, count in if Report.isProblem(label) then rules else {} do
 				change[rule] = (change[rule] or 0) + sign * count
 			end
 		end

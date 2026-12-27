@@ -217,6 +217,10 @@ impl<'a> Checking<'_, 'a> {
                 guard = Some(index);
             }
             let Some(writes) = writes(p.code(index)).filter(|_| p.is_part(index)) else { continue };
+            // "function DataStore:GetAsync(key)" only says what a function of that name does.
+            if p.code(p.chain_start(index) - 1) == "function" {
+                continue;
+            }
             let open = p.open_of(index - 2);
             let is_store = match (p.code(index - 2), open) {
                 ("]", Some(open)) => stores.contains(p.code(open - 1)), // stores[name]:GetAsync(key)

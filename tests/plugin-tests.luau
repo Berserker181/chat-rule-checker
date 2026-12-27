@@ -61,9 +61,9 @@ do
 	test("end to end", "a check shows every kind of problem, and changes nothing", function()
 		local studio = startSample()
 		assert(studio.widget.Enabled, "the button should open the window")
-		studio.find("10 problems")
+		studio.find("9 problems, 1 maybe")
 		studio.find("Checked 8 scripts. 1 script couldn't be read.")
-		for _, count in { "Fix this 2", "Hackable 1", "Hidden code 2", "Bug 1", "Check this 3", "February 2027 1" } do studio.find(count) end
+		for _, count in { "Fix this 1", "Maybe 1", "Hackable 1", "Hidden code 2", "Bug 1", "Check this 3", "February 2027 1" } do studio.find(count) end
 		studio.find("Player text is shown without a filter")
 		studio.find("The game uses the old chat system")
 		studio.find("Players can type here")
@@ -124,7 +124,7 @@ do
 	test("end to end", "the report and the question for an AI are shown selected, ready to copy", function()
 		local studio = startSample()
 		studio.press("Copy report")
-		assert(string.find(studio.focus.Text, "FIX THIS: Player text is shown without a filter", 1, true))
+		assert(string.find(studio.focus.Text, "MAYBE: Player text is shown without a filter", 1, true))
 		equal({ studio.focus.SelectionStart, studio.focus.CursorPosition }, { 1, #studio.focus.Text + 1 })
 		studio.press("Ask your AI")
 		assert(string.find(studio.focus.Text, "Explain the cause before changing anything", 1, true))
@@ -608,7 +608,7 @@ do
 			studio.new("Script", "Loop", s.ServerScriptService, { Source = LOOP })
 		end)
 		check(studio)
-		studio.press("Fix this 1")
+		studio.press("Maybe 1")
 		equal(studio.sees("ServerScriptService.Loop"), false)
 		applyFix(studio)
 		studio.find("ServerScriptService.Loop")
@@ -2284,7 +2284,7 @@ do
 			end
 		end)
 		check(studio)
-		studio.find("20 problems from 1 cause")
+		studio.find("No problems found, 20 maybe")
 		studio.find("20 places with the same cause")
 		studio.press("ServerScriptService.S3, line 5")
 		equal(studio.opened, "S3:5")
@@ -2315,7 +2315,7 @@ do
 		studio.setSource(studio.script, PETS .. "\n" .. LOOP .. "\n" .. BACKDOOR)
 		studio.wait(8)
 		studio.openAll()
-		studio.find("4 problems")
+		studio.find("3 problems, 1 maybe")
 		studio.find("Since the last check: 1 solved.")
 		studio.find("ServerScriptService.Main, line 2")
 		studio.find("ServerScriptService.Main, line 4")
@@ -3107,13 +3107,13 @@ do
 		studio.find("Line 4, at game.color")
 		studio.find("Nothing is set for this game.")
 		studio.press("Problems")
-		studio.find("10 problems")
+		studio.find("9 problems, 1 maybe")
 		finish(studio)
 	end)
 	test("invalid input", "damaged settings in Studio's file never stop a check", function()
 		for _, bad in { '{"game":"%7b%22rules%22%3a5%7d"}', '{"game":5}', "5", '{"game":"%zz"}' } do
 			local studio = startSample({ game = 5, files = { ChatRuleChecker_Game_5 = bad } })
-			studio.find("10 problems")
+			studio.find("9 problems, 1 maybe")
 			finish(studio)
 		end
 		local studio = startSample({ game = 5, files = { ChatRuleChecker_Game_5 = '{"game":"%7b%22rules%22%3a5%7d"}' } })
@@ -3252,7 +3252,7 @@ do
 			studio.openAll()
 			studio.press("More filters")
 			readable("problems")
-			for _, label in { "Fix this 2", "Hackable 1", "Hidden code 2", "Bug 1", "Check this 3", "February 2027 1" } do
+			for _, label in { "Fix this 1", "Maybe 1", "Hackable 1", "Hidden code 2", "Bug 1", "Check this 3", "February 2027 1" } do
 				studio.press(label)
 				studio.hover(label)
 				readable(label)

@@ -1,6 +1,6 @@
 # Game check
 
-3 problems in 2 scripts: 1 Hackable, 1 Bug, 1 Tidy up
+3 problems in 2 scripts: 1 Hackable, 1 Maybe, 1 Tidy up
 
 - "Packages" from the project file isn't there or isn't understood
 
@@ -11,9 +11,9 @@ The amount comes from the player's device. A hacker can change it and give thems
 
 - `game/src/server/Shop.server.luau:5`: `player.leaderstats.Coins.Value += amount`
 
-## Bug
+## Maybe
 
-**Calls a function that doesn't exist** (sure)  
+**Calls a function that doesn't exist** (look)  
 Prices has no function called "cost", so this line stops the script with an error. Check the spelling, or add the function to the other script.
 
 - `game/src/server/Shop.server.luau:8`: `print(Prices.cost("sword"))`

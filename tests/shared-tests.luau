@@ -159,6 +159,15 @@ do
 		equal(P.Report.headline({ tidy, finding({}) }), "1 problem, 1 to tidy up")
 		equal(#P.Report.group({ tidy, tidy, tidy })[1].entries, 3, "one name in three scripts has no common cause")
 	end)
+	test("unit", "what is only maybe wrong is counted apart from the problems", function()
+		local maybe, tidy = finding({ rule = "missing-function", label = "Maybe" }), finding({ rule = "unused-code", label = "Tidy up" })
+		equal(P.Report.headline({ maybe, maybe }), "No problems found, 2 maybe")
+		equal(P.Report.headline({ maybe, finding({}), tidy }), "1 problem, 1 maybe, 1 to tidy up")
+		equal(P.Report.problems({ maybe, finding({}), tidy }), 1)
+		local groups = P.Report.group({ maybe, finding({ rule = "z", label = "May 2027" }) })
+		equal({ groups[1].label, groups[2].label }, { "May 2027", "Maybe" })
+		equal(P.History.count({ kinds = { Maybe = { ["missing-function"] = 3 }, Bug = { ["failing-line"] = 2 } } } :: any), 2)
+	end)
 	test("unit", "a simpler way to write something is no fix for a problem", function()
 		local simpler, problem = finding({ rule = "simpler-code", label = "Tidy up", fixable = true }), finding({ fixable = true })
 		equal(P.Report.solves(simpler), false)
@@ -290,7 +299,7 @@ do
 	end)
 	test("randomized", "no problem is lost or doubled by grouping, for 200 random lists", function()
 		local random = Random.new(7)
-		local labels = { "Fix this", "Hackable", "Hidden code", "Bug", "Check this", "February 2027", "May 2027", "Tidy up" }
+		local labels = { "Fix this", "Hackable", "Hidden code", "Bug", "Check this", "February 2027", "May 2027", "Maybe", "Tidy up" }
 		for _ = 1, 200 do
 			local list, seen = {}, {}
 			for index = 1, random:NextInteger(0, 40) do

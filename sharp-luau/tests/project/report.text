@@ -3,7 +3,7 @@ game/src/server/Shop.server.luau:5: Hackable (likely): The player decides the am
     The amount comes from the player's device. A hacker can change it and give themselves any amount they like.
     Let the server decide the amount. For example, have the player send the item's name, then look up its price on the server. If the player must send a number, check that it's between sensible limits and that math.isfinite(number) is true. [client-amount]
 
-game/src/server/Shop.server.luau:8: Bug (sure): Calls a function that doesn't exist
+game/src/server/Shop.server.luau:8: Maybe (look): Calls a function that doesn't exist
     | print(Prices.cost("sword"))
     Prices has no function called "cost", so this line stops the script with an error.
     Check the spelling, or add the function to the other script. [missing-function]
@@ -14,4 +14,4 @@ game/src/shared/Prices.luau:4: Tidy up (look): This can be written in a simpler 
     Change it if you like the shorter way better. Then playtest that part of your game. [simpler-code]
 
 "Packages" from the project file isn't there or isn't understood
-3 problems in 2 scripts: 1 Hackable, 1 Bug, 1 Tidy up
+3 problems in 2 scripts: 1 Hackable, 1 Maybe, 1 Tidy up

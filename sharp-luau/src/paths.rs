@@ -421,7 +421,8 @@ impl<'t> Builder<'t> {
                     walk.open(cond.span.end, yes);
                     self.block(walk, block);
                     after.push(walk.on());
-                    walk.open(block.end.start.max(cond.span.end), no);
+                    // One further, because "by[k] = {}end" ends exactly where the "end" starts, and belongs to the block.
+                    walk.open((block.end.start + 1).max(cond.span.end), no);
                 }
                 otherwise.iter().for_each(|block| self.block(walk, block));
                 after.push(walk.on());

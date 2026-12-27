@@ -144,6 +144,8 @@ if lookMarker and not RunService:IsRunning() then
 				picture(name .. " problems")
 				for _, work in lookHoverable[target("Can be fixed")] do task.spawn(work) end
 				picture(name .. " tip")
+				-- It is only a hint, so its card is closed at first.
+				if not find("Fix it") then press("Player text is shown without a filter") end
 				press("Fix it")
 				picture(name .. " preview")
 				press("Cancel")

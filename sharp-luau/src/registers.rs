@@ -4,7 +4,7 @@
 //! stands for a value it can work out before the script runs, and one that nothing uses from there on. So a script with
 //! 300 locals at its top can be fine, and counting names would call it broken.
 
-use crate::ast::{Ast, BinOp, Block, Expr, ExprKind, FunctionId, LocalId, Part, StatKind, UnOp};
+use crate::ast::{Ast, BinOp, Block, Call, Expr, ExprKind, FunctionId, LocalId, Part, StatKind, UnOp};
 use crate::calc::Calc;
 use crate::parser::MAX_LOCALS;
 
@@ -47,26 +47,72 @@ fn fixed(ast: &Ast) -> Vec<Option<Known>> {
     });
     // A value can only need locals that were declared before.
     made.sort_unstable_by_key(|(vars, _)| vars.first().copied());
-    let mut fixed = vec![None; ast.locals.len()];
+    let mut fixed = Fixed { values: vec![None; ast.locals.len()], written: vec![None; ast.locals.len()] };
     for (vars, values) in made {
         let has_rest = values.last().is_some_and(Expr::is_multi);
         for (index, var) in vars.iter().enumerate() {
             let value = values.get(index).map_or((!has_rest).then_some(Known::Nil), |value| known(value, &fixed));
             let local = &ast.locals[*var];
-            fixed[*var] = value.filter(|_| !local.assigned() && !local.is_exported);
+            if !local.assigned() && !local.is_exported {
+                (fixed.values[*var], fixed.written[*var]) = (value, values.get(index));
+            }
         }
     }
-    fixed
+    fixed.values
 }
 
-fn known(value: &Expr, fixed: &[Option<Known>]) -> Option<Known> {
+/// What is known about the locals that never change, by their numbers.
+struct Fixed<'t> {
+    values: Vec<Option<Known>>,
+    /// What stands behind the "=".
+    written: Vec<Option<&'t Expr>>,
+}
+
+impl<'t> Fixed<'t> {
+    /// What a name stands for, if it only is another name for it.
+    fn meant(&self, mut value: &'t Expr) -> &'t Expr {
+        // Each of them was declared before the one that it is for, so this ends.
+        while let ExprKind::Local(id) = value.kind {
+            let Some(written) = self.written[id] else { break };
+            value = written;
+        }
+        value
+    }
+
+    /// What a function of "bit32" gives. With "--!optimize 2", Luau works these out before the script runs.
+    fn bits(&self, call: &'t Call) -> Option<Known> {
+        let ExprKind::Field(library, name, _) = &self.meant(&call.func).kind else { return None };
+        let is_bits = matches!(&self.meant(library).kind, ExprKind::Global(library) if &**library == "bit32");
+        if !is_bits || call.method.is_some() {
+            return None;
+        }
+        let number = |value| match known(value, self)? {
+            Known::Number(value) => Some(value as i64 as u32),
+            _ => None,
+        };
+        let numbers = call.args.iter().map(number).collect::<Option<Vec<_>>>()?;
+        let result = match (&**name, &numbers[..]) {
+            ("band", [first, rest @ ..]) => rest.iter().fold(*first, |all, one| all & one),
+            ("bor", [first, rest @ ..]) => rest.iter().fold(*first, |all, one| all | one),
+            ("bxor", [first, rest @ ..]) => rest.iter().fold(*first, |all, one| all ^ one),
+            ("bnot", [value]) => !value,
+            ("lshift", [value, by]) => value.checked_shl(*by)?,
+            ("rshift", [value, by]) => value.checked_shr(*by)?,
+            ("arshift", [value, by]) => (*value as i32).checked_shr(*by)? as u32,
+            _ => return None,
+        };
+        Some(Known::Number(f64::from(result)))
+    }
+}
+
+fn known<'t>(value: &'t Expr, fixed: &Fixed<'t>) -> Option<Known> {
     let is_true = |value: &Known| !matches!(value, Known::Nil | Known::Bool(false));
     Some(match &value.kind {
         ExprKind::Nil => Known::Nil,
         ExprKind::Bool(value) => Known::Bool(*value),
         ExprKind::Number(value) => Known::Number(*value),
         ExprKind::Str(value) => Known::Text(value.to_vec()),
-        ExprKind::Local(id) => return fixed[*id].clone(),
+        ExprKind::Local(id) => return fixed.values[*id].clone(),
         ExprKind::Field(library, name, _) if matches!(&library.kind, ExprKind::Global(library) if &**library == "math") =>
         {
             use std::f64::consts::{E, PI, SQRT_2, TAU};
@@ -81,6 +127,7 @@ fn known(value: &Expr, fixed: &[Option<Known>]) -> Option<Known> {
                 _ => return None,
             })
         }
+        ExprKind::Call(call) => return fixed.bits(call),
         ExprKind::Group(inner) => return known(inner, fixed),
         ExprKind::Unary(op, inner) => match (op, known(inner, fixed)?) {
             (UnOp::Not, value) => Known::Bool(!is_true(&value)),

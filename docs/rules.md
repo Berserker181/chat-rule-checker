@@ -47,7 +47,7 @@ If you hide something about hacking, hidden code or broken scripts, the list alw
 | Name | Meaning |
 |---|---|
 | `rule` | One kind of problem. Its name is under **Technical details** of a problem. `own-services` is your own rule called `services` |
-| `label` | `Hackable`, `Hidden code`, `Bug`, `Fix this`, `Check this`, `February 2027`, `May 2027`, `Tidy up` or `Your rule` |
+| `label` | `Hackable`, `Hidden code`, `Bug`, `Fix this`, `Check this`, `February 2027`, `May 2027`, `Maybe`, `Tidy up` or `Your rule` |
 | `sure` | How sure the checker is: `sure`, `likely` or `look` |
 | `in` | A place in the game, or a list of places. Everything in it counts too. `*` stands for a part of one name: `ServerStorage.*.Tests` |
 | `runs` | `server`, `client` or `module` |

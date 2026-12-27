@@ -506,18 +506,18 @@ end
 test("groups repeated findings and puts the most urgent first", function()
 	local groups = Report.group(sample())
 	assert(#groups == 2, "expected 2 groups, got " .. #groups)
-	assert(groups[1].label == "Fix this" and #groups[1].places == 1, "urgent group should be first")
-	assert(groups[2].label == "May 2027" and #groups[2].places == 2, "repeats should share a group")
-	assert(groups[2].places[2].line == 2 and groups[2].places[2].where == "ServerScriptService.Main", "place lost its details")
+	assert(groups[1].label == "May 2027" and #groups[1].places == 2, "repeats should share a group")
+	assert(groups[2].label == "Maybe" and #groups[2].places == 1, "a hint should come after what is known")
+	assert(groups[1].places[2].line == 2 and groups[1].places[2].where == "ServerScriptService.Main", "place lost its details")
 end)
 test("sums up the result in one sentence", function()
-	assert(Report.summary(sample(), 4, 0) == "Checked 4 scripts. 1 to fix, 2 to change by May 2027.", Report.summary(sample(), 4, 0))
+	assert(Report.summary(sample(), 4, 0) == "Checked 4 scripts. 2 to change by May 2027, 1 only maybe a problem.", Report.summary(sample(), 4, 0))
 	assert(Report.summary({}, 1, 0) == "Checked 1 script. Nothing found by these checks. That doesn't mean Roblox will agree.", Report.summary({}, 1, 0))
 	assert(string.find(Report.summary({}, 3, 2), "2 scripts couldn't be read.", 1, true), "hides unread scripts")
 end)
 test("writes a report that can be pasted elsewhere", function()
 	local text = Report.toText(sample(), 4, 0)
-	for _, part in { "FIX THIS: Player text is shown without a filter", "ServerScriptService.Main, line 3", "What to do:", "It can't tell you how Roblox will judge your game." } do
+	for _, part in { "MAYBE: Player text is shown without a filter", "ServerScriptService.Main, line 3", "What to do:", "It can't tell you how Roblox will judge your game." } do
 		assert(string.find(text, part, 1, true), "missing: " .. part)
 	end
 end)

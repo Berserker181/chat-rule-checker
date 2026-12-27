@@ -286,6 +286,15 @@ fn a_local_without_a_register_is_told() {
     // With "--!optimize 2", which is how Roblox runs a published game, also these.
     assert_eq!(is_full(&format!("local a, b = math.huge, -math.pi\n{}f(a, b)\n", both(199, 0))), None);
     assert!(is_full(&format!("local a = math.random\n{}f(a)\n", both(199, 0))).is_some());
+    // Also bits put together by "bit32", whatever the script calls it.
+    for bits in ["bit32.lshift(1, 19)", "shift(1, 19)", "bits.bor(1, shift(1, 2), bits.bnot(0))", "(shift(b, 1))"] {
+        let source = format!("local bits, shift = bit32, bit32.lshift\nlocal b = 3\nlocal a = {bits}\n");
+        assert_eq!(is_full(&format!("{source}{}f(a)\n", both(199, 0))), None, "{bits}");
+    }
+    for other in ["shift(f(), 1)", "shift('x', 1)", "shift(1)", "other(1, 19)", "bit32.unknown(1)"] {
+        let source = format!("local shift, other = bit32.lshift, bit32.lshift\nother = f\nlocal a = {other}\n");
+        assert!(is_full(&format!("{source}{}f(a)\n", both(199, 0))).is_some(), "{other}");
+    }
     // But not if it changes, needs something that isn't fixed, or comes from a call.
     for other in ["a = 5\na = 6", "a, b = f(), 1", "a = f", "a = {}", "a, b = f()", "a = 1, f()"] {
         assert!(is_full(&format!("local {other}\n{}f(a)\n", both(199, 0))).is_some(), "{other}");

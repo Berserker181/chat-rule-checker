@@ -2,6 +2,14 @@
 
 The version is in the plugin under **Help > Copy details for help**. Everything before 2.1.0 called itself 2.0.
 
+## Next version
+
+- **Four checks now only say "Maybe":** player text without a filter, scrambled code, functions that don't exist, and "." mixed up with ":". In public projects they were wrong more often than right. They are counted apart: "3 problems, 2 maybe".
+- **Corrected:** `by[k]={}end` without a space before `end` no longer leads to a wrong "This is nil".
+- **Corrected:** in scripts close to Luau's limit of 200 locals, values such as `lshift(1, 19)` are no longer counted, because Luau works them out beforehand.
+- **Corrected:** `function DataStore:GetAsync()` is no longer taken for a call that saves something.
+- **Corrected:** a number such as `sound.start` is no longer taken for the script's own function `start`.
+
 ## 2.3.0 (December 2026)
 
 In short:

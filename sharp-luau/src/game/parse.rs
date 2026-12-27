@@ -1945,6 +1945,16 @@ impl<'a> Parsed<'a> {
         is_changed_only && (func.first..=func.last).filter(|at| self.code(*at) == name).count() == 1
     }
 
+    /// Whether a name that isn't called can stand for this function. In "sound.start ~= nil" it isn't the function of
+    /// "function Sounds.start()", but a part of something else with the same name.
+    fn may_be_handed(&self, index: At, own: usize) -> bool {
+        let holder = self.code(index - 2);
+        !self.is_part(index)
+            || holder == "self"
+            || !self.is_name(index - 2)
+            || self.functions[own].owner.is_none_or(|owner| owner == holder)
+    }
+
     fn find_facts(&self, file: &mut File<'a>) {
         let remote_uses = file.hears_players.then(|| self.remote_uses());
         for (number, func) in self.real_functions().iter().enumerate() {
@@ -2057,7 +2067,7 @@ impl<'a> Parsed<'a> {
                 }
                 if func.name != Some(name)
                     && self.code(index - 1) != "function"
-                    && (is_call || self.function_of(index).is_some())
+                    && (is_call || self.function_of(index).is_some_and(|own| self.may_be_handed(index, own)))
                 {
                     record.calls.push(self.call_at(index));
                 }

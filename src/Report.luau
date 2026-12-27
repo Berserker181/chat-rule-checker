@@ -13,6 +13,7 @@ local LABELS = {
 	{ name = "Check this", count = "to check", meaning = "Might be a problem. You need to look." },
 	{ name = "February 2027", count = "to change by February 2027", meaning = "May break when Roblox changes R15 avatars on February 18, 2027." },
 	{ name = "May 2027", count = "to change by May 2027", meaning = "Roblox lists it as unsupported in the new chat system." },
+	{ name = "Maybe", count = "only maybe a problem", meaning = "Only a hint. In public projects, the checks behind it were wrong more often than right." },
 	{ name = "Your rule", count = "against your own rules", meaning = "A rule, a limit or a description that you wrote for this game says so. Nothing else is wrong with it." },
 	{ name = "Tidy up", count = "to tidy up", meaning = "No mistake, but the script would be clearer without it. You asked for these in Settings." },
 }
@@ -412,11 +413,16 @@ function Report.count(findings): { { label: string, count: number } }
 	return list
 end
 
--- How many there are, without what could only be tidied up.
+-- Whether it counts as a problem. What is only maybe wrong or could be tidied up is counted apart.
+function Report.isProblem(label: string): boolean
+	return label ~= "Maybe" and label ~= "Tidy up"
+end
+
+-- How many problems there are.
 function Report.problems(findings): number
 	local count = 0
 	for _, finding in findings do
-		count += if finding.label == "Tidy up" then 0 else 1
+		count += if Report.isProblem(finding.label) then 1 else 0
 	end
 	return count
 end
@@ -424,10 +430,12 @@ end
 -- How many problems there are, in a few words. Many of them can have one cause.
 -- `gaps` is what Report.gaps gave.
 function Report.headline(findings, gaps: { Gap }?): string
-	local problems, tidy, causes = 0, 0, 0
+	local problems, maybe, tidy, causes = 0, 0, 0, 0
 	for _, group in Report.group(findings) do
 		if group.label == "Tidy up" then
 			tidy += #group.places
+		elseif group.label == "Maybe" then
+			maybe += #group.places
 		else
 			problems += #group.places
 			causes += #group.entries
@@ -438,6 +446,9 @@ function Report.headline(findings, gaps: { Gap }?): string
 		text = if gaps and #gaps > 0 then "No problems found in what could be checked" else "No problems found"
 	elseif causes < problems then
 		text ..= ` from {causes} {if causes == 1 then "cause" else "causes"}`
+	end
+	if maybe > 0 then
+		text ..= `, {maybe} maybe`
 	end
 	return if tidy > 0 then `{text}, {tidy} to tidy up` else text
 end
