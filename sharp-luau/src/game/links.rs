@@ -149,6 +149,8 @@ fn describe<'a>(p: &Parsed<'a>, file: &File<'a>) -> Module<'a> {
             }
         } else if after == "." && p.code(index + 3) == "=" {
             add_def(p, &mut info, index + 2, index + 4);
+        } else if after == "." && (before == "," || p.code(index + 3) == ",") && sets_several(p, index) {
+            info.defs.insert(p.code(index + 2), Def::default());
         } else if matches!(before, "(" | ",") && matches!(after, ")" | ",") {
             // Another function gets the whole module and may add to it. "setmetatable(object, Class)" doesn't.
             let is_class = before == "," && after == ")";
@@ -166,6 +168,26 @@ fn describe<'a>(p: &Parsed<'a>, file: &File<'a>) -> Module<'a> {
         info.objects = objects_of(p, name);
     }
     info
+}
+
+/// Is this one of the names in "Shop.open, Shop.close = pair()"?
+fn sets_several(p: &Parsed, index: At) -> bool {
+    let mut at = index;
+    while p.is_name(at) {
+        while p.code(at + 1) == "." && p.is_name(at + 2) {
+            at += 2;
+        }
+        at += 1;
+        if p.code(at) != "," {
+            break;
+        }
+        at += 1;
+    }
+    let mut first = index;
+    while p.code(first - 1) == "," && p.is_name(first - 2) {
+        first = p.chain_start(first - 2);
+    }
+    p.code(at) == "=" && p.starts_statement(first)
 }
 
 /// The names of everything that the script puts into a table, if its class is a simple one:
@@ -242,6 +264,17 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
             fired.insert(name);
         } else if matches!(value, "OnServerEvent" | "OnServerInvoke") && p.code(index - 1) == "." {
             learn_listener(p, index, &mut all);
+        } else if value == "OnServer" && p.code(index - 1) == ":" && p.code(index + 1) == "(" {
+            // The word of the library Red. Its remotes get their names in another place.
+            if !all.hears.contains(&Reach::Any) {
+                all.hears.push(Reach::Any);
+            }
+        } else if value == "[" && p.is_name(index - 1) && super::parse::is_connect(p.code(p.end_of(index) + 2)) {
+            // socket[event]:Connect(...), where event is "OnServerEvent" or "OnClientEvent"
+            let picks = p.text(index + 1).is_none() && (1..=p.size()).any(|at| p.text(at) == Some("OnServerEvent"));
+            if let Some(remote) = p.name_ending(index - 1).filter(|_| picks) {
+                all.heard.push((remote, Heard { params: vec!["..."], call: None }));
+            }
         } else if p.code(index + 1) == "." && (p.code(index + 3) == "=" || p.code(index - 1) == "function") {
             if let Some(patched) = p.aliases.get(p.name(index)) {
                 all.patched.push((patched.itself(), p.code(index + 2)));
@@ -505,9 +538,10 @@ impl<'a> Checking<'_, 'a> {
     fn check_made_call(&mut self, index: At, object: Target<'a>) {
         let (p, game) = (self.p, self.game.expect("only called with a game"));
         let (separator, called) = (p.code(index + 1), p.code(index + 2));
-        let is_new = object.steps().last().is_some_and(|(way, makes)| {
-            makes && matches!(way.to_ascii_lowercase().as_str(), "new" | "create")
-        });
+        let is_new = object
+            .steps()
+            .last()
+            .is_some_and(|(way, makes)| makes && matches!(way.to_ascii_lowercase().as_str(), "new" | "create"));
         let reached = game.reach(object);
         let (true, None) = (is_new, reached.part) else { return };
         let Some(info) = game.only_module(reached.module) else { return };
@@ -526,7 +560,8 @@ impl<'a> Checking<'_, 'a> {
             None => {
                 if fields.binary_search(&called).is_err() && !game.is_patched(reached.module, called) {
                     let meant = closest(called, &info.defs);
-                    let todo = meant.map(|meant| format!("Did you mean \"{meant}\"? If not, add \"{called}\" to {word}."));
+                    let todo =
+                        meant.map(|meant| format!("Did you mean \"{meant}\"? If not, add \"{called}\" to {word}."));
                     let why = format!(
                         "An object of {word} has no function called \"{called}\", so this line stops the script with an error."
                     );

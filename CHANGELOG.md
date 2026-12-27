@@ -5,6 +5,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 ## 2.2.0-dev (not released yet)
 
 - **Fewer false alarms, checked on public projects:** nothing about joints that stay (doors, machines, R6 characters), files that only test something, lists of types, functions that only sound like Roblox's own, or modules from outside the game such as `@lune/fs`. Remotes that only staff can use, and names that pick one of the game's own things (`weaponName`, `slot`), are no longer called dangerous.
+- **And fewer still:** functions that a script sets several at once (`Shop.buy, Shop.sell = buy, sell`), tools of an executor that a script first asks for, a picture kept as text, texts that only go back to the player who wrote them, text that was checked to be text where an amount is meant, the remotes of the library Red, and files with types for an editor.
 - **More mistakes are found:** calls that an object of a class doesn't have (`cart:sell()` after `local cart = Cart.new()`), a dot instead of a colon there, an endless loop that starts with every new character, a list joined to text, a failed load that only writes a message, a team named by a player, and a filter that writes down the time but never looks at it.
 - **A script that joins very many texts in one line no longer keeps the checker busy for minutes.**
 - A script without its last `end` is told as "but the script ends here" instead of "got <eof>".

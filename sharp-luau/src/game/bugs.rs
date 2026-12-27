@@ -168,7 +168,8 @@ impl<'a> Checking<'_, 'a> {
             if self.is_ignored(back - 4, close, back) {
                 self.report(Problem::new("ignored-load-error", p.line(back)));
             } else if let Some(told) = self.only_tells(back - 4, close, back) {
-                let why = "After a failed load this only writes a message and goes on. The player starts from zero, and \
+                let why =
+                    "After a failed load this only writes a message and goes on. The player starts from zero, and \
                            saving then wipes their real progress.";
                 let problem = Problem::new("ignored-load-error", p.line(told));
                 self.report(Problem { why: Some(why.into()), ..problem });
@@ -493,6 +494,30 @@ impl<'a> Checking<'_, 'a> {
         }
     }
 
+    /// Does "remote:InvokeClient(player)" stand alone in a thread of its own, so that a player who never answers holds up
+    /// nothing? task.spawn(function() pcall(function() ... end) end)
+    fn nobody_waits(&self, index: At) -> bool {
+        let p = self.p;
+        if !p.starts_statement(p.path_start(index)) {
+            return false;
+        }
+        let mut last = p.end_of(index + 1);
+        for number in p.around(index) {
+            let func = &p.functions[number];
+            let caller = p.code(func.start - 2);
+            // Nothing comes after it in this function.
+            if p.code(func.start - 1) != "(" || last + 1 != func.last {
+                return false;
+            }
+            match caller {
+                "spawn" | "defer" => return true,
+                "pcall" => last = p.end_of(func.start - 1),
+                _ => return false,
+            }
+        }
+        false
+    }
+
     // Client and server mix-ups ----------------------------------------------------------------
 
     fn check_sides(&mut self) {
@@ -559,15 +584,16 @@ impl<'a> Checking<'_, 'a> {
                     }
                 }
                 "InvokeClient"
-                    if p.code(index - 1) == ":" && p.code(index + 1) == "(" && !self.is_own_invoke(index) =>
+                    if p.code(index - 1) == ":"
+                        && p.code(index + 1) == "("
+                        && !self.is_own_invoke(index)
+                        && !self.nobody_waits(index) =>
                 {
                     self.report(Problem::new("invoke-client", p.line(index)));
                 }
                 // On the player's device it only shows something. Giving is up to the server.
                 "PromptProductPurchaseFinished"
-                    if p.code(index + 1) == ":"
-                        && p.code(index + 3) == "("
-                        && !p.mentions.contains("LocalPlayer") =>
+                    if p.code(index + 1) == ":" && p.code(index + 3) == "(" && !p.mentions.contains("LocalPlayer") =>
                 {
                     if let Some(func) = p.function_here(index + 4).map(|func| &p.functions[func]) {
                         let gives = |at: At| p.is_name(at) && (p.code(at) == "Clone" || is_money(p.code(at)));

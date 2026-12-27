@@ -116,6 +116,9 @@ regressions/packages-and-paths	missing-function	StarterGui.ChatBar:6	Whisper.Sto
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:6	guild.motto = words
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:8	script.GuildSlogan.Value = words
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:9	PetData.pets.nickname = words
+regressions/second-look	missing-function	ServerScriptService.Station:5	Trains.stop()
+regressions/second-look	failing-line	ServerScriptService.Maybe:7	sendall()
+regressions/second-look	invoke-client	ServerScriptService.Asks:8	local answer = remotes.AskName:InvokeClient(player)
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:8	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:13	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:18	Text = text,
