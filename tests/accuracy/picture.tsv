@@ -142,6 +142,12 @@ regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:9	
 regressions/second-look	missing-function	ServerScriptService.Station:5	Trains.stop()
 regressions/second-look	failing-line	ServerScriptService.Maybe:7	sendall()
 regressions/second-look	invoke-client	ServerScriptService.Asks:8	local answer = remotes.AskName:InvokeClient(player)
+regressions/seventh-look	may-2027	ServerScriptService.OwnChat:10	player.Chatted:Connect(print)
+regressions/seventh-look	may-2027	ServerScriptService.OwnChat:11	player.Chatted:Once(print)
+regressions/seventh-look	may-2027	ServerScriptService.OwnChat:12	print(player.Chatted:Wait())
+regressions/seventh-look	may-2027	ServerScriptService.OwnChat:13	local event = player.Chatted
+regressions/seventh-look	self-copy	ServerScriptService.Spreads:2	script:Clone().Parent = thing
+regressions/seventh-look	hidden-code	ServerScriptService.Loads:2	local Sequence = require(settings.Sequence)
 regressions/sixth-look	failing-line	ReplicatedStorage.Frames:13	none[name] = true
 regressions/sixth-look	unprotected-save	ServerStorage.Session:14	self.DataStore:SetAsync(key, value)
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:8	Text = text,

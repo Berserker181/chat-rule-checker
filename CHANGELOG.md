@@ -9,6 +9,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Corrected:** in scripts close to Luau's limit of 200 locals, values such as `lshift(1, 19)` are no longer counted, because Luau works them out beforehand.
 - **Corrected:** `function DataStore:GetAsync()` is no longer taken for a call that saves something.
 - **Corrected:** a number such as `sound.start` is no longer taken for the script's own function `start`.
+- **Corrected:** an own thing or table entry called `Chatted` is no longer taken for the chat event, a loop variable called `script` no longer for the script itself, and a module in a folder no longer for an asset number that has the same name.
 
 ## 2.3.0 (December 2026)
 

@@ -142,6 +142,11 @@ pub fn check<'a>(p: &Parsed<'a>, mut file: File<'a>, game: Option<Ask<'_, 'a>>) 
     problems
 }
 
+/// What an event can do, also with the old names in small letters.
+fn is_event_use(name: &str) -> bool {
+    ["connect", "connectparallel", "once", "wait"].iter().any(|word| word.eq_ignore_ascii_case(name))
+}
+
 impl<'w, 'a> Checking<'w, 'a> {
     pub fn new(p: &'w Parsed<'a>, file: &'w mut File<'a>, game: Option<Ask<'w, 'a>>) -> Self {
         Self {
@@ -1012,6 +1017,10 @@ impl<'a> Checking<'_, 'a> {
                 ("Chatted", ".")
                     if (p.code(index + 2).starts_with("On") && p.code(index + 1) == ".")
                         || p.code(index + 2).starts_with("Fire") => {}
+                // "ReplicatedStorage.Chatted.Extra" is a thing with that name, and "connections.Chatted()" an own function.
+                ("Chatted", ".")
+                    if matches!(p.code(index + 1), "(" | "=" | "then")
+                        || p.code(index + 1) == "." && !is_event_use(p.code(index + 2)) => {}
                 // function commands.Chatted(player, text)
                 ("Chatted", ".")
                     if p.functions

@@ -102,6 +102,19 @@ fn is_script(p: &Parsed, index: At) -> bool {
     p.code(index) == "script" || p.is_name(index) && is_alias()
 }
 
+/// for _, script in folder:GetChildren() do: a thing in the game, and not the script that runs.
+fn is_from_a_loop(p: &Parsed, index: At) -> bool {
+    let name = p.name(index);
+    if name.variable == 0 {
+        return false;
+    }
+    let Some(mut at) = (1..=index).find(|at| p.name(*at) == name) else { return false };
+    while p.code(at - 1) == "," {
+        at -= 2;
+    }
+    p.code(at - 1) == "for"
+}
+
 /// Is a function such as "loadstring" just mentioned here, and neither used nor given another name?
 pub(super) fn is_only_named(p: &Parsed, index: At) -> bool {
     let (name, previous, next) = (p.code(index), p.code(index - 1), p.code(index + 1));
@@ -334,6 +347,24 @@ impl<'a> Decoded<'a> {
 
 impl<'a> Checking<'_, 'a> {
     /// Is this what "require" would need to load something from outside the game?
+    /// Is this name a thing in the game, such as a folder, and no table?
+    fn is_in_the_game(&self, index: At) -> bool {
+        let p = self.p;
+        let mut at = index;
+        // local ReplicatedStorage = game:GetService("ReplicatedStorage") ... local Combat = ReplicatedStorage.Combat
+        for _ in 0..5 {
+            if p.name(at).variable == 0 {
+                return matches!(p.code(at), "game" | "workspace" | "script");
+            }
+            let Some(range) = p.assigned.get(p.name(at)) else { return false };
+            if (range.first..=range.last).any(|at| matches!(p.code(at), "GetAttribute" | "Value")) {
+                return false;
+            }
+            at = range.first;
+        }
+        false
+    }
+
     fn is_asset_number(&self, names: &Names, range: Range) -> bool {
         let (p, Range { mut first, mut last }) = (self.p, range);
         while p.code(first) == "(" && p.end_of(first) == last {
@@ -352,7 +383,8 @@ impl<'a> Checking<'_, 'a> {
         }
         let name = p.code(last);
         if p.is_name(last) {
-            return names.numbers.contains(name)
+            // local Combat = ReplicatedStorage.Combat ... require(Combat.Sequence): a module, whatever else has that name.
+            return names.numbers.contains(name) && !(last > first && self.is_in_the_game(first))
                 || name == "Value" && self.game.is_some_and(|game| game.is_asset_number(p.code(last - 2)));
         }
         if let (")", Some(open)) = (name, p.open_of(last)) {
@@ -477,6 +509,7 @@ impl<'a> Checking<'_, 'a> {
             && previous == ":"
             && p.code(index - 3) != "."
             && is_script(p, index - 2)
+            && !is_from_a_loop(p, index - 2)
             && !runs_parallel
         {
             found.push("self-copy");
