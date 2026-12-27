@@ -276,6 +276,15 @@ fn a_call_changes_tables() {
         // It calls itself, or another one.
         "local function change(t, n) if n > 0 then change(t, n - 1) else t.x = 'b' end end\nlocal t = { x = 1 }\nchange(t, 3)\nlocal a = t.x\nprint(a) --> \"b\"",
         "local function one(t) t.x = 'b' end\nlocal function two(t) one(t) end\nlocal t = { x = 1 }\ntwo(t)\nlocal a = t.x\nprint(a) --> \"b\"",
+        // Not every run comes to the end of the statement, but the table has another name in all of them.
+        "local t = { a = 1 }\nv = t or print()\nunknown()\nlocal a = t.a\nprint(a) --> anything",
+        "local t = { a = 1 }\nv = if f() then t else nil\nunknown()\nlocal a = t.a\nprint(a) --> anything",
+        "local t = { a = 1 }\nlocal b\nv, b = t, f() and g()\nunknown()\nlocal a = t.a\nprint(a) --> anything",
+        // Somebody else has it on one of the ways.
+        "local function change(p, q)\n\tif type(q) == 'table' then q[1] = 1 end\n\tif type(q) == 'table' then table.insert(q, f()) end\nend\nlocal t = { a = 1 }\nchange(t.a, t)\nlocal a = t[2]\nprint(a) --> anything\nif f() == change(f(), false) then f() end",
+        // The same statement looks at it too, before or after that.
+        "local function change(t) t.x = 'b' return 0 end\nlocal t = { x = 1 }\nlocal all = { a = t.x, b = change(t) }\nlocal a = all.a\nprint(a) --> anything",
+        "local function change(t) t.x = 'b' return 0 end\nlocal t = { x = 1 }\nlocal a, b = t.x, change(t)\nprint(a) --> anything",
         // A variable gets another table.
         "local function change(t) t = {} t.x = 2 end\nlocal t = { x = 1 }\nchange(t)\nlocal a = t.x\nprint(a) --> 1",
     ]);

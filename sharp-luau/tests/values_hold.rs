@@ -688,6 +688,8 @@ impl Writer {
             let text = match self.random.below(16) {
                 0 | 1 => call,
                 2 | 3 => format!("{y} = {call}"),
+                4 if self.random.below(2) == 0 => format!("{y} = {{ a = {t}.{field}, b = {call} }}"),
+                4 if self.random.below(2) == 0 => format!("{x}, {y} = {y}, {call}"),
                 4 => format!("{y} = {{ a = {x}, b = {call} }}"),
                 5 => format!("{y} = {{ a = {call}, b = {x} }}"),
                 6 => format!("{x} = {value}"),

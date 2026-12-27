@@ -124,8 +124,19 @@ pub struct Acts<'t> {
     /// The statement or the condition that is looked at.
     around: Span,
     is_among_changes: bool,
+    /// Where the statement ends, if not every run comes there: "a = b or f()".
+    loose_end: Option<u32>,
     /// Where variables are used that can have a table which somebody here makes, and where functions begin that can.
     mentions: Vec<u32>,
+}
+
+/// Whether only some of the runs come to the last part of a value.
+fn ends_in_choice(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Binary(BinOp::And | BinOp::Or, ..) | ExprKind::IfElse(_) => true,
+        ExprKind::Binary(_, _, last) | ExprKind::Unary(_, last) => ends_in_choice(last),
+        _ => false,
+    }
 }
 
 /// Whether this may be a call of a function that a closed room has.
@@ -167,6 +178,7 @@ impl<'t> Acts<'t> {
             lends_to: None,
             around: Span::default(),
             is_among_changes: false,
+            loose_end: None,
             mentions: Vec::new(),
         };
         let calls = Calls::new(ast);
@@ -226,9 +238,9 @@ impl<'t> Acts<'t> {
 
     fn function(&mut self, func: &'t Function) {
         self.params[func.id] = &func.params;
-        let (around, is_among_changes) = (self.around, self.is_among_changes);
+        let around = (self.around, self.is_among_changes, self.loose_end);
         self.block(&func.body, func.id);
-        (self.around, self.is_among_changes) = (around, is_among_changes);
+        (self.around, self.is_among_changes, self.loose_end) = around;
     }
 
     /// Finds the calls that nothing else in the same statement interferes with.
@@ -366,6 +378,13 @@ impl<'t> Acts<'t> {
         let before = end.saturating_sub(1);
         self.around = stat.span;
         self.is_among_changes = matches!(&stat.kind, StatKind::Assign { targets, .. } if targets.len() > 1);
+        self.loose_end = match &stat.kind {
+            StatKind::Local { values, .. } | StatKind::Assign { values, .. } => values.last(),
+            StatKind::Compound { value, .. } => Some(value),
+            _ => None,
+        }
+        .filter(|last| ends_in_choice(last))
+        .map(|_| before);
         match &stat.kind {
             StatKind::Local { vars, values } => {
                 for (at, value) in values.iter().enumerate() {
@@ -507,8 +526,10 @@ impl<'t> Acts<'t> {
                     self.of[f].push((at, Act::Look(expr)));
                 }
                 let around = std::mem::replace(&mut self.lends_to, (self.has_calls && is_own).then_some(expr));
+                // Whoever comes to the call comes to its end.
+                let loose_end = self.loose_end.take();
                 self.call(call, expr.span, how == Use::Spread, f, at);
-                self.lends_to = around;
+                (self.lends_to, self.loose_end) = (around, loose_end);
             }
             ExprKind::Function(func) => {
                 let around = self.lends_to.take();
@@ -536,7 +557,8 @@ impl<'t> Acts<'t> {
     }
 
     fn call(&mut self, call: &'t Call, span: Span, is_loop: bool, f: FunctionId, at: u32) {
-        let calling = Calling { call, span, around: self.around, is_alone: false, is_among_changes: self.is_among_changes };
+        let calling =
+            Calling { call, span, around: self.around, is_alone: false, is_among_changes: self.is_among_changes };
         if let (Some(edit), Some(ExprKind::Local(_) | ExprKind::Field(..) | ExprKind::Index(..))) =
             (Edit::of(call).filter(|_| self.can_hold(&call.args[0])), call.args.first().map(|table| &table.kind))
         {
@@ -620,6 +642,8 @@ impl<'t> Acts<'t> {
             return;
         }
         self.mentions.push(object.span.start);
+        // Where it is used, if some runs don't come to the end.
+        let at = if self.loose_end == Some(at) { expr.span.end.saturating_sub(1) } else { at };
         self.look_at(expr, how, f);
         match how {
             Use::Leaks if at != u32::MAX => {
