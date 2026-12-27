@@ -47,12 +47,24 @@ fn waves(at: f64) -> f64 {
 }
 /// Numbers of a game in which nothing is wrong.
 fn calm(at: f64) -> Vec<(&'static str, f64)> {
-    vec![("frame", 16.7 + 0.2 * waves(at)), ("draw.calls", 200.0 + 3.0 * waves(at)), ("physics.moving", 30.0), ("effects", 10.0)]
+    vec![
+        ("frame", 16.7 + 0.2 * waves(at)),
+        ("draw.calls", 200.0 + 3.0 * waves(at)),
+        ("physics.moving", 30.0),
+        ("effects", 10.0),
+    ]
 }
 
 impl Default for Game {
     fn default() -> Self {
-        Self { seconds: 240, characters: vec![], plays: |at| at < 120, away: |_| false, server: no_values, player: calm }
+        Self {
+            seconds: 240,
+            characters: vec![],
+            plays: |at| at < 120,
+            away: |_| false,
+            server: no_values,
+            player: calm,
+        }
     }
 }
 
@@ -67,15 +79,25 @@ impl Game {
             let look = |side: &str, values: fn(f64) -> Vec<(&'static str, f64)>, number: usize| {
                 let point = |at: u32| {
                     let v = values(f64::from(at)).into_iter().map(|(name, value)| (name, Json::Number(value)));
-                    let mut point = vec![("t", Json::Number(START + f64::from(at))), ("v", Json::Map(v.map(|(name, value)| (name.into(), value)).collect()))];
+                    let mut point = vec![
+                        ("t", Json::Number(START + f64::from(at))),
+                        ("v", Json::Map(v.map(|(name, value)| (name.into(), value)).collect())),
+                    ];
                     if side != "server" {
                         point.push(("busy", Json::Bool((self.plays)(at))));
                         point.push(("away", Json::Bool((self.away)(at))));
                     }
                     Json::Map(point.into_iter().map(|(name, value)| (name.into(), value)).collect())
                 };
-                let mark = |at: &u32| map([("t", Json::Number(START + f64::from(*at))), ("kind", "character".into()), ("players", 1.into())]);
-                let marks = self.characters.iter().filter(|at| side == "server" && part.contains(at)).map(mark).collect();
+                let mark = |at: &u32| {
+                    map([
+                        ("t", Json::Number(START + f64::from(*at))),
+                        ("kind", "character".into()),
+                        ("players", 1.into()),
+                    ])
+                };
+                let marks =
+                    self.characters.iter().filter(|at| side == "server" && part.contains(at)).map(mark).collect();
                 map([
                     ("side", side.into()),
                     ("number", number.into()),
@@ -84,9 +106,14 @@ impl Game {
                     ("missing", Json::List(if side == "server" { vec!["memory.scripts".into()] } else { vec![] })),
                 ])
             };
-            let looks = Json::List(vec![look("server", self.server, number + 1), look("player 1", self.player, number + 2)]);
+            let looks =
+                Json::List(vec![look("server", self.server, number + 1), look("player 1", self.player, number + 2)]);
             number += 2;
-            post(server, "/report", &format!("{{{PROCESS},\"sender\":\"{sender}\",\"at\":{START},\"events\":[],\"looks\":{looks}}}"));
+            post(
+                server,
+                "/report",
+                &format!("{{{PROCESS},\"sender\":\"{sender}\",\"at\":{START},\"events\":[],\"looks\":{looks}}}"),
+            );
         }
     }
 
@@ -113,7 +140,11 @@ fn rounds(at: f64) -> f64 {
 #[test]
 fn a_calm_game_has_no_findings() {
     assert_eq!(Game::default().found(), []);
-    let busy = Game { characters: every(20), server: |at| vec![("instances", 900.0 + 60.0 * waves(at)), ("class.Part", 300.0)], ..Game::default() };
+    let busy = Game {
+        characters: every(20),
+        server: |at| vec![("instances", 900.0 + 60.0 * waves(at)), ("class.Part", 300.0)],
+        ..Game::default()
+    };
     assert_eq!(busy.found(), []);
 }
 
@@ -121,14 +152,26 @@ fn a_calm_game_has_no_findings() {
 fn what_each_new_character_leaves_is_found() {
     let game = Game {
         characters: every(20),
-        server: |at| vec![("instances", 900.0 + 2.0 * rounds(at)), ("memory", 500.0 + rounds(at)), ("class.Sound", 7.0 + 2.0 * rounds(at)), ("class.Part", 300.0)],
+        server: |at| {
+            vec![
+                ("instances", 900.0 + 2.0 * rounds(at)),
+                ("memory", 500.0 + rounds(at)),
+                ("class.Sound", 7.0 + 2.0 * rounds(at)),
+                ("class.Part", 300.0),
+            ]
+        },
         ..Game::default()
     };
     let found = game.found();
     assert_eq!(found.len(), 1, "the class says it all: {found:?}");
     assert_eq!(found[0].0, "test-left-behind");
     assert!(found[0].1.contains("2 more Sound after each new character"), "{found:?}");
-    let clean = Game { server: |at| vec![("instances", 900.0), ("class.Sound", 7.0 + if (at - 30.0) % 20.0 < 5.0 { 2.0 } else { 0.0 })], ..game };
+    let clean = Game {
+        server: |at| {
+            vec![("instances", 900.0), ("class.Sound", 7.0 + if (at - 30.0) % 20.0 < 5.0 { 2.0 } else { 0.0 })]
+        },
+        ..game
+    };
     assert_eq!(clean.found(), []);
 }
 
@@ -146,7 +189,11 @@ type Values = fn(f64) -> Vec<(&'static str, f64)>;
 
 #[test]
 fn memory_that_both_sides_share_is_told_once() {
-    let game = Game { server: |at| vec![("memory", 500.0 + at)], player: |at| vec![("memory", 500.0 + at)], ..Game::default() };
+    let game = Game {
+        server: |at| vec![("memory", 500.0 + at)],
+        player: |at| vec![("memory", 500.0 + at)],
+        ..Game::default()
+    };
     assert_eq!(game.found().len(), 1, "{:?}", game.found());
 }
 
@@ -177,11 +224,15 @@ fn slow_frames_name_what_rose_with_them() {
         assert!(found[0].1.contains(words), "{words}: {found:?}");
     }
     // More of something alone is no problem.
-    let light = Game { player: |at| vec![("frame", 16.7), ("draw.calls", if slow(at) { 900.0 } else { 200.0 })], ..Game::default() };
+    let light = Game {
+        player: |at| vec![("frame", 16.7), ("draw.calls", if slow(at) { 900.0 } else { 200.0 })],
+        ..Game::default()
+    };
     assert_eq!(light.found(), []);
     // A slow computer is slow all the time, and a window in the background too.
     assert_eq!(Game { player: |_| vec![("frame", 50.0)], ..Game::default() }.found(), []);
-    let away = Game { away: |at| (60..75).contains(&at), player: |at| heavy(at, "draw.calls", 200.0), ..Game::default() };
+    let away =
+        Game { away: |at| (60..75).contains(&at), player: |at| heavy(at, "draw.calls", 200.0), ..Game::default() };
     assert_eq!(away.found(), []);
     // 60 frames per second are what Roblox aims for, also if this computer could do more.
     let quick = Game { player: |at| vec![("frame", if slow(at) { 12.0 } else { 4.0 })], ..Game::default() };
@@ -243,7 +294,8 @@ fn a_number_that_is_missing_is_never_shown_as_0() {
     let playtest = answer.get("playtest").expect("what was measured");
     assert!((number(playtest, "seconds") - 239.0).abs() < 0.1, "{playtest}");
     let side = list(playtest, "sides").iter().find(|side| text(side, "name") == "server").expect("the server");
-    let find = |name: &str| list(side, "series").iter().find(|series| text(series, "name") == name).expect("a series").clone();
+    let find =
+        |name: &str| list(side, "series").iter().find(|series| text(series, "name") == name).expect("a series").clone();
     assert_eq!(text(&find("memory.scripts"), "answer"), "not measured");
     assert!(find("memory.scripts").get("usual").is_none());
     assert_eq!((text(&find("memory"), "answer"), number(&find("memory"), "usual")), ("steady", 500.0));
@@ -252,7 +304,12 @@ fn a_number_that_is_missing_is_never_shown_as_0() {
 #[test]
 fn a_long_playtest_takes_no_more_room_than_a_short_one() {
     let size = |seconds| {
-        let game = Game { seconds, characters: (30..seconds).step_by(10).collect(), server: |at| vec![("memory", 500.0 + waves(at))], ..Game::default() };
+        let game = Game {
+            seconds,
+            characters: (30..seconds).step_by(10).collect(),
+            server: |at| vec![("memory", 500.0 + waves(at))],
+            ..Game::default()
+        };
         let server = Server::default();
         game.play(&server, "s");
         server.playtest_size()
@@ -269,7 +326,16 @@ fn looks_that_are_sent_again_or_are_nonsense_change_nothing() {
     let server = Server::default();
     once.play(&server, "s");
     once.play(&server, "s");
-    for (number, wrong) in ["1", "{}", "{'side':1}", "{'side':'server','points':1}", "{'side':'server','points':[1,{},{'t':'x'},{'t':1,'v':{'memory':'x'}}],'marks':[1,{}],'held':[2],'slow':[3]}"].iter().enumerate() {
+    for (number, wrong) in [
+        "1",
+        "{}",
+        "{'side':1}",
+        "{'side':'server','points':1}",
+        "{'side':'server','points':[1,{},{'t':'x'},{'t':1,'v':{'memory':'x'}}],'marks':[1,{}],'held':[2],'slow':[3]}",
+    ]
+    .iter()
+    .enumerate()
+    {
         let wrong = wrong.replace("{'side'", &format!("{{'number':{},'side'", 9000 + number));
         post(&server, "/report", &format!("{{{PROCESS},'sender':'s','events':[],'looks':[{wrong}]}}"));
     }
@@ -301,19 +367,38 @@ fn words(comparison: &Json, name: &str) -> String {
 
 #[test]
 fn two_playtests_are_compared() {
-    let bad = Game { characters: every(20), server: |at| vec![("class.Sound", 7.0 + rounds(at)), ("memory", 900.0 + 5.0 * waves(at))], ..Game::default() };
-    let good = Game { characters: every(20), server: |at| vec![("class.Sound", 7.0), ("memory", 600.0 + 5.0 * waves(at))], ..Game::default() };
+    let bad = Game {
+        characters: every(20),
+        server: |at| vec![("class.Sound", 7.0 + rounds(at)), ("memory", 900.0 + 5.0 * waves(at))],
+        ..Game::default()
+    };
+    let good = Game {
+        characters: every(20),
+        server: |at| vec![("class.Sound", 7.0), ("memory", 600.0 + 5.0 * waves(at))],
+        ..Game::default()
+    };
     let comparison = compared(&good, &[kept(&bad)]);
     assert!(words(&comparison, "solved").contains("Sound"), "{comparison}");
     assert_eq!(words(&comparison, "new"), "");
-    assert!(words(&comparison, "changed").contains("Memory of the server: less, 600 MB instead of 900 MB"), "{comparison}");
+    assert!(
+        words(&comparison, "changed").contains("Memory of the server: less, 600 MB instead of 900 MB"),
+        "{comparison}"
+    );
     let comparison = compared(&bad, &[kept(&good)]);
     assert!(words(&comparison, "new").contains("Sound"), "{comparison}");
     // The same game twice.
     let comparison = compared(&good, &[kept(&good)]);
-    assert_eq!((words(&comparison, "changed"), words(&comparison, "new")), (String::new(), String::new()), "{comparison}");
+    assert_eq!(
+        (words(&comparison, "changed"), words(&comparison, "new")),
+        (String::new(), String::new()),
+        "{comparison}"
+    );
     // What the last ones were apart says how much is nothing.
-    let other = Game { characters: every(20), server: |at| vec![("class.Sound", 7.0), ("memory", 720.0 + 5.0 * waves(at))], ..Game::default() };
+    let other = Game {
+        characters: every(20),
+        server: |at| vec![("class.Sound", 7.0), ("memory", 720.0 + 5.0 * waves(at))],
+        ..Game::default()
+    };
     let comparison = compared(&good, &[kept(&good), kept(&other), kept(&good), kept(&other)]);
     assert_eq!(words(&comparison, "changed"), "", "{comparison}");
 }
@@ -323,7 +408,13 @@ fn says_why_two_playtests_cannot_be_compared() {
     let game = Game { characters: every(20), server: |_| vec![("memory", 500.0)], ..Game::default() };
     let short = Game { seconds: 50, server: |_| vec![("memory", 500.0)], ..Game::default() };
     let other = Game { server: |_| vec![("memory", 500.0)], ..Game::default() };
-    for (past, why) in [(kept(&short), "too short"), (kept(&other), "different things happened"), ("{\"format\":99}".into(), "newer version"), ("{\"format\":1,\"sides\":7}".into(), "damaged"), ("[]".into(), "damaged")] {
+    for (past, why) in [
+        (kept(&short), "too short"),
+        (kept(&other), "different things happened"),
+        ("{\"format\":99}".into(), "newer version"),
+        ("{\"format\":1,\"sides\":7}".into(), "damaged"),
+        ("[]".into(), "damaged"),
+    ] {
         let comparison = compared(&game, &[past]);
         assert!(text(&comparison, "why").contains(why), "{why}: {comparison}");
         assert_eq!(words(&comparison, "changed"), "");
@@ -340,7 +431,11 @@ fn a_snapshot_names_the_script_that_holds_what_is_left() {
         let server = Server::default();
         game.play(&server, "s");
         for (index, parts) in parts.iter().enumerate() {
-            let look = format!("{{'side':'server','number':{},'held':[{{'t':{},'parts':[{parts}]}}]}}", 9000 + index, START + 40.0 + 150.0 * index as f64);
+            let look = format!(
+                "{{'side':'server','number':{},'held':[{{'t':{},'parts':[{parts}]}}]}}",
+                9000 + index,
+                START + 40.0 + 150.0 * index as f64
+            );
             post(&server, "/report", &format!("{{{PROCESS},'sender':'s','events':[],'looks':[{look}]}}"));
         }
         post(&server, "/reports", &format!("{{'window':'A',{PROCESS}}}"))
@@ -351,7 +446,10 @@ fn a_snapshot_names_the_script_that_holds_what_is_left() {
     assert!(text(finding, "note").contains("ServerScriptService.Music holds 7 more"), "{finding}");
     assert_eq!(text(finding, "where"), "ServerScriptService.Music");
     // Nothing more is held, or nobody knows by whom.
-    for parts in [[held("ServerScriptService.Music", 8), held("ServerScriptService.Music", 8)], [held("(unknown)", 1), held("(unknown)", 8)]] {
+    for parts in [
+        [held("ServerScriptService.Music", 8), held("ServerScriptService.Music", 8)],
+        [held("(unknown)", 1), held("(unknown)", 8)],
+    ] {
         let answer = with([&parts[0], &parts[1]]);
         assert!(!text(&list(&answer, "events")[0], "note").contains("holds"), "{answer}");
     }
@@ -364,7 +462,10 @@ fn the_slowest_functions_are_handed_on() {
     post(&server, "/report", &format!("{{{PROCESS},'sender':'s','events':[],'looks':[{look}]}}"));
     let answer = post(&server, "/reports", &format!("{{'window':'A',{PROCESS}}}"));
     let slow = list(answer.get("playtest").expect("a playtest"), "slow");
-    assert_eq!((slow.len(), text(&slow[0], "script"), number(&slow[0], "line"), number(&slow[0], "share")), (2, "ServerScriptService.Main", 4.0, 0.6));
+    assert_eq!(
+        (slow.len(), text(&slow[0], "script"), number(&slow[0], "line"), number(&slow[0], "share")),
+        (2, "ServerScriptService.Main", 4.0, 0.6)
+    );
 }
 
 /// What a check says about a finding of a playtest, in a game with this script.
@@ -372,10 +473,20 @@ fn joined(source: &str, class: &str, after: &str) -> Json {
     let server = Server::default();
     let check = post(&server, "/start", "{'protocol':4,'oldest':4}");
     let check = check.get("check").expect("a check").clone();
-    let script = map([("id", 1.into()), ("name", "Music".into()), ("path", "ServerScriptService.Music".into()), ("source", source.into())]);
+    let script = map([
+        ("id", 1.into()),
+        ("name", "Music".into()),
+        ("path", "ServerScriptService.Music".into()),
+        ("source", source.into()),
+    ]);
     post(&server, "/scripts", &map([("check", check.clone()), ("scripts", Json::List(vec![script]))]).to_string());
     let measured = map([("class", class.into()), ("after", after.into())]);
-    let item = map([("rule", "test-left-behind".into()), ("where", "Your playtest (server)".into()), ("note", "2 more".into()), ("measured", measured)]);
+    let item = map([
+        ("rule", "test-left-behind".into()),
+        ("where", "Your playtest (server)".into()),
+        ("note", "2 more".into()),
+        ("measured", measured),
+    ]);
     let body = map([("check", check), ("numbers", Json::List(vec![])), ("items", Json::List(vec![item]))]);
     let answer = post(&server, "/check", &body.to_string());
     let found = list(&answer, "findings").iter().find(|finding| text(finding, "rule") == "test-left-behind");

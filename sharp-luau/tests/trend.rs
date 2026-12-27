@@ -39,7 +39,8 @@ fn series(kind: &str, seed: u64) -> Series {
     let half = seconds / 2.0;
     let gap = chance.between(12.0, 25.0);
     let mut one = Series::default();
-    let rounds: Vec<f64> = (0..).map(|round| 25.0 + gap * f64::from(round)).take_while(|at| at + gap < seconds).collect();
+    let rounds: Vec<f64> =
+        (0..).map(|round| 25.0 + gap * f64::from(round)).take_while(|at| at + gap < seconds).collect();
     let (tooth, tall) = (chance.between(4.0, 9.0), chance.between(0.05, 0.3));
     let peaks: Vec<f64> = (0..4).map(|_| chance.between(40.0, seconds - 30.0)).collect();
     let fills = chance.between(0.15, 0.35) * seconds;
@@ -53,12 +54,36 @@ fn series(kind: &str, seed: u64) -> Series {
             "slow loading" | "pool" => much * (at / fills).min(1.0),
             "store that fills up" => much * (1.0 - (-6.0 * part).exp()),
             "saw teeth" => level * tall * (at % tooth) / tooth,
-            "peaks" => if peaks.iter().any(|peak| (0.0..6.0).contains(&(at - peak))) { much } else { 0.0 },
-            "late clean-up" => if part < 0.8 { much * part } else { 0.0 },
+            "peaks" => {
+                if peaks.iter().any(|peak| (0.0..6.0).contains(&(at - peak))) {
+                    much
+                } else {
+                    0.0
+                }
+            }
+            "late clean-up" => {
+                if part < 0.8 {
+                    much * part
+                } else {
+                    0.0
+                }
+            }
             "grows only while playing" => much * (at / half).min(1.0),
-            "comes back when quiet" => if at < half { much * at / half } else { much * (1.0 - (at - half) / 20.0).max(0.0) },
+            "comes back when quiet" => {
+                if at < half {
+                    much * at / half
+                } else {
+                    much * (1.0 - (at - half) / 20.0).max(0.0)
+                }
+            }
             "falls" => -0.5 * much * part,
-            "rounds, clean" => if since < 6.0 { much } else { 0.0 },
+            "rounds, clean" => {
+                if since < 6.0 {
+                    much
+                } else {
+                    0.0
+                }
+            }
             "rounds, pool" => much * (count / 3.0).min(1.0),
             "grows, no telling why" | "grows" => much * part,
             "grows faster and faster" => much * part * part,
@@ -121,13 +146,24 @@ fn table(seeds: std::ops::Range<u64>) -> (usize, usize) {
         let wrong: Vec<_> = answers.iter().filter(|(_, answer)| !wanted.contains(answer)).collect();
         let false_ones = answers.iter().filter(|(_, answer)| *answer == Answer::Suspicious).count();
         alarms += false_ones;
-        println!("{kind}: right {}; false alarms {false_ones}; other {:?}", share(count - wrong.len(), count), wrong.iter().take(4).collect::<Vec<_>>());
+        println!(
+            "{kind}: right {}; false alarms {false_ones}; other {:?}",
+            share(count - wrong.len(), count),
+            wrong.iter().take(4).collect::<Vec<_>>()
+        );
     }
     for kind in GROWING {
-        let wrong: Vec<_> =
-            seeds.clone().map(|seed| (seed, answer(&series(kind, seed), |_| ()).answer)).filter(|(_, answer)| *answer != Answer::Suspicious).collect();
+        let wrong: Vec<_> = seeds
+            .clone()
+            .map(|seed| (seed, answer(&series(kind, seed), |_| ()).answer))
+            .filter(|(_, answer)| *answer != Answer::Suspicious)
+            .collect();
         missed += wrong.len();
-        println!("{kind}: found {}; missed as {:?}", share(count - wrong.len(), count), wrong.iter().take(4).collect::<Vec<_>>());
+        println!(
+            "{kind}: found {}; missed as {:?}",
+            share(count - wrong.len(), count),
+            wrong.iter().take(4).collect::<Vec<_>>()
+        );
     }
     (alarms, missed)
 }
@@ -170,7 +206,8 @@ fn order_gaps_and_doubled_points_change_nothing() {
             points.extend(again);
         });
         assert_eq!(plain, mixed, "{kind}: order and doubled points");
-        let gaps = answer(&one, |points| points.retain(|point| !(60.0..75.0).contains(&point.at) && chance.next() < 0.8));
+        let gaps =
+            answer(&one, |points| points.retain(|point| !(60.0..75.0).contains(&point.at) && chance.next() < 0.8));
         let is_growing = |trend: Trend| trend.answer == Answer::Suspicious;
         assert_eq!(is_growing(plain), is_growing(gaps), "{kind}: gaps");
     }

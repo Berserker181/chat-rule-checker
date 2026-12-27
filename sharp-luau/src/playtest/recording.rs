@@ -143,7 +143,11 @@ impl Side {
     pub fn held_more(&self) -> Vec<Held> {
         let [(_, first), .., (_, last)] = &self.snapshots[..] else { return Vec::new() };
         let before = |held: &Held| {
-            first.iter().filter(|old| old.script == held.script && old.class == held.class).map(|old| old.count).sum::<f64>()
+            first
+                .iter()
+                .filter(|old| old.script == held.script && old.class == held.class)
+                .map(|old| old.count)
+                .sum::<f64>()
         };
         let more = last.iter().map(|held| Held { count: held.count - before(held), ..held.clone() });
         let mut more: Vec<_> = more.filter(|held| held.count > 0.0).collect();
@@ -246,7 +250,8 @@ impl Recording {
 
     /// Roughly how many bytes it takes.
     pub fn size(&self) -> usize {
-        let points = |side: &Side| side.series.values().map(|points| 64 + points.capacity() * size_of::<Point>()).sum::<usize>();
+        let points =
+            |side: &Side| side.series.values().map(|points| 64 + points.capacity() * size_of::<Point>()).sum::<usize>();
         let held = |side: &Side| side.snapshots.iter().map(|(_, parts)| parts.len() * 128).sum::<usize>();
         let sides = self.sides.values().map(|side| points(side) + held(side) + side.missing.len() * 64).sum::<usize>();
         sides + self.marks.len() * 64 + self.slow.len() * 128 + self.busy.0.len() * 16

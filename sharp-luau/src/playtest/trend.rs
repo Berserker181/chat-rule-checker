@@ -86,7 +86,11 @@ fn middle(mut values: Vec<f64>) -> f64 {
     }
     values.sort_by(f64::total_cmp);
     let half = values.len() / 2;
-    if values.len() % 2 == 1 { values[half] } else { f64::midpoint(values[half - 1], values[half]) }
+    if values.len() % 2 == 1 {
+        values[half]
+    } else {
+        f64::midpoint(values[half - 1], values[half])
+    }
 }
 
 /// How a few low points go on.
@@ -163,7 +167,9 @@ fn keeps_rising(points: &[(f64, f64)], least: f64) -> bool {
     let line = Line::through(points);
     let end = Line::through(&points[points.len() / 2..]);
     let back = points.windows(2).map(|pair| pair[0].1 - pair[1].1).fold(0.0, f64::max);
-    line.rise() > least.max(ABOVE_NOISE * line.noise).max(ABOVE_BACK * back) && line.rising >= RISING && end.slope >= STILL * line.slope
+    line.rise() > least.max(ABOVE_NOISE * line.noise).max(ABOVE_BACK * back)
+        && line.rising >= RISING
+        && end.slope >= STILL * line.slope
 }
 
 /// What each repeat leaves, if nearly all of them leave something.

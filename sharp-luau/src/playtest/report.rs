@@ -24,7 +24,13 @@ const SCRIPT_TOOL: &str = "Script Profiler in the Developer Console (F9)";
 const DRAW_TOOL: &str = "Render Stats (Shift+F2) in Studio";
 const NET_TOOL: &str = "Developer Console (F9) > Network";
 
-const fn metric(name: &'static str, title: &'static str, unit: &'static str, can_grow: bool, tool: &'static str) -> Metric {
+const fn metric(
+    name: &'static str,
+    title: &'static str,
+    unit: &'static str,
+    can_grow: bool,
+    tool: &'static str,
+) -> Metric {
     Metric { name, title, unit, can_grow, tool }
 }
 
@@ -78,9 +84,11 @@ fn title<'a>(name: &'a str, metric: &Metric) -> &'a str {
 /// A number for people: 0.53, 7.2, 1,234.
 fn written(value: f64) -> String {
     let size = value.abs();
-    let digits = if size >= 100.0 || size.fract() < 0.05 || size.fract() > 0.95 { 0 } else { 1 + usize::from(size < 1.0) };
+    let digits =
+        if size >= 100.0 || size.fract() < 0.05 || size.fract() > 0.95 { 0 } else { 1 + usize::from(size < 1.0) };
     let text = format!("{value:.digits$}");
-    let (whole, rest) = text.split_once('.').map_or((&*text, String::new()), |(whole, rest)| (whole, format!(".{rest}")));
+    let (whole, rest) =
+        text.split_once('.').map_or((&*text, String::new()), |(whole, rest)| (whole, format!(".{rest}")));
     let mut grouped = String::new();
     for (index, letter) in whole.chars().enumerate() {
         let left = whole.len() - index;
@@ -93,11 +101,19 @@ fn written(value: f64) -> String {
 }
 
 fn with_unit(value: f64, unit: &str) -> String {
-    if unit.is_empty() { written(value) } else { format!("{} {unit}", written(value)) }
+    if unit.is_empty() {
+        written(value)
+    } else {
+        format!("{} {unit}", written(value))
+    }
 }
 
 fn lasted(seconds: f64) -> String {
-    if seconds < 120.0 { format!("{seconds:.0} seconds") } else { format!("{:.0} minutes", seconds / 60.0) }
+    if seconds < 120.0 {
+        format!("{seconds:.0} seconds")
+    } else {
+        format!("{:.0} minutes", seconds / 60.0)
+    }
 }
 
 /// The value that this share of the points is below.
@@ -202,7 +218,12 @@ struct Judged<'a> {
     trends: BTreeMap<&'a str, (Trend, &'a str)>,
 }
 
-fn trend<'a>(points: &[Point], can_grow: bool, quiet: &[(f64, f64)], repeats: &'a [(&'a str, Vec<f64>)]) -> (Trend, &'a str) {
+fn trend<'a>(
+    points: &[Point],
+    can_grow: bool,
+    quiet: &[(f64, f64)],
+    repeats: &'a [(&'a str, Vec<f64>)],
+) -> (Trend, &'a str) {
     let mut trend = judge(points, Context { quiet, repeats: &[] });
     if can_grow {
         for (kind, times) in repeats {
@@ -226,9 +247,10 @@ pub fn report(recording: &Recording, at: usize, limits: Option<&Json>, past: Opt
         .sides
         .iter()
         .map(|(name, side)| {
-            let judged = side.series.iter().filter_map(|(name, points)| {
-                Some((&**name, trend(points, about(name)?.can_grow, &quiet, &repeats)))
-            });
+            let judged = side
+                .series
+                .iter()
+                .filter_map(|(name, points)| Some((&**name, trend(points, about(name)?.can_grow, &quiet, &repeats))));
             Judged { name, side, trends: judged.collect() }
         })
         .collect();
@@ -254,9 +276,23 @@ pub fn report(recording: &Recording, at: usize, limits: Option<&Json>, past: Opt
         ("seconds", Json::Number(recording.seconds())),
         ("sides", Json::List(sides.iter().map(shown).collect())),
         ("marks", Json::Map(counts(recording).into_iter().map(|(kind, count)| (kind, count.into())).collect())),
-        ("slow", Json::List(recording.slow.iter().map(|slow| {
-            map([("script", slow.script.as_str().into()), ("name", slow.name.as_str().into()), ("line", slow.line.into()), ("share", Json::Number(slow.share))])
-        }).collect())),
+        (
+            "slow",
+            Json::List(
+                recording
+                    .slow
+                    .iter()
+                    .map(|slow| {
+                        map([
+                            ("script", slow.script.as_str().into()),
+                            ("name", slow.name.as_str().into()),
+                            ("line", slow.line.into()),
+                            ("share", Json::Number(slow.share)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
     ];
     if let Some(past) = past.filter(|past| !past.is_empty()) {
         entries.push(("comparison", compare(&kept, past)));
@@ -295,9 +331,17 @@ fn growing(side: &Judged, recording: &Recording, tell: &mut impl FnMut(Finding, 
         if metric.unit == "MB" {
             reasons.push("Studio and its plugins use memory too, and it is counted here");
         }
-        let amount = |value: f64| if metric.unit.is_empty() { format!("{} more {what}", written(value)) } else { format!("{} more {what}", with_unit(value, metric.unit)) };
+        let amount = |value: f64| {
+            if metric.unit.is_empty() {
+                format!("{} more {what}", written(value))
+            } else {
+                format!("{} more {what}", with_unit(value, metric.unit))
+            }
+        };
         let place = holder.map_or_else(|| place(side.name), |held| held.script.clone());
-        let holds = holder.map_or(String::new(), |held| format!(" {} holds {} more that aren't in the game any more.", held.script, written(held.count)));
+        let holds = holder.map_or(String::new(), |held| {
+            format!(" {} holds {} more that aren't in the game any more.", held.script, written(held.count))
+        });
         if let Some(each) = trend.per_repeat {
             let times = recording.marks.iter().filter(|mark| mark.kind == *kind).count();
             let finding = Finding {
@@ -314,12 +358,22 @@ fn growing(side: &Judged, recording: &Recording, tell: &mut impl FnMut(Finding, 
             };
             tell(finding, name, kind);
         } else {
-            let more = if metric.unit.is_empty() { written(trend.per_minute) } else { with_unit(trend.per_minute, metric.unit) };
+            let more = if metric.unit.is_empty() {
+                written(trend.per_minute)
+            } else {
+                with_unit(trend.per_minute, metric.unit)
+            };
             let finding = Finding {
                 rule: "test-keeps-growing",
                 place,
-                note: format!("{}{}: {more} per minute more while nobody played.{holds}", what[..1].to_uppercase(), &what[1..]),
-                how: format!("One look per second. The lowest number of {what} in each 10 seconds without input from a player"),
+                note: format!(
+                    "{}{}: {more} per minute more while nobody played.{holds}",
+                    what[..1].to_uppercase(),
+                    &what[1..]
+                ),
+                how: format!(
+                    "One look per second. The lowest number of {what} in each 10 seconds without input from a player"
+                ),
                 lasted: time,
                 expected: "About the same while nothing happens".into(),
                 seen,
@@ -340,7 +394,9 @@ fn slow(side: &Judged, tell: &mut impl FnMut(Finding, &str, &str)) {
     let mut stretches: Vec<(f64, f64, f64)> = Vec::new();
     for (index, point) in points.iter().enumerate().filter(|(_, point)| is_slow(point)) {
         match stretches.last_mut() {
-            Some(last) if index > 0 && points[index - 1].at == last.1 => (last.1, last.2) = (point.at, last.2.max(point.mean)),
+            Some(last) if index > 0 && points[index - 1].at == last.1 => {
+                (last.1, last.2) = (point.at, last.2.max(point.mean))
+            }
             _ => stretches.push((point.at, point.at, point.mean)),
         }
     }
@@ -349,12 +405,21 @@ fn slow(side: &Judged, tell: &mut impl FnMut(Finding, &str, &str)) {
     let was_slow = |at: f64| stretches.iter().any(|(from, to, _)| (from - 0.5..=to + 0.5).contains(&at));
     let seconds: f64 = stretches.iter().map(|(from, to, _)| to - from + 1.0).sum();
     let mut rose = Vec::new();
-    for (name, points) in side.side.series.iter().filter(|(name, _)| !name.starts_with("frame") && !name.starts_with(CLASS)) {
-        let Some(metric) = about(name).filter(|metric| metric.unit != "ms" || metric.name == "physics") else { continue };
+    for (name, points) in
+        side.side.series.iter().filter(|(name, _)| !name.starts_with("frame") && !name.starts_with(CLASS))
+    {
+        let Some(metric) = about(name).filter(|metric| metric.unit != "ms" || metric.name == "physics") else {
+            continue;
+        };
         let (during, else_): (Vec<_>, Vec<_>) = after_start(points).iter().partition(|point| was_slow(point.at));
         let (during, before) = (at_share(&during, 0.5), at_share(&else_, 0.5));
         if during > 0.0 && during >= ROSE * before {
-            rose.push(format!("{} ({} instead of {})", metric.title, with_unit(during, metric.unit), with_unit(before, metric.unit)));
+            rose.push(format!(
+                "{} ({} instead of {})",
+                metric.title,
+                with_unit(during, metric.unit),
+                with_unit(before, metric.unit)
+            ));
         }
     }
     let rose = if rose.is_empty() {
@@ -385,7 +450,9 @@ fn slow(side: &Judged, tell: &mut impl FnMut(Finding, &str, &str)) {
 fn above(side: &Judged, limits: Option<&Json>, tell: &mut impl FnMut(Finding, &str, &str)) {
     let Some(Json::Map(limits)) = limits else { return };
     for (name, limit) in limits {
-        let (Some(metric), Json::Number(limit)) = (METRICS.iter().find(|metric| metric.name == &**name), limit) else { continue };
+        let (Some(metric), Json::Number(limit)) = (METRICS.iter().find(|metric| metric.name == &**name), limit) else {
+            continue;
+        };
         let Some(points) = side.side.series.get(metric.name).map(|points| after_start(points)) else { continue };
         let over: Vec<_> = points.iter().filter(|point| point.mean > *limit).collect();
         let seconds: u32 = over.iter().map(|point| point.looks).sum();
@@ -397,7 +464,13 @@ fn above(side: &Judged, limits: Option<&Json>, tell: &mut impl FnMut(Finding, &s
         let finding = Finding {
             rule: "test-over-limit",
             place: place(side.name),
-            note: format!("{}{}: up to {}, and your limit is {}.", what[..1].to_uppercase(), &what[1..], with_unit(most, metric.unit), with_unit(*limit, metric.unit)),
+            note: format!(
+                "{}{}: up to {}, and your limit is {}.",
+                what[..1].to_uppercase(),
+                &what[1..],
+                with_unit(most, metric.unit),
+                with_unit(*limit, metric.unit)
+            ),
             how: "One look per second, without the start".into(),
             lasted: lasted(f64::from(seconds)),
             expected: format!("At most {}, the limit that you set", with_unit(*limit, metric.unit)),
@@ -412,10 +485,12 @@ fn above(side: &Judged, limits: Option<&Json>, tell: &mut impl FnMut(Finding, &s
 
 /// A side for the panel. The kinds of objects only count if there is something to say about them.
 fn shown(side: &Judged) -> Json {
-    let series = side.trends.iter().filter(|(name, (trend, _))| !name.starts_with(CLASS) || trend.answer == Answer::Suspicious);
+    let series =
+        side.trends.iter().filter(|(name, (trend, _))| !name.starts_with(CLASS) || trend.answer == Answer::Suspicious);
     let mut list: Vec<_> = series
         .map(|(name, (trend, _))| {
-            let (metric, points) = (about(name).expect("only known ones are judged"), after_start(&side.side.series[*name]));
+            let (metric, points) =
+                (about(name).expect("only known ones are judged"), after_start(&side.side.series[*name]));
             let points = if points.is_empty() { &side.side.series[*name][..] } else { points };
             map([
                 ("name", (*name).into()),
@@ -470,10 +545,17 @@ fn kept(recording: &Recording, sides: &[Judged], found: &[Key]) -> Kept {
         Usual { value: at_share(points, 0.5), spread: (at_share(points, 0.9) - at_share(points, 0.1)) / 2.0 }
     };
     let side = |side: &Judged| {
-        let known = METRICS.iter().filter_map(|metric| Some((metric.name.to_owned(), usual(side.side.series.get(metric.name)?))));
+        let known = METRICS
+            .iter()
+            .filter_map(|metric| Some((metric.name.to_owned(), usual(side.side.series.get(metric.name)?))));
         (side.name.to_owned(), known.collect())
     };
-    Kept { seconds: recording.seconds(), marks: counts(recording), sides: sides.iter().map(side).collect(), found: found.to_vec() }
+    Kept {
+        seconds: recording.seconds(),
+        marks: counts(recording),
+        sides: sides.iter().map(side).collect(),
+        found: found.to_vec(),
+    }
 }
 
 fn entries(value: &Json) -> Option<&[(String, Json)]> {
@@ -486,7 +568,9 @@ fn entries(value: &Json) -> Option<&[(String, Json)]> {
 impl Kept {
     fn write(&self) -> Json {
         let usual = |usual: &Usual| Json::List(vec![Json::Number(usual.value), Json::Number(usual.spread)]);
-        let side = |side: &BTreeMap<String, Usual>| Json::Map(side.iter().map(|(name, value)| (name.clone(), usual(value))).collect());
+        let side = |side: &BTreeMap<String, Usual>| {
+            Json::Map(side.iter().map(|(name, value)| (name.clone(), usual(value))).collect())
+        };
         let found = |key: &Key| {
             let parts = [&key.rule, &key.side, &key.name, &key.after];
             Json::List(parts.into_iter().map(|part| part.as_str().into()).collect())
@@ -515,7 +599,12 @@ impl Kept {
                 [Json::Number(value), Json::Number(spread)] => Some(Usual { value: *value, spread: *spread }),
                 _ => None,
             };
-            let side = |side: &Json| entries(side)?.iter().map(|(name, pair)| Some((name.clone(), usual(pair)?))).collect::<Option<BTreeMap<_, _>>>();
+            let side = |side: &Json| {
+                entries(side)?
+                    .iter()
+                    .map(|(name, pair)| Some((name.clone(), usual(pair)?)))
+                    .collect::<Option<BTreeMap<_, _>>>()
+            };
             let sides = entries(value.get("sides")?)?.iter().map(|(name, values)| Some((name.clone(), side(values)?)));
             let key = |key: &Json| {
                 let [rule, side, name, after] = key.list()? else { return None };
@@ -571,13 +660,18 @@ fn compare(now: &Kept, past: &[Json]) -> Json {
         let is_new = |key: &&Key| !there.found.contains(key) && there.sides.contains_key(&key.side);
         here.found.iter().filter(is_new).map(Key::title).collect::<Vec<_>>()
     };
-    let alike: Vec<_> = past.iter().filter_map(|past| Kept::read(past).ok()).filter(|past| now.differs(past).is_none()).collect();
+    let alike: Vec<_> =
+        past.iter().filter_map(|past| Kept::read(past).ok()).filter(|past| now.differs(past).is_none()).collect();
     let mut changed = Vec::new();
     for (side, values) in &now.sides {
         for (name, value) in values {
-            let (Some(metric), Some(old)) = (about(name), last.sides.get(side).and_then(|side| side.get(name))) else { continue };
-            let before: Vec<_> = alike.iter().filter_map(|past| past.sides.get(side)?.get(name)).map(|usual| usual.value).collect();
-            let apart = before.iter().copied().fold(f64::MIN, f64::max) - before.iter().copied().fold(f64::MAX, f64::min);
+            let (Some(metric), Some(old)) = (about(name), last.sides.get(side).and_then(|side| side.get(name))) else {
+                continue;
+            };
+            let before: Vec<_> =
+                alike.iter().filter_map(|past| past.sides.get(side)?.get(name)).map(|usual| usual.value).collect();
+            let apart =
+                before.iter().copied().fold(f64::MIN, f64::max) - before.iter().copied().fold(f64::MAX, f64::min);
             // Without earlier ones, a tenth is taken for chance.
             let nothing = apart.max(value.spread + old.spread).max(0.1 * old.value.abs());
             if (value.value - old.value).abs() > nothing {

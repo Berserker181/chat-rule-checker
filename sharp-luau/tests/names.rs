@@ -93,8 +93,11 @@ fn the_plugin_gets_the_same_fields() {
     note("/check", &ask("/check", map(body)));
     note("/fix", &ask("/fix", map([("check", check), ("findings", Json::List(vec![1.into()]))])));
     let looks = |name: &str, value: fn(usize) -> f64| {
-        let point = |at: usize| map([("t", at.into()), ("busy", Json::Bool(false)), ("v", map([(name, Json::Number(value(at)))]))]);
-        let slow = map([("script", "Main".into()), ("name", "step".into()), ("line", 1.into()), ("share", Json::Number(0.5))]);
+        let point = |at: usize| {
+            map([("t", at.into()), ("busy", Json::Bool(false)), ("v", map([(name, Json::Number(value(at)))]))])
+        };
+        let slow =
+            map([("script", "Main".into()), ("name", "step".into()), ("line", 1.into()), ("share", Json::Number(0.5))]);
         let marks = Json::List(vec![map([("t", 1.into()), ("kind", "leave".into())])]);
         let look = [
             ("number", 1.into()),
@@ -107,7 +110,12 @@ fn the_plugin_gets_the_same_fields() {
     };
     let process = || map([("start", 1.into()), ("clock", 1.into())]);
     let left = map([("test-error", 1.into())]);
-    let report = [("process", process()), ("events", Json::List(vec![])), ("left", left), ("looks", looks("memory", |at| at as f64))];
+    let report = [
+        ("process", process()),
+        ("events", Json::List(vec![])),
+        ("left", left),
+        ("looks", looks("memory", |at| at as f64)),
+    ];
     note("/report", &ask("/report", map(report)));
     let past = Json::List(vec![map([("format", 0.into())])]);
     note("/reports", &ask("/reports", map([("process", process()), ("window", "A".into()), ("past", past)])));
