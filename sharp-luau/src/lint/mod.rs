@@ -22,6 +22,7 @@ use crate::flow::Flow;
 use crate::loops::{self, Act, Kind};
 use crate::parser::{parse, Parsed};
 use crate::possible::{What, FALSE, NILS};
+use crate::simpler::{self, Simpler};
 use crate::types::{Meant, Types};
 use infer::Type;
 use roblox::{api, closest, Api};
@@ -63,6 +64,7 @@ pub const RULES: &[(&str, &str)] = &[
     ("LocalUnused", "a variable that is never read"),
     ("FunctionUnused", "a local function that is never used"),
     ("ImportUnused", "a module or service that is never used"),
+    ("SimplerCode", "the same can be written in a simpler way (only with --tidy)"),
     ("CommentDirective", "a `--!nolint` comment that has no effect"),
 ];
 
@@ -139,6 +141,20 @@ pub(crate) fn describes_types(source: &[u8]) -> bool {
             _ => name > 0 && (first[name..].starts_with(b":") || name == first.len() && next.starts_with(b":")),
         }
     })
+}
+
+/// What could be written in a simpler way, if the script doesn't say that it wants to hear nothing of it. Not a part of
+/// [`check`], because it is a matter of taste.
+pub fn simpler(source: &str, parsed: &Parsed) -> Vec<Simpler> {
+    if directives(source.as_bytes()).0.contains("SimplerCode") {
+        return Vec::new();
+    }
+    simpler::find(source, parsed)
+}
+
+/// The same as [`check`] for a script that was read already.
+pub fn check_parsed(source: &[u8], parsed: &Parsed) -> Vec<Diagnostic> {
+    find(source, parsed, false)
 }
 
 fn find(source: &[u8], parsed: &Parsed, only_errors: bool) -> Vec<Diagnostic> {

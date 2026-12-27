@@ -19,6 +19,8 @@ pub enum Refused {
     Stays,
     /// It would cause another problem, on this line of the game as it is now.
     Causes { rule: &'static str, script: usize, line: u32 },
+    /// It is only about simpler code, and that may do something else than the old one. Why, as the end of a sentence.
+    NotTheSame(String),
     /// Nobody knows, because looking takes too long.
     TooLong,
 }

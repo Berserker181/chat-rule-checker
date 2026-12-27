@@ -11,8 +11,10 @@ use sharp_luau::diag::{render, Diagnostic, LineMap, Severity};
 use sharp_luau::game::timings;
 use sharp_luau::json::{map, Json};
 use sharp_luau::lint;
+use sharp_luau::parser::parse;
 use sharp_luau::room::Mode;
 use sharp_luau::server::{self, Server};
+use sharp_luau::simpler::Simpler;
 use sharp_luau::stdlib::enable_require;
 use sharp_luau::studio;
 use sharp_luau::vm::{Limits, LuaError, Vm};
@@ -22,7 +24,7 @@ Checks Roblox games for the Studio plugin, finds errors in Luau scripts, and
 runs plain Luau scripts.
 
 Usage:
-  sharp-luau check [--json] [--strict] [--errors] [--interpreter MODE] PATH...
+  sharp-luau check [--json] [--strict] [--errors] [--tidy] [--interpreter MODE] PATH...
   sharp-luau run [--steps N] [--memory MEGABYTES] [--no-optimize] FILE [ARGUMENT...]
   sharp-luau rules
   sharp-luau serve [--port N] [--timings]
@@ -38,6 +40,7 @@ check   Looks for mistakes without running anything. PATH is a script, a folder
           --json     print one JSON object per problem and line
           --strict   exit with 1 for warnings too
           --errors   leave out warnings
+          --tidy     also show what can be written in a simpler way
           --interpreter
                      what small safe pieces may be worked out: off, fast (sums and
                      Luau's own functions), balanced (functions of the script too,
@@ -152,7 +155,7 @@ fn serve(port: u16) -> Outcome {
 // ----------------------------------------------------------------- checking
 
 fn check(args: &[String]) -> Outcome {
-    let (mut json, mut strict, mut errors_only) = (false, false, false);
+    let (mut json, mut strict, mut errors_only, mut tidy) = (false, false, false, false);
     let mut mode = None;
     let mut paths = Vec::new();
     let mut args = args.iter();
@@ -165,6 +168,7 @@ fn check(args: &[String]) -> Outcome {
             "--json" => json = true,
             "--strict" => strict = true,
             "--errors" => errors_only = true,
+            "--tidy" => tidy = true,
             option if option.starts_with("--") => return Err(format!("unknown option '{option}'")),
             path => paths.push(PathBuf::from(path)),
         }
@@ -189,7 +193,14 @@ fn check(args: &[String]) -> Outcome {
     for file in &files {
         let source = read(file)?;
         let name = if file.as_os_str() == "-" { "stdin".into() } else { file.display().to_string() };
-        let found = budget::within(&budget, || lint::check(&source));
+        let found = budget::within(&budget, || {
+            let mut found = lint::check(&source);
+            if let (true, Ok(text)) = (tidy, std::str::from_utf8(&source)) {
+                found.extend(lint::simpler(text, &parse(&source)).into_iter().map(as_warning));
+                found.sort_by_key(|one| one.span.start);
+            }
+            found
+        });
         let mut found = found.map_err(|over| format!("{name}: {over:?}"))?;
         found.retain(|d| !errors_only || d.severity == Severity::Error);
         let lines = LineMap::new(&source);
@@ -221,6 +232,11 @@ fn check(args: &[String]) -> Outcome {
         );
     }
     Ok(errors == 0 && !(strict && warnings > 0))
+}
+
+fn as_warning(one: Simpler) -> Diagnostic {
+    let (severity, rule) = (Severity::Warning, "SimplerCode");
+    Diagnostic { severity, rule, message: one.message, span: one.span, because: Vec::new() }
 }
 
 /// Collects the scripts in a folder. Hidden folders and links are left out.

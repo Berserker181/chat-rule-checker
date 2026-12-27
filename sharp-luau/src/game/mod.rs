@@ -66,6 +66,7 @@ use crate::lint;
 use crate::parser;
 use crate::picture::Picture;
 use crate::room::Mode;
+use crate::simpler;
 use crate::ways::Need;
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -565,6 +566,10 @@ fn check_fix<'a>(
     aims: impl Fn(&[Need]) -> Aims<'a>,
 ) -> Tried {
     let fixed = fixes::apply(script.source, &finding.edits).ok_or(Refused::DoesNotFit)?;
+    let is_tidy = finding.rule.label == Label::Tidy;
+    if is_tidy {
+        simpler::check(script.source, &fixed, &finding.edits).map_err(Refused::NotTheSame)?;
+    }
     let moves = Moves::new(script.source, &finding.edits);
     let look = |source: &str| {
         let tree = tree(source);
@@ -596,7 +601,7 @@ fn check_fix<'a>(
     if let Some((name, line)) = fixes::first_new(&before.1, &after.1, &moves) {
         return causes(if name == "Syntax" { "broken-script" } else { "failing-line" }, line);
     }
-    if count(&after.0) >= count(&before.0) {
+    if !is_tidy && count(&after.0) >= count(&before.0) {
         return Err(Refused::Stays);
     }
     Ok((before.2 != after.2).then_some((fixed, moves)))

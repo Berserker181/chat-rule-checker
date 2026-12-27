@@ -130,6 +130,20 @@ pub fn find(source: &str, parsed: &Parsed) -> Vec<Simpler> {
     found
 }
 
+/// Whether this new text may take the place of the old one. Works everything out again, because the script could be another
+/// one by now. Says why not, as the end of a sentence.
+pub fn check(before: &str, after: &str, edits: &[Edit]) -> Result<(), String> {
+    let parsed = crate::parser::parse(before.as_bytes());
+    let found = find(before, &parsed);
+    let one = found.iter().find(|one| one.rewrite.as_deref() == Ok(edits));
+    let one = one.ok_or("the script changed, and this no longer fits it")?;
+    holds(before, after, one)?;
+    match tried(&parsed, one) {
+        Tried::Differs(_) => Err("with some values it would give something else".into()),
+        Tried::Same(_) | Tried::NotTried => Ok(()),
+    }
+}
+
 /// How tightly the surroundings of an expression hold it.
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 enum Hold {

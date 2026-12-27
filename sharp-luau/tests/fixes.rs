@@ -135,3 +135,20 @@ fn a_session_that_was_stopped_while_it_tried_a_fix_goes_on_with_the_real_game() 
         assert_eq!(session.check_fixes(found.clone(), Arc::default()), Ok(vec![Ok(())]), "after {steps}");
     }
 }
+
+/// A simpler way to write something is only good if it is the one that the checker would make itself.
+#[test]
+fn a_simpler_way_that_does_something_else_is_refused() {
+    let source = format!("local a, b = ...\nif a or b then\n\tif b == 1 then print(1) end\nend\n{LOOP}");
+    let hint = sharp_luau::hints::read(&source).pop().expect("one hint");
+    let tidy = |edit: &dyn Fn(&mut Edit)| {
+        tried(&[("Main", &source)], |found| {
+            found[0].rule = sharp_luau::game::rules::rule(hint.rule);
+            found[0].edits = hint.edits.clone();
+            edit(&mut found[0].edits[0]);
+        })
+    };
+    assert_eq!(tidy(&|_| ()), [Ok(())]);
+    let wrong = tidy(&|edit| edit.text = edit.text.replace("(a or b)", "a or b"));
+    assert!(matches!(wrong[..], [Err(Refused::NotTheSame(_))]), "{wrong:?}");
+}

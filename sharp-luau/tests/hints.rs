@@ -18,6 +18,36 @@ fn each_kind_of_hint_is_found() {
 }
 
 #[test]
+fn simpler_code_has_a_new_text_and_a_script_can_refuse_it() {
+    let source = "local a = ...\nlocal yes = a == 1\nif yes == true then print(1) end\nif a() then print(2) else print(2) end";
+    assert_eq!(hints(source), "simpler-code@3 simpler-code@4");
+    let found = read(source);
+    assert_eq!((found[0].edits.len(), found[1].edits.len()), (1, 0));
+    assert_eq!(found[0].edits[0].text, "yes");
+    assert!(found[1].message.contains("I can't change it for you, because the condition calls something"));
+    assert_eq!(hints(&format!("--!nolint SimplerCode\n{source}")), "");
+}
+
+/// Asks the server about the fix of a hint, after `change` did something to the script.
+#[test]
+fn a_simpler_way_is_tried_like_a_fix() {
+    let source = "local a = ...\nlocal yes = a == 1\nif yes == true then print(1) end\nwhile true do print(2) end";
+    let server = Server::default();
+    let ask = |path: &str, body: Json| server.answer(path, &body.to_string(), |_| ()).expect("an answer");
+    let check = ask("/start", map([("protocol", 3.into())])).get("check").expect("a name").clone();
+    let script = map([("id", 1.into()), ("name", "A".into()), ("path", "A".into()), ("source", source.into())]);
+    ask("/scripts", map([("check", check.clone()), ("scripts", Json::List(vec![script]))]));
+    let empty = || Json::List(vec![]);
+    let body = [("check", check.clone()), ("numbers", empty()), ("items", empty()), ("hints", Json::Bool(true))];
+    let answer = ask("/check", map(body));
+    let findings = answer.get("findings").and_then(Json::list).expect("a list");
+    let ids: Vec<Json> = findings.iter().filter_map(|one| one.get("id").cloned()).collect();
+    assert_eq!(ids.len(), 2, "the loop and the comparison");
+    let fixed = ask("/fix", map([("check", check), ("findings", Json::List(ids))]));
+    assert_eq!(fixed.get("good").map(Json::to_string).as_deref(), Some("[true,true]"), "{fixed:?}");
+}
+
+#[test]
 fn one_line_has_one_hint_of_a_kind_and_good_code_has_none() {
     assert_eq!(hints("local a, b, c = 1, 2, 3"), "unused-code@1");
     assert_eq!(hints("local _ = 1\nlocal function f(x)\n\tif x then return 1 end\nend\nprint(f(1))"), "");

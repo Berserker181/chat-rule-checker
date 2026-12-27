@@ -26,7 +26,7 @@
 //!    see [`gaps::Kind`]. `calls: {all, open}` says how many calls there are, and for how many nobody can say which
 //!    function they run.
 //!    With `hints: true` the findings also have those with the label "Tidy up": unused or unreachable code, old functions
-//!    and odd lines. See [`crate::hints`].
+//!    and odd lines, and what can be written in a simpler way. Only the last kind can have `edits`. See [`crate::hints`].
 //!    A finding has `sure`: "sure", "likely" or "look", for what the checker claims.
 //!    A finding in a script, and each step of its `path`, has the `script` and the `text` that it is about.
 //!    A finding that can be fixed has `edits: [{start, end, old, text, line}]`, in bytes counted from 0.
@@ -532,18 +532,7 @@ fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn
         if !finding.path.is_empty() {
             add("path", Json::List(finding.path.iter().map(|step| Json::Map(place(step))).collect()));
         }
-        if !finding.edits.is_empty() {
-            let edit = |edit: &Edit| {
-                map([
-                    ("start", edit.start.into()),
-                    ("end", edit.end.into()),
-                    ("old", edit.old.as_str().into()),
-                    ("text", edit.text.as_str().into()),
-                    ("line", (edit.line as usize).into()),
-                ])
-            };
-            add("edits", Json::List(finding.edits.iter().map(edit).collect()));
-        }
+        entry.extend(edits(&finding.edits));
         findings.push(Json::Map(entry));
     }
     let wants = |name| matches!(body.get(name), Some(Json::Bool(true)));
@@ -552,13 +541,29 @@ fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn
         let told: HashSet<(usize, u32)> = check.findings.iter().map(|one| (one.place.script, one.place.line)).collect();
         for (number, hints) in check.hints.ask(&sources(), &budget) {
             // A real problem on the same line is worth more.
+            let source = scripts.source(number);
+            let lines = LineMap::new(source.as_bytes());
             for hint in hints.iter().filter(|hint| !told.contains(&(number, hint.line))) {
-                let source = scripts.source(number);
-                let code = game::shorten(LineMap::new(source.as_bytes()).text(source, hint.line));
-                let mut entry = about(rules::rule(hint.rule), scripts.about(number).0);
-                let more = place(&Place { script: number, line: hint.line, code, says: None });
-                entry.extend(more.into_iter().filter(|(name, _)| name != "where"));
+                let code = game::shorten(lines.text(source, hint.line));
+                let rule = rules::rule(hint.rule);
+                let mut entry = about(rule, scripts.about(number).0);
+                let at = Place { script: number, line: hint.line, code, says: None };
+                entry.extend(place(&at).into_iter().filter(|(name, _)| name != "where"));
                 entry.push(("note".to_owned(), hint.message.as_str().into()));
+                if !hint.edits.is_empty() {
+                    // Now "/fix" can be asked about it too.
+                    check.findings.push(Finding {
+                        rule,
+                        why: rule.why.into(),
+                        todo: rule.todo.into(),
+                        place: at,
+                        note: None,
+                        path: Vec::new(),
+                        edits: hint.edits.clone(),
+                    });
+                    entry.push(("id".to_owned(), check.findings.len().into()));
+                    entry.extend(edits(&hint.edits));
+                }
                 findings.push(Json::Map(entry));
             }
         }
@@ -672,6 +677,20 @@ fn tell_gaps(all: &[(usize, u32, gaps::Kind)], scripts: &Scripts) -> Json {
     Json::List(told.filter(|(count, _)| *count > 0).map(|(_, one)| one).collect())
 }
 
+/// The changes of a fix, if it has some.
+fn edits(all: &[Edit]) -> Option<(String, Json)> {
+    let edit = |edit: &Edit| {
+        map([
+            ("start", edit.start.into()),
+            ("end", edit.end.into()),
+            ("old", edit.old.as_str().into()),
+            ("text", edit.text.as_str().into()),
+            ("line", (edit.line as usize).into()),
+        ])
+    };
+    (!all.is_empty()).then(|| ("edits".to_owned(), Json::List(all.iter().map(edit).collect())))
+}
+
 /// What there is to say about a rule and a thing in the game.
 fn about(rule: &Rule, place: &str) -> Vec<(String, Json)> {
     let known = [
@@ -712,6 +731,7 @@ fn check_fixes(check: &mut Check, body: &Json, budget: Arc<Budget>) -> Answer {
         Ok(()) => String::new(),
         Err(Refused::DoesNotFit) => "the script isn't the one that was checked any more.".into(),
         Err(Refused::Stays) => "it wouldn't solve the problem.".into(),
+        Err(Refused::NotTheSame(why)) => format!("it may not do the same as before: {why}."),
         Err(Refused::TooLong) => "finding out if it is safe takes too long.".into(),
         Err(Refused::Causes { rule, script, line }) => {
             format!(

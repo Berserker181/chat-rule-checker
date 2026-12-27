@@ -684,6 +684,16 @@ pub const RULES: &[Rule] = &[
         why: "The game can run this line, but the way it is written is often a small mistake.",
         todo: "Read the line again. If it does what you want, you can ignore this.",
     },
+    Rule {
+        name: "simpler-code",
+        sure: Certainty::Look,
+        since: "2.3.0",
+        on: true,
+        label: Label::Tidy,
+        title: "This can be written in a simpler way",
+        why: "Nothing is wrong here. The shorter way does the same as far as I can check, and is easier to read.",
+        todo: "Change it if you like the shorter way better. Then playtest that part of your game.",
+    },
 ];
 
 #[cfg(test)]

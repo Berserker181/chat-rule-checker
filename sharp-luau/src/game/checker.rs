@@ -15,7 +15,7 @@ use crate::picture::Sort;
 use std::cell::LazyCell;
 
 /// A change to the text of a script. `start` and `end` are bytes.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edit {
     pub start: usize,
     pub end: usize,
