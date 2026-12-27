@@ -110,6 +110,14 @@ fn trail(way: &Way, own: &[Arc<str>]) -> Trail {
     trail
 }
 
+/// The names of what a way leads to, from the service on, if that is known.
+pub fn end_of(way: &Way, own: &[Arc<str>]) -> Option<Vec<Arc<str>>> {
+    if way.steps.is_empty() {
+        return (way.base == Base::Script && !own.is_empty()).then(|| own.to_vec());
+    }
+    trail(way, own).at.pop().flatten()
+}
+
 /// What a way has to do with a thing.
 pub(super) enum Touch {
     /// It gets there with this step.
@@ -695,8 +703,7 @@ fn of_thing(mark: Marked, own: &[Arc<str>], of: Option<&Thing>) -> Option<Use> {
         ..place
     };
     let Some(way) = mark.of else { return Some(unsure(mark.place)) };
-    let end = if way.steps.is_empty() { Some(own.to_vec()) } else { trail(&way, own).at.pop().flatten() };
-    match end {
+    match end_of(&way, own) {
         Some(names) if names == thing.names => {
             Some(if thing.has_twin { Use { why: Some(TWIN), ..unsure(mark.place) } } else { mark.place })
         }

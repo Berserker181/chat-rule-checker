@@ -174,6 +174,10 @@ pub fn change(
             let uses = told!(session, Question::Uses(about), names, budget, Uses);
             // Without a member, the module itself is called.
             outcome.sort(uses, |place| {
+                // Its own lines are about its own table, whatever it gives in the end.
+                if place.script == *script {
+                    return Ok(None);
+                }
                 let is_whole = place.name_at.is_none() && place.does == Does::Calls && !place.is_built;
                 Ok(match (kind, is_whole, place.does) {
                     (_, _, Does::Defines | Does::Writes) | (Kind::Table, false, _) | (Kind::Function, true, _) => None,
@@ -361,6 +365,14 @@ fn renamed(about: &About, to: &Arc<str>) -> About {
     new
 }
 
+/// Whatever is at this place, also if it is another script than before.
+fn by_name(about: &About) -> About {
+    match about {
+        About::Thing(thing) => About::Thing(Thing { script: None, ..thing.clone() }),
+        _ => about.clone(),
+    }
+}
+
 /// What a field or a thing takes to get another name in the whole game. It is only done if every place is known, and if
 /// the game then has the same places with the new name and no new problem. `copy` makes the scripts with the new texts
 /// into those after the change.
@@ -391,8 +403,7 @@ pub fn rename(
         return Ok(Plan::refused(why, Vec::new()));
     }
     let uses = told!(session, Question::Uses(about.clone()), names.0, budget, Uses);
-    if let Some(script) = uses.unread.first() {
-        let _ = script;
+    if !uses.unread.is_empty() {
         return Ok(Plan::refused("Some scripts can't be read, so nobody knows whether they use it.", uses.places));
     }
     let unclear: Vec<Use> =
@@ -412,7 +423,7 @@ pub fn rename(
         return Ok(Plan::refused("Nobody can see where the module gets this from.", Vec::new()));
     }
     let new_about = renamed(about, &to_name);
-    let taken = told!(session, Question::Uses(new_about.clone()), names.0, budget, Uses);
+    let taken = told!(session, Question::Uses(by_name(&new_about)), names.0, budget, Uses);
     if !taken.places.is_empty() {
         let is_clear = taken.places.iter().any(|place| place.sure.is_clear());
         let why = if is_clear {
@@ -443,7 +454,7 @@ pub fn rename(
     let later = names.1;
     let (after, new, left) = session.as_if(items, budget, |session, answer| {
         let new = told!(session, Question::Uses(new_about), later, budget, Uses);
-        let left = told!(session, Question::Uses(about.clone()), later, budget, Uses);
+        let left = told!(session, Question::Uses(by_name(about)), later, budget, Uses);
         Ok((answer.findings, new, left))
     })?;
     let shape = |uses: &Uses| -> Vec<(usize, Does, Sure, u32)> {

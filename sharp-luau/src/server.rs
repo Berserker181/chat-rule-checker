@@ -49,6 +49,11 @@
 //! `rule` the number of the person's entry in "rules". `/describe` with `{check, revision, script}` answers `{text}`:
 //! settings with a first description of what this module gives.
 //!
+//! Questions about the whole game, as of the last check. See `server/questions.rs` for what each one takes and answers:
+//! `/find` searches for a script, a thing, or what a module gives. `/around` says what a script needs and who needs it.
+//! `/uses` says where something is used. `/impact` says what a change would do, and changes nothing. `/rename` gives the
+//! edits for another name, or why there are none.
+//!
 //! `/finish` with `{check}` forgets a check, to make room. `/snapshot` with `{check}` answers what is known about it.
 //!
 //! During a playtest the plugin runs a second time, inside the running game, and can't talk to its other half.
@@ -66,6 +71,7 @@
 //! plugin when it starts again: until then the old one talks to the new program.
 
 mod playtests;
+mod questions;
 mod snapshot;
 
 use std::collections::hash_map::RandomState;
@@ -152,6 +158,10 @@ struct Check {
     hints: Hints,
     /// What the person set for this game.
     own: Own,
+    /// What somebody can search for, once somebody did.
+    known: Vec<questions::Known>,
+    /// The session knows the game as it is now.
+    is_checked: bool,
 }
 
 impl Check {
@@ -346,7 +356,9 @@ impl Server {
         if path == "/start" {
             return self.begin(&mut checks, &body);
         }
-        if !["/scripts", "/check", "/fix", "/finish", "/snapshot", "/describe"].contains(&path) {
+        if !["/scripts", "/check", "/fix", "/finish", "/snapshot", "/describe"].contains(&path)
+            && !questions::ALL.contains(&path)
+        {
             return refuse(404, "The checker program doesn't know this request.");
         }
         let Some(position) = checks.iter().position(|check| Some(check.name.as_str()) == name) else {
@@ -376,6 +388,8 @@ impl Server {
                 let _running = Running::new(&self.running, check, &budget);
                 if path == "/check" {
                     check_game(check, &body, budget, tell)
+                } else if questions::ALL.contains(&path) {
+                    questions::answer(check, path, &body, &budget)
                 } else {
                     check_fixes(check, &body, budget)
                 }
@@ -474,6 +488,8 @@ fn change_game(check: &mut Check, body: &Json) -> Answer {
     check.snapshot.change(body)?;
     // They are about the old scripts.
     check.findings.clear();
+    check.known.clear();
+    check.is_checked = false;
     if check.snapshot.size() > LARGEST_GAME {
         check.snapshot = Snapshot::default();
         return refuse(413, "This game has more code than the checker program can hold.");
@@ -519,11 +535,14 @@ fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn
     let (Some(numbers), Some(items)) = (numbers, items) else { return refuse(400, MISSING) };
     let scripts = check.snapshot.read(body)?;
     check.findings.clear();
+    check.known.clear();
+    check.is_checked = false;
     let done = check.session.check(scripts.items.clone(), numbers, budget.clone()).or_else(stopped)?;
     if timings::is_on() {
         tell(&timings::take());
     }
     check.findings = done.findings;
+    check.is_checked = true;
     check.kept = done.counts.memory;
     let place = |place: &Place| {
         let (path, version) = scripts.about(place.script);

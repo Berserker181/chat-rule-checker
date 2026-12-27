@@ -4,3 +4,7 @@ mod changes;
 mod places;
 mod renames;
 mod small;
+#[allow(dead_code)]
+#[path = "../own/game.rs"]
+mod game;
+mod server;

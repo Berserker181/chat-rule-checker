@@ -8,10 +8,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::{refuse, Refusal, MISSING};
+use crate::game::session::uses::Names;
 use crate::game::session::Item;
 use crate::game::side::Runs;
 use crate::json::{map, Json};
 use crate::own::facts;
+use crate::uses;
 
 /// What Studio says about a thing, apart from what only scripts have.
 #[derive(Default)]
@@ -46,6 +48,12 @@ pub struct Scripts {
     pub items: Vec<Item>,
     /// The version of the text of each.
     versions: Vec<usize>,
+}
+
+/// One thing with another name or in another place, or without a place if it is gone. Only for looking what that does.
+pub struct Otherwise {
+    pub id: usize,
+    pub to: Option<(String, Option<usize>)>,
 }
 
 impl Scripts {
@@ -161,10 +169,18 @@ impl Snapshot {
     /// The scripts, ready for a check. `body` says which state of the game it is about.
     pub fn read(&self, body: &Json) -> Result<Scripts, Refusal> {
         self.is_about(body)?;
+        self.read_as(None)
+    }
+
+    /// The scripts as they would be if one thing were somewhere else.
+    pub fn read_as(&self, other: Option<&Otherwise>) -> Result<Scripts, Refusal> {
         let mut all = Scripts { items: Vec::with_capacity(self.scripts), versions: Vec::with_capacity(self.scripts) };
         for (id, thing) in &self.things {
             let Some(text) = &thing.script else { continue };
-            let Some((path, service)) = self.place(thing, text) else { return out_of_step() };
+            if other.is_some_and(|other| other.to.is_none() && self.is_in(*id, other.id)) {
+                continue;
+            }
+            let Some((path, service)) = self.place(*id, thing, text, other) else { return out_of_step() };
             all.items.push(Item {
                 number: *id,
                 name: thing.name.as_str().into(),
@@ -178,22 +194,111 @@ impl Snapshot {
     }
 
     /// The full name of a script, and what the outermost thing around it is. Nothing if a part of the way is missing.
-    fn place<'a>(&'a self, thing: &'a Thing, text: &'a Text) -> Option<(String, &'a str)> {
+    fn place<'a>(
+        &'a self,
+        id: usize,
+        thing: &'a Thing,
+        text: &'a Text,
+        other: Option<&'a Otherwise>,
+    ) -> Option<(String, &'a str)> {
         if let Some(path) = &text.path {
             return Some((path.clone(), path.split('.').next().unwrap_or_default()));
         }
-        let mut names = vec![shown(&thing.name)];
-        let mut at = thing;
-        while let Some(parent) = at.parent {
-            at = self.things.get(&parent)?;
-            names.push(shown(&at.name));
+        let (names, outermost) = self.way(id, other)?;
+        let names: Vec<&str> = names.into_iter().map(shown).collect();
+        // The class, because a service can have another name.
+        Some((names.join("."), if names.len() == 1 { &thing.class } else { outermost }))
+    }
+
+    /// The names on the way to a thing, and the class of the outermost one.
+    fn way<'a>(&'a self, id: usize, other: Option<&'a Otherwise>) -> Option<(Vec<&'a str>, &'a str)> {
+        let (mut id, mut names) = (id, Vec::new());
+        loop {
+            let thing = self.things.get(&id)?;
+            let moved = other.filter(|other| other.id == id).and_then(|other| other.to.as_ref());
+            let (name, parent) = moved.map_or((&thing.name, thing.parent), |(name, parent)| (name, *parent));
+            names.push(name.as_str());
+            match parent {
+                Some(parent) => id = parent,
+                None => {
+                    names.reverse();
+                    return Some((names, &thing.class));
+                }
+            }
             if names.len() > self.things.len() {
                 return None; // It goes round in a circle.
             }
         }
-        names.reverse();
-        // The class, because a service can have another name.
-        Some((names.join("."), &at.class))
+    }
+
+    /// Whether a thing is this one, or in it.
+    pub fn is_in(&self, id: usize, around: usize) -> bool {
+        let (mut now, mut left) = (Some(id), self.things.len());
+        while let Some(id) = now.filter(|_| left > 0) {
+            if id == around {
+                return true;
+            }
+            now = self.things.get(&id).and_then(|thing| thing.parent);
+            left -= 1;
+        }
+        false
+    }
+
+    /// The names on the way to a thing, as a script would write them. A service is found by its class.
+    pub fn names(&self, id: usize, other: Option<&Otherwise>) -> Option<Vec<Arc<str>>> {
+        let path = self.things.get(&id)?.script.as_ref().and_then(|text| text.path.as_deref());
+        if let Some(path) = path {
+            return Some(path.split('.').map(Arc::from).collect());
+        }
+        let (names, class) = self.way(id, other)?;
+        let mut names: Vec<Arc<str>> = names.into_iter().map(Arc::from).collect();
+        if names.len() > 1 && !class.is_empty() && class != "Folder" {
+            names[0] = class.into();
+        }
+        Some(names)
+    }
+
+    /// The names on the way to each script.
+    pub fn all_names(&self, other: Option<&Otherwise>) -> Names {
+        let scripts = self.things.iter().filter(|(_, thing)| thing.script.is_some());
+        let is_there = |id: usize| !other.is_some_and(|other| other.to.is_none() && self.is_in(id, other.id));
+        let scripts = scripts.filter(|(id, _)| is_there(**id));
+        Arc::new(scripts.filter_map(|(id, _)| Some((*id, self.names(*id, other)?))).collect())
+    }
+
+    /// A thing, as somebody can ask about it.
+    pub fn thing(&self, id: usize) -> Option<uses::Thing> {
+        let names = self.names(id, None)?;
+        let (mut now, mut has_twin, mut left) = (id, false, self.things.len());
+        while let Some(thing) = self.things.get(&now).filter(|_| left > 0) {
+            has_twin |= self.things.iter().any(|(id, one)| *id != now && one.parent == thing.parent && one.name == thing.name);
+            let Some(parent) = thing.parent else { break };
+            now = parent;
+            left -= 1;
+        }
+        let script = self.things.get(&id)?.script.is_some().then_some(id);
+        Some(uses::Thing { names, has_twin, script })
+    }
+
+    /// The number of the thing with these names on the way, from the service on.
+    pub fn find(&self, names: &[Arc<str>]) -> Option<usize> {
+        let (first, rest) = names.split_first()?;
+        let is_it = |thing: &Thing| thing.parent.is_none() && (thing.class == **first || thing.name == **first);
+        let mut now = self.things.iter().find(|(_, thing)| is_it(thing)).map(|(id, _)| *id)?;
+        for name in rest {
+            now = self.child(Some(now), name)?;
+        }
+        Some(now)
+    }
+
+    /// The name and the parent of a thing.
+    pub fn place_of(&self, id: usize) -> Option<(&str, Option<usize>)> {
+        self.things.get(&id).map(|thing| (thing.name.as_str(), thing.parent))
+    }
+
+    /// The thing with this name that is right in another one.
+    pub fn child(&self, parent: Option<usize>, name: &str) -> Option<usize> {
+        self.things.iter().find(|(_, thing)| thing.parent == parent && thing.name == name).map(|(id, _)| *id)
     }
 
     /// Everything that is known, for the rules of a person. In the order of their places.
@@ -201,7 +306,7 @@ impl Snapshot {
         let thing = |(id, thing): (&usize, &Thing)| {
             let nothing = Text::default();
             let text = thing.script.as_ref();
-            let (path, _) = self.place(thing, text.unwrap_or(&nothing))?;
+            let (path, _) = self.place(*id, thing, text.unwrap_or(&nothing), None)?;
             Some(facts::Thing {
                 id: *id,
                 class: thing.class.clone(),
@@ -236,7 +341,7 @@ impl Snapshot {
                 add("text", Some(text.version.into()));
                 add("run", text.context.as_deref().map(Json::from));
                 add("enabled", text.enabled.map(Json::Bool));
-                add("path", self.place(thing, text).map(|(path, _)| path.as_str().into()));
+                add("path", self.place(*id, thing, text, None).map(|(path, _)| path.as_str().into()));
             }
             if thing.script.is_some() { &mut scripts } else { &mut objects }.push(Json::Map(entry));
         }
