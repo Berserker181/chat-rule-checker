@@ -598,26 +598,22 @@ impl<'t> Finder<'t> {
     // -------------------------------------------------------------- statements
 
     fn statement(&mut self, stat: &'t Stat, before: &'t [Stat], next: Option<&'t Stat>, function: FunctionId) {
-        match &stat.kind {
-            StatKind::If { arms, otherwise } => {
-                if let [(cond, body)] = &arms[..] {
-                    // The last one of a row of "if ... then return false end" would only be harder to read.
-                    let is_row = before.last().is_some_and(|stat| match &stat.kind {
-                        StatKind::If { arms, otherwise: None } => only_answer(&arms[0].1).is_some(),
-                        _ => false,
-                    });
-                    if !is_row && self.answer(stat, cond, body, otherwise.as_ref(), next) {
-                        return;
-                    }
-                    if otherwise.is_none() {
-                        return self.nested(stat, cond, body);
-                    }
-                }
-                if let Some(last) = otherwise {
-                    self.same_branches(stat, arms, last, function);
-                }
+        let StatKind::If { arms, otherwise } = &stat.kind else { return };
+        if let [(cond, body)] = &arms[..] {
+            // The last one of a row of "if ... then return false end" would only be harder to read.
+            let is_row = before.last().is_some_and(|stat| match &stat.kind {
+                StatKind::If { arms, otherwise: None } => only_answer(&arms[0].1).is_some(),
+                _ => false,
+            });
+            if !is_row && self.answer(stat, cond, body, otherwise.as_ref(), next) {
+                return;
             }
-            _ => {}
+            if otherwise.is_none() {
+                return self.nested(stat, cond, body);
+            }
+        }
+        if let Some(last) = otherwise {
+            self.same_branches(stat, arms, last, function);
         }
     }
 

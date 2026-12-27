@@ -228,7 +228,8 @@ fn finds_mistakes() {
 
 #[test]
 fn tests_and_code_use_the_listed_rules() {
-    for (rule, _) in RULES {
+    // What "--tidy" adds has its own tests, in simpler.rs.
+    for (rule, _) in RULES.iter().filter(|(rule, _)| *rule != "SimplerCode") {
         assert!(FINDS.iter().any(|(tested, ..)| tested == rule), "no test for {rule}");
     }
     for (_, _, source) in FINDS {
