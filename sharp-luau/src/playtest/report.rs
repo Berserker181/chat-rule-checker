@@ -235,6 +235,11 @@ pub fn report(recording: &Recording, at: usize, limits: Option<&Json>, past: Opt
     let (mut events, mut keys) = (Vec::new(), Vec::new());
     for side in &sides {
         let mut tell = |finding: Finding, name: &str, after: &str| {
+            // Both sides of a playtest can be in one process, and then its memory is the same number twice.
+            let is_told = |key: &Key| key.rule == finding.rule && key.name == name && key.after == after;
+            if name.starts_with("memory") && keys.iter().any(is_told) {
+                return;
+            }
             let key = Key { rule: finding.rule.into(), side: side.name.into(), name: name.into(), after: after.into() };
             keys.push(key);
             events.push(finding.write(name, at));

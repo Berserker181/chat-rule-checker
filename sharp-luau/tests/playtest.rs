@@ -144,6 +144,12 @@ fn growth_while_nobody_plays_is_found() {
 
 type Values = fn(f64) -> Vec<(&'static str, f64)>;
 
+#[test]
+fn memory_that_both_sides_share_is_told_once() {
+    let game = Game { server: |at| vec![("memory", 500.0 + at)], player: |at| vec![("memory", 500.0 + at)], ..Game::default() };
+    assert_eq!(game.found().len(), 1, "{:?}", game.found());
+}
+
 /// One heavy and one light game for each group: what else rose while the frames were slow.
 #[test]
 fn slow_frames_name_what_rose_with_them() {

@@ -881,6 +881,26 @@ elseif marker then
 			assert(#wrong == 0, "not told once: " .. table.concat(wrong, ", "))
 			return `{tostring(result)}: all {count} errors, from the first moment to 4 s later, once each`
 		end)
+		step("a measured playtest comes back with its numbers", function()
+			local before = #settingsStore.playtests
+			settingsStore:set("measure", true)
+			StudioTestService:ExecutePlayModeAsync("CRC")
+			waitFor("what was measured", function() return #settingsStore.playtests > before end, 30)
+			idle()
+			settingsStore:set("measure", false)
+			local last = settingsStore.playtests[#settingsStore.playtests]
+			local count = 0
+			for side, series in last.sides do
+				for name, usual in series do
+					count += 1
+					print(string.format("CRC MEASURED %s %s %.3f", side, name, usual[1]))
+				end
+			end
+			assert(last.sides.server, "nothing from the server")
+			assert(last.sides.server.memory[1] > 0 and last.sides.server.instances[1] > 0, "0 isn't an answer")
+			settingsStore:forgetPlaytests()
+			return `{count} numbers in {last.seconds} seconds`
+		end)
 		print("CRC LOOK")
 		task.wait(10) -- Time to take a picture of the panel.
 		step("a plugin that stops leaves nothing behind", function()

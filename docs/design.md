@@ -150,6 +150,19 @@ How the plugin and the program talk. `sharp-luau/src/server.rs` has every reques
 - **A playtest finds its window** by when its process of Studio started, by two clocks ([testing.md](testing.md)). If that fits two windows, nobody gets the news, and the plugin says so. Tests with several players run in processes of their own, so their errors aren't shown.
 - **No password between plugin and program.** The program only listens on this computer, and refuses web pages (they can't send our header without asking, and send an origin). Another program of the same person could read a password out of the plugin's file, or the game itself, so it would only look safe.
 
+## Measured playtests (2026-12-27)
+
+Off at first (`measure` in the settings). **Nothing of it has run in the real Studio yet**: what each service gives there is known from Roblox's documentation only, and the thresholds were chosen with made-up numbers.
+
+- **One way for all news.** `Recorder.luau` looks once per second. Its looks go with the errors through `/report`, and the answer of `/reports` has the findings. Each piece has a number, so what is sent twice counts once and what doesn't fit is counted. Errors go before measurements.
+- **It only looks.** No script goes into the game, and all listeners end with the playtest. It doesn't listen to remotes: a message waits for its first listener, so ours would take it from the game. Counting objects by class stops above 5,000 changes per second.
+- **The plugin measures, the program judges** (`sharp-luau/src/playtest/`). `trend.rs` gives one of six answers: expected, short, steady, suspicious, too little to say, not measured. It leaves out the first 20 seconds, goes by the lowest points, because waste is collected in between, and takes the middle of all slopes (Theil-Sen), which single peaks can't move.
+- **"Suspicious" needs a second reason:** growth that goes on while nobody plays for at least 50 seconds, or after more than 4 repeats of the same thing.
+- **A fixed amount of room.** At most 600 points per series, 120 series and 9 sides. A longer playtest is thinned out.
+- **No threshold of ours says "bad".** Frames are compared with the game's own usual time, and limits are the person's.
+- **The code is only blamed if it fits** (`fits.rs`): the finding in the code has to name the class or the kind of event that grew. Otherwise no script is named.
+- **Not promised:** Studio, its plugins and the game share memory, Studio isn't a phone, and traffic between two sides on one computer is only a trend.
+
 ## Checking only what a change needs (2026-12-25)
 
 A complete check reads every script, puts together what they say about themselves, and then checks each one with that.
@@ -331,6 +344,7 @@ Before, `require(script.Parent.Config)` led to every script called Config. Now t
 - `src/Ways.luau`: whether the names in scripts lead to something in the game
 - `src/Watcher.luau`: notices changes while the person works
 - `src/Playtest.luau`: the part that runs inside a playtest
+- `src/Recorder.luau`: measures there, once per second, if the person turned it on
 - `src/Program.luau`: talks to the checker program
 - `src/Fixes.luau`: shows and applies text edits
 - `src/Changes.luau`: what is new, came back, changed or solved since the last check
@@ -349,6 +363,7 @@ Before, `require(script.Parent.Config)` led to every script called Config. Now t
 - `sharp-luau/src/proofs.rs`: which texts have to be a name that the game knows
 - `sharp-luau/src/game/passed.rs`: which checks are on every path to a place
 - `sharp-luau/src/server.rs`: answers the plugin. `server/snapshot.rs` is what it knows about a game, and `server/playtests.rs` carries the news of playtests
+- `sharp-luau/src/playtest/`: what was measured in a playtest. `recording.rs` keeps it, `trend.rs` says whether a number keeps growing, `report.rs` makes findings, the summary and the comparison, and `fits.rs` joins them with the code
 - `sharp-luau/src/studio.rs`: puts the plugin into Studio
 - `sharp-luau/src/bin/ChatRuleChecker.rs`: the download for Windows
 - `sharp-luau/src/game/`: the checks

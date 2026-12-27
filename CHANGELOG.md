@@ -57,6 +57,17 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Two scripts with the same name** in one place stay two scripts.
 - **The checker knows when a script runs:** its kind, where it is, and whether it's switched off.
 
+### Playtests (experimental, off at first)
+
+- **Settings > Measure playtests** looks once per second at memory, objects, drawing, physics and traffic while you playtest. Afterwards the panel says what keeps growing, what is left behind and when it was slow, each with how it was measured, possible reasons, what to try and which tool of Roblox shows more.
+- **What each new character, player or round leaves behind** is found by comparing after each of them: "1 more Sound after each new character". For rounds, press **Mark**, or name an attribute of Workspace that changes with each round.
+- **If your code explains it, both are one entry.** A line that connects or creates something again and again is shown together with what the playtest saw.
+- **Your own limits:** time per frame, memory, objects and draw calls. Without them nothing is called too much, because no number fits every game.
+- **Your last playtest is compared with the one before:** what is new, solved or changed, or why the two can't be compared. Up to 8 summaries stay on your computer, without names of players or your code. "Forget my earlier playtests" deletes them.
+- **Two buttons for a closer look** during a playtest: which script still holds objects that are no longer in the game, and which functions take the most time in 5 seconds. Each can make the game slower for a moment, so they only run when you press them.
+- It says "keeps growing", not "leak": a store that fills up on purpose looks the same. A number that Studio doesn't give is shown as "not measured", never as 0.
+- **Errors that didn't fit are counted.** A playtest with thousands of errors says how many were left out, and nothing is shown twice. This works without the setting.
+
 ## 2.1.0 (2026-12-25)
 
 The first release with a number of its own. Compared with the first version on GitHub:
