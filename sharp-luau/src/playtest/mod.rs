@@ -4,4 +4,6 @@
 //! fixed amount of room, `trend` says of each one whether it keeps growing, and `report` makes findings and a summary.
 //! Nothing here calls growth a leak, because a game can fill something up on purpose.
 
+pub mod recording;
+pub mod report;
 pub mod trend;

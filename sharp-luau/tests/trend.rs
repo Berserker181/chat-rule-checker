@@ -195,3 +195,14 @@ fn says_how_much_it_grows() {
     let trend = answer(&Series { values, repeats, ..Series::default() }, |_| ());
     assert_eq!((trend.answer, trend.per_repeat), (Answer::Suspicious, Some(5.0)), "{trend:?}");
 }
+
+#[test]
+fn growth_that_goes_on_between_repeats_is_not_blamed_on_them() {
+    for seed in 0..200 {
+        let grows = Series { repeats: series("rounds, clean", seed).repeats, ..series("grows", seed) };
+        let trend = answer(&grows, |_| ());
+        assert_eq!((trend.answer, trend.per_repeat), (Answer::Suspicious, None), "{seed}");
+        let without = answer(&Series { quiet: vec![], ..grows }, |_| ());
+        assert_eq!(without.answer, Answer::TooLittle, "{seed}");
+    }
+}

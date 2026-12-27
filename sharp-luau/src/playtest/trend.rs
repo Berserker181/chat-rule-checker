@@ -171,13 +171,17 @@ fn left_by_each(points: &[Point], repeats: &[f64], least: f64) -> Option<f64> {
     let end = points.last()?.at;
     let mut times: Vec<_> = repeats.iter().copied().filter(|at| *at >= points[0].at && *at < end).collect();
     times.sort_by(f64::total_cmp);
-    let mut after = Vec::new();
+    let lowest = |from, to| between(points, from, to).iter().map(|point| point.low).min_by(f64::total_cmp);
+    let (mut after, mut between_them) = (Vec::new(), Vec::new());
     for (index, at) in times.iter().enumerate() {
         let next = times.get(index + 1).copied().unwrap_or(end);
         // Cleaning up takes a moment, so only the second half before the next one counts.
-        let part = between(points, f64::midpoint(*at, next), next);
-        if let Some(low) = part.iter().map(|point| point.low).min_by(f64::total_cmp) {
-            after.push(low);
+        let half = f64::midpoint(*at, next);
+        after.extend(lowest(half, next));
+        let last_quarter = f64::midpoint(half, next);
+        if let (Some(before), Some(later)) = (lowest(half, last_quarter), lowest(last_quarter, next)) {
+            // As much as it would be from one repeat to the next.
+            between_them.push(4.0 * (later - before));
         }
     }
     if after.len() <= FEWEST_REPEATS {
@@ -191,6 +195,8 @@ fn left_by_each(points: &[Point], repeats: &[f64], least: f64) -> Option<f64> {
     let is_growing = each > 0.0
         && in_all > least.max(ABOVE_NOISE * noise)
         && share(&steps) >= RISING
+        // What also rises when nothing happens isn't left by what happens.
+        && middle(between_them) < 0.5 * each
         && share(&steps[steps.len() / 2..]) >= RISING
         && mean(&steps[steps.len() / 2..]) >= STILL * mean(&steps);
     is_growing.then_some(each)

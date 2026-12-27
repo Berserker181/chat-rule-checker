@@ -222,6 +222,11 @@ impl Server {
         Self { steps, ..self }
     }
 
+    /// Roughly how many bytes the measurements of playtests take.
+    pub fn playtest_size(&self) -> usize {
+        self.playtests.lock().unwrap_or_else(PoisonError::into_inner).size()
+    }
+
     /// Answers requests until one asks to stop. `tell` gets a line for people after each check.
     pub fn run(&self, listeners: &[TcpListener], tell: impl Fn(&str) + Sync) {
         std::thread::scope(|scope| {
@@ -664,7 +669,7 @@ fn item(item: &Json) -> Option<Json> {
     let name = item.get("rule")?.text()?;
     let rule = RULES.iter().find(|rule| rule.name == name)?;
     let mut entries = about(rule, item.get("where")?.text()?);
-    for name in ["object", "script", "text", "line", "code", "note"] {
+    for name in ["object", "script", "text", "line", "code", "note", "measured"] {
         if let Some(value) = item.get(name) {
             entries.push((name.to_owned(), value.clone()));
         }

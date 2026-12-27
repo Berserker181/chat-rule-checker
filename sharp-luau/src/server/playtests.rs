@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{refuse, Answer, MISSING};
 use crate::json::{map, Json};
+use crate::playtest::recording::Recording;
+use crate::playtest::report::report;
 
 /// From one playtest, until somebody asks. A script that fails in every frame must not fill the memory.
 const MOST_EVENTS: usize = 500;
@@ -94,6 +96,9 @@ struct Sender {
     told: Counts,
     /// What was too much here.
     dropped: Counts,
+    /// What it measured. Kept apart from the news, so that neither can push out the other.
+    recording: Recording,
+    looked: Seen,
 }
 
 impl Sender {
@@ -106,6 +111,11 @@ impl Sender {
         }
         // News that had to be sent again can be older than what is there. The sort leaves what has no number as it is.
         self.events.sort_by_key(|event| event.get("number").and_then(Json::index));
+        for look in body.get("looks").and_then(Json::list).unwrap_or_default() {
+            if look.get("number").and_then(Json::index).is_some_and(|number| self.looked.add(number)) {
+                self.recording.hear(look);
+            }
+        }
         if let Some(Json::Map(left)) = body.get("left") {
             for (rule, count) in left.iter().take(MOST_SENDERS) {
                 // It is a sum, so an older message can't make it smaller.
@@ -216,7 +226,7 @@ impl Playtests {
         if let (Some(window), From::Process(process)) = (window, &asker) {
             self.meet(window, *process);
         }
-        let (mut mine, mut left, mut unclear) = (Vec::new(), Vec::new(), 0);
+        let (mut mine, mut left, mut unclear, mut playtest) = (Vec::new(), Vec::new(), 0, None);
         for news in &mut self.news {
             let is_mine = match (&news.from, &asker) {
                 (From::Process(from), From::Process(asker)) => from.is(*asker),
@@ -230,17 +240,35 @@ impl Playtests {
             };
             let is_unclear = self.windows.iter().any(fits_other);
             for sender in &mut news.senders {
+                let recording = std::mem::take(&mut sender.recording);
                 let (events, missing) = (std::mem::take(&mut sender.events), sender.missing());
                 if is_unclear {
                     unclear += events.len() + missing.values().sum::<usize>();
                     continue;
                 }
                 mine.extend(events);
+                if !recording.is_empty() {
+                    let past = body.get("past").and_then(Json::list);
+                    let (found, summary) = report(&recording, sender.at, body.get("limits"), past);
+                    mine.extend(found);
+                    playtest = Some(summary);
+                }
                 left.extend(missing.iter().map(|(rule, count)| {
                     map([("at", sender.at.into()), ("rule", rule.as_str().into()), ("count", (*count).into())])
                 }));
             }
         }
-        Ok(map([("events", Json::List(mine)), ("left", Json::List(left)), ("unclear", unclear.into())]))
+        let Json::Map(mut answer) =
+            map([("events", Json::List(mine)), ("left", Json::List(left)), ("unclear", unclear.into())])
+        else {
+            unreachable!("it is a map")
+        };
+        answer.extend(playtest.map(|playtest| ("playtest".into(), playtest)));
+        Ok(Json::Map(answer))
+    }
+
+    /// Roughly how many bytes the measurements take.
+    pub fn size(&self) -> usize {
+        self.news.iter().flat_map(|news| &news.senders).map(|sender| sender.recording.size()).sum()
     }
 }
