@@ -1389,14 +1389,18 @@ do
 		check(edit)
 		play(edit, function(studio)
 			studio.button.Click.fire()
-			for _, bad in { "refused", "{", "[]", '{"Functions":[1,{"TotalDuration":"x"}]}' } do
+			for _, bad in { "refused", "{", "[]", '{"Functions":[1,{"TotalDuration":"x"}]}', '{"Functions":[{"Source":"ServerScriptService.Main","TotalDuration":3}]}' } do
 				studio.profile = bad
 				studio.press("Measure scripts for 5 seconds", nil, 20)
 				studio.find("Studio didn't tell which scripts were busy.")
 				equal(studio.profiling, 0, bad)
 				equal(studio.services.ScriptProfilerService.OnNewData.count(), 0, bad)
 			end
-			studio.profile = '{"Functions":[{"Source":"user_X.rbxmx.Plugin","Name":"look","Line":3,"TotalDuration":100},{"Source":"ServerScriptService.Main","Name":"step","Line":2,"TotalDuration":300}]}'
+			-- As the real Studio tells it: a function's time has that of the functions it calls in it. Only `Duration`, the
+			-- time of a node itself, adds up to all.
+			studio.profile = '{"Nodes":[{"TotalDuration":0.8,"Duration":0},{"TotalDuration":0.8,"Duration":0.2},{"TotalDuration":0.6,"Duration":0.6},{"TotalDuration":0.2,"Duration":0.2}],'
+				.. '"Functions":[{"Name":"Main","Line":0,"TotalDuration":0.8},{"Source":"ServerScriptService.Main","Line":7,"TotalDuration":0.8},'
+				.. '{"Source":"ServerScriptService.Main","Name":"step","Line":2,"TotalDuration":0.6},{"Source":"user_X.rbxmx.Plugin","Name":"look","Line":3,"TotalDuration":0.2}]}'
 			studio.press("Measure scripts for 5 seconds", nil, 20)
 			studio.find("Done.")
 			equal(studio.profiling, 0)
@@ -1406,7 +1410,8 @@ do
 			studio.unloading.fire()
 			equal(studio.profiling, 0, "after the end")
 		end)
-		edit.press("75%: step, ServerScriptService.Main, line 2")
+		edit.find("80%: a function without a name, ServerScriptService.Main, line 7")
+		edit.press("60%: step, ServerScriptService.Main, line 2")
 		equal(edit.opened, "Main:2")
 		equal(edit.sees("user_X"), false)
 		finish(edit)

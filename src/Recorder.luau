@@ -380,12 +380,19 @@ function Recorder.start(cleaner: Cleaner.Cleaner, send: (look: Look) -> (), isPl
 					data = text
 				end
 			end)
-			mine:add(function()
-				profiler:ServerStop()
-			end)
+			local isOn = false
+			local function stop()
+				if isOn then
+					isOn = false
+					profiler:ServerStop()
+				end
+			end
+			mine:add(stop)
 			profiler:ServerStart(PROFILE_RATE)
+			isOn = true
 			task.wait(PROFILE_SECONDS)
-			profiler:ServerRequestData()
+			-- Studio tells what it measured when it stops.
+			stop()
 			local started = os.clock()
 			while running and not data and os.clock() - started < PATIENCE do
 				task.wait(0.1)
@@ -410,11 +417,19 @@ end
 -- Roblox, so anything else than expected gives an empty list.
 function Recorder.slowest(data: any): { any }
 	local slow, all = {}, 0
-	for _, func in if type(data) == "table" and type(data.Functions) == "table" then data.Functions else {} do
+	local function list(name: string): { any }
+		return if type(data) == "table" and type(data[name]) == "table" then data[name] else {}
+	end
+	-- The time of a function has that of the functions it calls in it, so adding those up would count much of it twice.
+	for _, node in list("Nodes") do
+		if type(node) == "table" and isNumber(node.Duration) then
+			all += node.Duration
+		end
+	end
+	for _, func in list("Functions") do
 		if type(func) ~= "table" or not isNumber(func.TotalDuration) then
 			continue
 		end
-		all += func.TotalDuration
 		local source = if type(func.Source) == "string" then func.Source else ""
 		local place = string.match(source, "^([%a]+)%.")
 		-- Plugins are "user_Name.rbxmx.Script" or "cloud_1234.Script", and Roblox's own code isn't in a service of the game.
@@ -429,7 +444,8 @@ function Recorder.slowest(data: any): { any }
 		if index > MOST_FUNCTIONS or all <= 0 then
 			table.remove(slow, index)
 		else
-			slow[index].share = slow[index].time / all
+			-- A function that calls itself can be counted more than once.
+			slow[index].share = math.min(1, slow[index].time / all)
 			slow[index].time = nil
 		end
 	end
