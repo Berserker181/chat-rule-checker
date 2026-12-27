@@ -3846,6 +3846,7 @@ local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats") :: any
 
 local Cleaner = CleanerModule
+local Paths = PathsModule
 
 local Recorder = {}
 
@@ -4106,8 +4107,10 @@ function Recorder.start(cleaner: any, send: (look: Look) -> (), isPlayed: (() ->
 		end)
 		for name, tag in TAGS do
 			note(name, function()
-				-- Without this the answer is 0, and that isn't true.
-				return if Stats.MemoryTrackingEnabled then Stats:GetMemoryUsageMbForTag((Enum.DeveloperMemoryTag :: any)[tag]) else nil
+				-- 0 means that Studio doesn't know it (yet): each of them always needs some. In tests with several players
+				-- the server's side told 0 all the time.
+				local size = Stats:GetMemoryUsageMbForTag((Enum.DeveloperMemoryTag :: any)[tag])
+				return if size ~= 0 then size else nil
 			end)
 		end
 		note("effects", function()
@@ -4189,7 +4192,7 @@ function Recorder.start(cleaner: any, send: (look: Look) -> (), isPlayed: (() ->
 		for _, host in (result :: any).Children do
 			for _, class in if type(host) == "table" and type(host.Children) == "table" then host.Children else {} do
 				if #parts < MOST_PARTS and type(class) == "table" and isNumber(class.Size) then
-					table.insert(parts, { script = string.sub(tostring(host.Name), 1, LONGEST_TEXT), class = string.sub(tostring(class.Name), 1, LONGEST_TEXT), count = class.Size })
+					table.insert(parts, { script = string.sub(Paths.original(tostring(host.Name)), 1, LONGEST_TEXT), class = string.sub(tostring(class.Name), 1, LONGEST_TEXT), count = class.Size })
 				end
 			end
 		end
@@ -4220,11 +4223,19 @@ function Recorder.start(cleaner: any, send: (look: Look) -> (), isPlayed: (() ->
 					data = text
 				end
 			end)
-			mine:add(function()
-				profiler:ServerStop()
-			end)
+			local isOn = false
+			local function stop()
+				if isOn then
+					isOn = false
+					profiler:ServerStop()
+				end
+			end
+			mine:add(stop)
 			profiler:ServerStart(PROFILE_RATE)
+			isOn = true
 			task.wait(PROFILE_SECONDS)
+			-- In this order the real Studio told it, during the second call.
+			stop()
 			profiler:ServerRequestData()
 			local started = os.clock()
 			while running and not data and os.clock() - started < PATIENCE do
@@ -4250,11 +4261,19 @@ end
 -- Roblox, so anything else than expected gives an empty list.
 function Recorder.slowest(data: any): { any }
 	local slow, all = {}, 0
-	for _, func in if type(data) == "table" and type(data.Functions) == "table" then data.Functions else {} do
+	local function list(name: string): { any }
+		return if type(data) == "table" and type(data[name]) == "table" then data[name] else {}
+	end
+	-- The time of a function has that of the functions it calls in it, so adding those up would count much of it twice.
+	for _, node in list("Nodes") do
+		if type(node) == "table" and isNumber(node.Duration) then
+			all += node.Duration
+		end
+	end
+	for _, func in list("Functions") do
 		if type(func) ~= "table" or not isNumber(func.TotalDuration) then
 			continue
 		end
-		all += func.TotalDuration
 		local source = if type(func.Source) == "string" then func.Source else ""
 		local place = string.match(source, "^([%a]+)%.")
 		-- Plugins are "user_Name.rbxmx.Script" or "cloud_1234.Script", and Roblox's own code isn't in a service of the game.
@@ -4269,7 +4288,8 @@ function Recorder.slowest(data: any): { any }
 		if index > MOST_FUNCTIONS or all <= 0 then
 			table.remove(slow, index)
 		else
-			slow[index].share = slow[index].time / all
+			-- A function that calls itself can be counted more than once.
+			slow[index].share = math.min(1, slow[index].time / all)
 			slow[index].time = nil
 		end
 	end
@@ -6211,7 +6231,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 					controls.text(Report.slowText(slow), card, 200 + index)
 				end
 			end
-			controls.small("From samples, so short functions can be missing.", card, 300)
+			controls.small("Each with the functions that it calls. From samples, so short ones can be missing.", card, 300)
 		end
 		controls.quiet(if showsNumbers then "Hide the numbers" else "Show the numbers", card, 301, function()
 			showsNumbers = not showsNumbers
@@ -7119,7 +7139,7 @@ local WINDOW = {
 local LIMITS = {
 	{ name = "frame", text = "Time per frame in milliseconds (16.7 is 60 frames per second)" },
 	{ name = "memory", text = "Memory in MB (with Studio's own)" },
-	{ name = "instances", text = "Objects" },
+	{ name = "instances", text = "Objects (with Studio's own)" },
 	{ name = "draw.calls", text = "Draw calls" },
 }
 -- The names are those of sharp-luau/src/own/profiles.

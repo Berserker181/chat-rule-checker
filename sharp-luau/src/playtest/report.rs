@@ -310,13 +310,13 @@ fn place(side: &str) -> String {
     format!("Your playtest ({side})")
 }
 
-/// What is left behind each time, and what grows while nobody plays.
 /// Whether it is the game if this number grows, and not Studio. The objects of a player's side rose by 2 per second in
 /// the real Studio while nothing happened, and those of the server stood still.
 fn is_of_the_game(side: &str, name: &str) -> bool {
     name != STUDIO_MEMORY && (name != "instances" || side == "server")
 }
 
+/// What is left behind each time, and what grows while nobody plays.
 fn growing(side: &Judged, recording: &Recording, tell: &mut impl FnMut(Finding, &str, &str)) {
     let grows = side
         .trends
