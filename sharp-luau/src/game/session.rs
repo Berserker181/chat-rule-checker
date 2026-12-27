@@ -45,6 +45,7 @@ use crate::room::Mode;
 use crate::ways::Need;
 
 mod about;
+pub mod uses;
 #[cfg(test)]
 mod each_kind;
 
@@ -130,6 +131,31 @@ enum Job {
     Fix { findings: Vec<Finding>, budget: Arc<Budget>, reply: Sender<Result<Vec<Tried>, Stopped>> },
     Links { reply: Sender<Result<Links, Stopped>> },
     Facts { reply: Sender<Result<Vec<About>, Stopped>> },
+    Uses { ask: Question, names: uses::Names, budget: Arc<Budget>, reply: Sender<Result<Told, Stopped>> },
+}
+
+/// What somebody wants to know about the game of the last check.
+#[derive(Clone, Debug)]
+pub enum Question {
+    Uses(crate::uses::About),
+    /// The new place of a thing, or nothing if it goes away.
+    Moved(crate::uses::Thing, Option<Vec<Arc<str>>>),
+    Behind(Vec<usize>),
+    Ahead(usize),
+    Around(usize),
+    At(usize, u32),
+}
+
+/// The answer to each [`Question`].
+#[derive(Clone, Debug)]
+pub enum Told {
+    Uses(crate::uses::Uses),
+    Moved(uses::Moved),
+    /// Each script with the one through which it is reached.
+    Behind(Vec<(usize, usize)>),
+    Ahead(Vec<usize>),
+    Around(uses::Around),
+    At(Option<crate::uses::read::Found>),
 }
 
 /// One game that is checked again and again.
@@ -188,6 +214,40 @@ impl Session {
             return None;
         }
         self.ask(|reply| Job::Facts { reply }).ok()
+    }
+
+    /// Answers a question about the game of the last check.
+    pub fn tell(&mut self, ask: Question, names: &uses::Names, budget: &Arc<Budget>) -> Result<Told, Stopped> {
+        if self.jobs.is_none() || self.is_astray {
+            return Err(Stopped::Cancelled);
+        }
+        self.ask(|reply| Job::Uses { ask, names: names.clone(), budget: budget.clone(), reply })
+    }
+
+    /// Checks the game as it would be with other scripts, does something with it, and goes back. Nothing outside of the
+    /// session changes.
+    pub fn as_if<T>(
+        &mut self,
+        items: Vec<Item>,
+        budget: &Arc<Budget>,
+        work: impl FnOnce(&mut Self, Answer) -> Result<T, Stopped>,
+    ) -> Result<T, Stopped> {
+        let (now, numbers) = self.last.clone();
+        if std::mem::replace(&mut self.is_astray, true) {
+            self.look(now.clone(), numbers.clone(), budget.clone())?;
+        }
+        let answer = self.look(items, numbers.clone(), budget.clone())?;
+        self.is_astray = false;
+        let result = work(self, answer);
+        self.is_astray = true;
+        self.look(now, numbers, budget.clone())?;
+        self.is_astray = false;
+        result
+    }
+
+    /// The scripts of the last check.
+    pub fn items(&self) -> &[Item] {
+        &self.last.0
     }
 
     /// Checks the game with the new texts of some scripts.
@@ -381,10 +441,22 @@ impl<'a> Index<'a> {
                 Job::Check { items, numbers, budget, reply } => _ = reply.send(self.check(items, numbers, &budget)),
                 Job::Fix { findings, budget, reply } => _ = reply.send(self.check_fixes(&findings, &budget)),
                 Job::Facts { reply } => _ = reply.send(self.facts().ok_or(Stopped::Cancelled)),
+                Job::Uses { ask, names, budget, reply } => _ = reply.send(self.tell(&ask, &names, &budget)),
                 Job::Links { reply } => _ = reply.send(self.links().ok_or(Stopped::Cancelled)),
             }
             job = jobs.recv().ok()?;
         }
+    }
+
+    fn tell(&self, ask: &Question, names: &uses::Names, budget: &Arc<Budget>) -> Result<Told, Stopped> {
+        Ok(match ask {
+            Question::Uses(about) => Told::Uses(self.uses(about, names, budget)?),
+            Question::Moved(thing, to) => Told::Moved(self.moved(thing, to.as_deref(), names, budget)?),
+            Question::Behind(scripts) => Told::Behind(self.behind(scripts)),
+            Question::Ahead(script) => Told::Ahead(self.ahead(*script)),
+            Question::Around(script) => Told::Around(self.around(*script)),
+            Question::At(script, at) => Told::At(self.stands_at(*script, *at, names)),
+        })
     }
 
     /// Is there no more room for these, or too much that nobody needs?
@@ -649,7 +721,7 @@ impl<'a> Index<'a> {
             let learned = match &told {
                 Some(told) if **told == new => told.clone(),
                 _ => {
-                    news.told.push(Told { number: item.number, was: at.zip(told), is: self.entries.len() });
+                    news.told.push(Tells { number: item.number, was: at.zip(told), is: self.entries.len() });
                     Arc::new(new)
                 }
             };
@@ -712,7 +784,7 @@ impl<'a> Index<'a> {
         } else {
             // First without what follows from the whole game.
             let mut own: Set<Cell> = Set::default();
-            for Told { number, was, is } in &told {
+            for Tells { number, was, is } in &told {
                 let is = &self.entries[*is].learned;
                 let marks =
                     vec![0; is.file.records.len().max(was.as_ref().map_or(0, |(_, was)| was.file.records.len()))];
@@ -722,7 +794,7 @@ impl<'a> Index<'a> {
             let has_same_scripts = gone.is_empty() && was_at.iter().all(Option::is_some);
             // What follows from the game is kept by the position of each function.
             let has_same = |what: fn(&Learned, &Learned) -> bool| {
-                let is_same = |told: &Told| {
+                let is_same = |told: &Tells| {
                     let was = told.was.as_ref().map(|(_, was)| was);
                     was.is_some_and(|was| what(was, &self.entries[told.is].learned))
                 };
@@ -970,7 +1042,7 @@ fn asks_any(asked: &[Cell], cells: &Set<Cell>) -> bool {
 }
 
 /// A script that tells something else than before.
-struct Told<'a> {
+struct Tells<'a> {
     number: usize,
     /// Its position and what it told before, if it was there.
     was: Option<(usize, Arc<Learned<'a>>)>,
@@ -981,7 +1053,7 @@ struct Told<'a> {
 /// What is different from the last time.
 #[derive(Default)]
 struct News<'a> {
-    told: Vec<Told<'a>>,
+    told: Vec<Tells<'a>>,
     /// The scripts that aren't there any more: number, position, and what they told.
     gone: Vec<(usize, usize, Arc<Learned<'a>>)>,
     /// For each script now, its position before.

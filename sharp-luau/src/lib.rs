@@ -55,6 +55,7 @@ pub mod told;
 pub mod types;
 #[cfg(feature = "ulua")]
 pub mod ulua;
+pub mod uses;
 pub mod value;
 pub mod vm;
 pub mod ways;

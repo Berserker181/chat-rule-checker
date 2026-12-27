@@ -126,6 +126,8 @@ pub const TIE: Step = Step { name: "tie", reads: GIVES | LOADS, makes: KNOT };
 pub const FOLLOWS: Kinds = KNOWN.reads | PROTECT.reads | TIE.reads;
 /// Counting who needs whom, for somebody who asks.
 pub const COUNTS: Step = Step { name: "counts", reads: LOADS | KNOT, makes: 0 };
+/// Finding where something is used, for somebody who asks.
+pub const USES: Step = Step { name: "uses", reads: LOADS | GIVES, makes: 0 };
 /// The checks of one script.
 pub const CHECK: Step = Step {
     name: "check",
