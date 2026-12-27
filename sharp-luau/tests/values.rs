@@ -270,3 +270,42 @@ fn only_the_interpreter_calculates() {
     });
     assert_eq!(found, ["42", "\"n42\"", "42", "42", "42", "42"]);
 }
+
+/// After `local ok, data = load()`, what one of the results is says something about the others.
+#[test]
+fn results_belong_together() {
+    let load = "local function load(id)\n\tif id == nil then return false, 'no id' end\n\tif id > 5 then return false, 'too large' end\n\treturn true, { name = 'x' }\nend\n";
+    let with = |rest: &str| format!("{load}{rest}");
+    let scripts = [
+        "local ok, data = load(id())\nprint(ok) --> true or false\nprint(data) --> \"no id\" or \"too large\" or a table\nif ok then\n\tprint(data) --> a table\nelse\n\tprint(data) --> \"no id\" or \"too large\"\nend\nprint(data) --> \"no id\" or \"too large\" or a table",
+        "local ok, data = load(id())\nif not ok then\n\tprint(data) --> \"no id\" or \"too large\"\n\treturn\nend\nprint(data) --> a table",
+        // The other way round.
+        "local ok, data = load(id())\nif type(data) == 'string' then\n\tprint(ok) --> false\nend",
+        "local ok, data = load(id())\nif data == 'no id' then\n\tprint(ok) --> false\nend",
+        // One of them gets another value before the question.
+        "local ok, data = load(id())\nok = check()\nif ok then\n\tprint(data) --> \"no id\" or \"too large\" or a table\nend",
+        "local ok, data = load(id())\ndata = 5\nif ok then\n\tprint(data) --> 5\nend",
+        "local ok, data = load(id())\nif other() then data = nil end\nif ok then\n\tprint(data) --> nil or \"no id\" or \"too large\" or a table\nend",
+        // After both ways, both are possible again.
+        "local ok, data = load(id())\nif ok then print(data) --> a table\nelse other() end\nif not ok then\n\tprint(data) --> \"no id\" or \"too large\"\nend",
+        "local ok, data\nwhile other() do\n\tok, data = load(id())\n\tif ok then\n\t\tprint(data) --> a table\n\tend\nend\nif ok then\n\t-- What was there before the loop belongs to no call.\n\tprint(data) --> nil or \"no id\" or \"too large\" or a table\nend",
+        "local _, data = assert(load(id()))\nprint(data) --> a table",
+        "local ok, data = load(id())\nassert(ok, data)\nprint(data) --> a table",
+        "local function again(id) return load(id) end\nlocal ok, data = again(id())\nif ok then\n\tprint(data) --> a table\nend",
+        "local ok, data = load(id())\nlocal is = ok\nif is then\n\tprint(data) --> a table\nend",
+        "local ok, fine, data = pcall(load, id())\nif ok and fine then\n\tprint(data) --> a table\nend\nif not ok then\n\tprint(data) --> nil\n\tprint(fine) --> anything\nend",
+        "local ok, data = pcall(function() return 5 end)\nif not ok then return end\nprint(data) --> 5",
+        "local ok, data = pcall(unknown)\nprint(ok) --> true or false\nprint(data) --> anything",
+        "local pcall = other\nlocal ok, data = pcall(function() return 5 end)\nif ok then\n\tprint(data) --> anything\nend",
+        // Through a table it isn't followed.
+        "local all = { load(id()) }\nif all[1] then\n\tprint(all[2]) --> anything\nend",
+    ];
+    let scripts: Vec<String> = scripts.iter().map(|rest| with(rest)).collect();
+    holds(&scripts.iter().map(String::as_str).collect::<Vec<_>>());
+    holds(&[
+        "local function three()\n\tif other() then return 1, 'a', true end\n\tif other() then return 2, 'b', false end\n\treturn 3, 'c', nil\nend\nlocal a, b, c = three()\nif b == 'b' then\n\tprint(a) --> 2\n\tprint(c) --> false\nend\nif not c then\n\tprint(a) --> between 2 and 3\n\tprint(b) --> \"b\" or \"c\"\nend",
+        "local function find(id)\n\tif id then return nil, 'gone' end\n\treturn { id = 1 }\nend\nlocal data, problem = find(id())\nif problem then\n\tprint(data) --> nil\nelse\n\tprint(data) --> a table\nend",
+        // Too many of them are put together, but a yes and a no stay apart.
+        "local function many(n)\n\tif n == 1 then return true, 1 end\n\tif n == 2 then return true, 2 end\n\tif n == 3 then return true, 3 end\n\tif n == 4 then return true, 4 end\n\tif n == 5 then return true, 5 end\n\tif n == 6 then return true, 6 end\n\treturn false, 'x'\nend\nlocal ok, n = many(id())\nif ok then\n\tprint(n) --> between 1 and 6\nelse\n\tprint(n) --> \"x\"\nend",
+    ]);
+}

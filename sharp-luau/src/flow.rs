@@ -28,6 +28,10 @@ use crate::room::{
 };
 use crate::told::{tells, Fact};
 
+mod results;
+
+use results::{both, follow_links, join_links, outside, unlink, Case, Link, Returns};
+
 /// What is known at one place.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Known {
@@ -36,6 +40,8 @@ struct Known {
     /// The last table that was made at each place, if everybody who has it is known. Every other table that comes from
     /// the same place is [`What::Open`].
     tables: Vec<(u32, Rc<Shape>)>,
+    /// Which variables got their values together.
+    links: Vec<Link>,
     /// A run only comes here if a module gives something else than it does now. Then what modules give doesn't count.
     is_doubtful: bool,
 }
@@ -145,6 +151,7 @@ fn join(one: &State, other: &State, wide: bool) -> State {
     for (site, shape) in other.tables.iter().filter(|(site, _)| one.table(*site).is_none()) {
         both.put(*site, shape.clone());
     }
+    both.links = join_links(&one.links, &other.links);
     let mut both = Rc::new(both);
     leak(&mut both, &mut lost);
     both
@@ -464,49 +471,6 @@ struct Found {
     gives: Vec<(Span, Value)>,
     /// For each spot, whether it is a [doubtful](Known::is_doubtful) one.
     doubtful: Vec<bool>,
-}
-
-/// What a function returns: the first results, and all the others.
-#[derive(Clone, PartialEq, Debug)]
-struct Returns {
-    first: [Value; RESULTS],
-    rest: Value,
-}
-
-impl Returns {
-    fn all(value: Value) -> Self {
-        Self { first: std::array::from_fn(|_| value.clone()), rest: value }
-    }
-    fn get(&self, number: usize) -> &Value {
-        self.first.get(number).unwrap_or(&self.rest)
-    }
-    fn with(&self, other: &Self, wide: bool) -> Self {
-        let both = |a: &Value, b: &Value| both(a, b, wide);
-        Self {
-            first: std::array::from_fn(|at| both(&self.first[at], &other.first[at])),
-            rest: both(&self.rest, &other.rest),
-        }
-    }
-    fn is_none(&self) -> bool {
-        self.first[0].is_none()
-    }
-}
-
-fn both(a: &Value, b: &Value, wide: bool) -> Value {
-    let mut lost = Vec::new();
-    match a.kinds {
-        0 => b.clone(),
-        _ if wide => a.widen(b, &mut lost),
-        _ => a.join(b, &mut lost),
-    }
-}
-
-/// A value in another function, which doesn't know the tables of this one.
-fn outside(mut value: Value) -> Value {
-    if value.can(TABLE) && matches!(value.what, What::Site(_) | What::Fresh(_) | What::Fixed(_)) {
-        value.what = What::Open;
-    }
-    value
 }
 
 /// What is known about a function from the others.
@@ -1040,7 +1004,7 @@ impl<'t, 'p> Walk<'t, 'p> {
             }
         }
         if ends.last().is_some_and(Option::is_some) {
-            returns = returns.with(&Returns::all(Value::kinds(NIL)), false);
+            returns = returns.with(&Returns::one(std::array::from_fn(|_| Value::kinds(NIL)), Value::kinds(NIL)), false);
         }
         found.returns = Some(returns);
         let mut next = 0;
@@ -1054,12 +1018,21 @@ impl<'t, 'p> Walk<'t, 'p> {
 
     fn returned(&self, values: &[Expr], state: &State) -> Returns {
         let mut lost = Vec::new();
-        let mut results = Returns::all(Value::kinds(NIL));
+        // "return load()" gives everything on.
+        if let [Expr { kind: ExprKind::Call(call), .. }] = values {
+            if self.worked_out(call, 0, state).is_none() {
+                if let Some(returns) = self.results(call, state) {
+                    return returns.given();
+                }
+            }
+        }
+        let mut first: Case = std::array::from_fn(|_| Value::kinds(NIL));
+        let mut rest = Value::kinds(NIL);
         let count = values.len();
         for (at, value) in values.iter().enumerate() {
             let result = match &value.kind {
                 _ if at >= RESULTS => {
-                    results.rest = Value::ALL;
+                    rest = Value::ALL;
                     break;
                 }
                 ExprKind::Table(_) if count == 1 => {
@@ -1070,15 +1043,15 @@ impl<'t, 'p> Walk<'t, 'p> {
                 _ if count == 1 => self.fresh(self.value(value, state, &mut lost), state),
                 _ => outside(self.value(value, state, &mut lost)),
             };
-            results.first[at] = result.given();
+            first[at] = result.given();
             if at + 1 == count && value.is_multi() {
                 (at + 1..RESULTS).for_each(|more| {
-                    results.first[more] = outside(self.further(value, more - at, state)).given();
+                    first[more] = outside(self.further(value, more - at, state)).given();
                 });
-                results.rest = Value::ALL;
+                rest = Value::ALL;
             }
         }
-        results
+        Returns::one(first, rest)
     }
 
     /// A table that leaves its function. If nothing else leads to it, whoever gets it is the only one who has it.
@@ -1155,7 +1128,10 @@ impl<'t, 'p> Walk<'t, 'p> {
                 }
                 is_possible = is_possible && !value.is_none();
                 match place {
-                    Err(variable) => set(&mut state, variable, value),
+                    Err(variable) => {
+                        is_possible = self.follow(&mut state, variable, &value) && is_possible;
+                        set(&mut state, variable, value);
+                    }
                     Ok((site, key)) => {
                         let mut shape = state.table(site).expect("it was there before").clone();
                         Rc::make_mut(&mut shape).set(key, value);
@@ -1178,6 +1154,28 @@ impl<'t, 'p> Walk<'t, 'p> {
             }
         }
         is_possible.then_some(state)
+    }
+
+    /// What follows for the variables that got their values together with this one. Tells whether that is possible.
+    fn follow(&self, state: &mut State, variable: u32, value: &Value) -> bool {
+        if value.is_none() {
+            return true;
+        }
+        let mut is_possible = true;
+        for (other, allowed) in follow_links(state, variable, value) {
+            let before = self.get(state, other);
+            if before.is_none() {
+                continue;
+            }
+            let value = before.meet(&allowed);
+            if value.is_none() && self.borrowed[other as usize] {
+                Rc::make_mut(state).is_doubtful = true;
+                continue;
+            }
+            is_possible = is_possible && !value.is_none();
+            set(state, other, value);
+        }
+        is_possible
     }
 
     /// The table that is followed, and the name of the field in it.
@@ -1334,10 +1332,40 @@ impl<'t, 'p> Walk<'t, 'p> {
                 more.push(value);
             }
         }
+        let link = self.link(numbers.clone(), state);
         for (number, value) in numbers.zip(values.into_iter().chain(more)) {
-            set(state, self.paths.changes[number].variable, value);
+            let variable = self.paths.changes[number].variable;
+            unlink(state, variable);
+            set(state, variable, value);
+        }
+        if let Some(link) = link {
+            Rc::make_mut(state).links.push(link);
         }
         leak(state, &mut lost);
+    }
+
+    /// The variables that get several results of the same call.
+    fn link(&self, numbers: std::ops::Range<usize>, state: &State) -> Option<Link> {
+        let last = numbers.clone().last().filter(|_| numbers.len() > 1)?;
+        let Given::Further(Expr { kind: ExprKind::Call(call), .. }, _) = self.code.given[last] else { return None };
+        if self.worked_out(call, 0, state).is_some() {
+            return None;
+        }
+        let returns = self.results(call, state)?;
+        let mut variables = Vec::new();
+        for number in numbers {
+            let result = match self.code.given[number] {
+                Given::Value(Expr { kind: ExprKind::Call(other), .. }) if std::ptr::eq(&**other, &**call) => 0,
+                Given::Further(_, result) if result < RESULTS => result as u8,
+                _ => continue,
+            };
+            let variable = self.paths.changes[number].variable;
+            variables.retain(|(other, _)| *other != variable);
+            if is_own(&self.ast.locals[variable as usize]) {
+                variables.push((variable, result));
+            }
+        }
+        Link::new(&returns, variables)
     }
 
     fn act(&self, act: Act<'t>, state: &mut State, found: &mut Option<&mut Found>) {
@@ -1543,7 +1571,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         if let Some(value) = self.worked_out(call, number, state) {
             return value;
         }
-        self.result(call, &State::default(), number, &mut Vec::new())
+        self.results(call, state).map_or(Value::ALL, |returns| outside(returns.get(number).clone()))
     }
 
     /// `a + b` and the like. What is known exactly, the interpreter works out.
@@ -1861,16 +1889,46 @@ impl<'t, 'p> Walk<'t, 'p> {
         value
     }
 
-    /// What a function of this script returns.
-    fn result(&self, call: &Call, state: &State, number: usize, lost: &mut Vec<u32>) -> Value {
+    /// What a call returns, if that is known: the results of a function of this script, or what "pcall" and "assert"
+    /// make of them.
+    fn results(&self, call: &Call, state: &State) -> Option<Returns> {
         if call.method.is_some() {
-            return Value::ALL;
+            return None;
         }
-        let What::Function(id) = self.value(&call.func, state, lost).what else { return Value::ALL };
+        let ExprKind::Global(name) = &call.func.kind else {
+            return self.returns_of(&self.value(&call.func, state, &mut Vec::new()));
+        };
+        if self.acts.replaced.contains(&**name) {
+            return None;
+        }
+        match (&**name, &call.args[..]) {
+            ("pcall" | "xpcall", [function, ..]) => {
+                let function = self.value(function, state, &mut Vec::new());
+                let returns = self.returns_of(&function).unwrap_or(Returns::one(Case::from([const { Value::ALL }; RESULTS]), Value::ALL));
+                if returns.is_none() {
+                    return Some(returns);
+                }
+                // The message of an error can be anything, also nil.
+                let rest = || if &**name == "pcall" { Value::kinds(NIL) } else { Value::ALL };
+                let fails = Returns::one([Value::bool(false), Value::ALL, rest(), rest()], rest());
+                Some(returns.after(&Value::bool(true)).with(&fails, false))
+            }
+            ("assert", [Expr { kind: ExprKind::Call(inner), .. }]) => Some(self.results(inner, state)?.that_hold()),
+            _ => None,
+        }
+    }
+
+    fn first_result(&self, call: &Call, state: &State) -> Value {
+        self.results(call, state).map_or(Value::ALL, |mut returns| std::mem::replace(&mut returns.first[0], Value::NONE))
+    }
+
+    /// What a function of this script returns.
+    fn returns_of(&self, function: &Value) -> Option<Returns> {
+        let What::Function(id) = function.what else { return None };
         let turns = self.turns.borrow();
-        let Some(turn) = turns.get(id as usize) else { return Value::ALL };
+        let turn = turns.get(id as usize)?;
         self.asked.borrow_mut().push(id as usize);
-        turn.returns.get(number).clone()
+        Some(turn.returns.clone())
     }
 
     /// What is in a table.
@@ -1910,13 +1968,14 @@ impl<'t, 'p> Walk<'t, 'p> {
             _ => None,
         };
         match (&call.func.kind, &call.method) {
-            (ExprKind::Local(_), None) => self.result(call, state, 0, lost),
+            (ExprKind::Local(_), None) => self.first_result(call, state),
             (ExprKind::Global(_), Some((method, _))) if &**method == "GetService" => {
                 named(call.args.first()).filter(|_| self.is_builtin(&call.func, "game")).map_or(Value::ALL, Value::new)
             }
             (ExprKind::Global(name), None) if !self.acts.replaced.contains(&**name) => {
                 match (&**name, &call.args[..]) {
                     ("tostring", [value]) => self.value(value, state, lost).shown(&self.calc),
+                    ("pcall" | "xpcall" | "assert", _) => self.first_result(call, state),
                     ("type" | "typeof", [_, ..]) => Value::kinds(TEXT),
                     ("tick" | "time", _) => Value::kinds(NUMBER),
                     ("require", [module]) => {

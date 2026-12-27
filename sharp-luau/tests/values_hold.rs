@@ -76,6 +76,11 @@ struct Writer {
     has_tables: bool,
     /// The interpreter should be able to work out some functions of this script, and what Luau's library gives.
     has_help: bool,
+    /// The script has much that goes through functions: results that belong together, variables and tables that inner
+    /// functions change, and functions that are handed over.
+    is_hard: bool,
+    /// The functions that give several results which belong together.
+    loads: Vec<String>,
     /// How many of the last variables the function has that is written now, if it is one of these.
     own: Option<usize>,
 }
@@ -301,17 +306,94 @@ impl Writer {
 
     fn block(&mut self, size: usize) {
         self.depth += 1;
-        let (names, functions) = (self.names.len(), self.functions.len());
+        let (names, functions, loads) = (self.names.len(), self.functions.len(), self.loads.len());
         for _ in 0..size {
             self.statement();
             self.check();
         }
         self.names.truncate(names);
         self.functions.truncate(functions);
+        self.loads.truncate(loads);
         self.depth -= 1;
     }
 
+    /// What a function does with several paths, of which each gives results that belong together.
+    fn load(&mut self) {
+        let name = format!("r{}", self.count);
+        self.count += 1;
+        let (one, two) = (self.new_name(), self.new_name());
+        self.line(&format!("local function {name}({one}, {two})"));
+        self.names.extend([one, two]);
+        self.depth += 1;
+        for _ in 0..1 + self.random.below(7) {
+            let first = self.random.one(&["true", "false", "nil", "1", "2", "'a'"]);
+            let (cond, second, third) = (self.condition(0), self.value(1), self.value(0));
+            self.line(&format!("if {cond} then return {first}, {second}, {third} end"));
+        }
+        let last = match (self.random.below(4), self.loads.is_empty()) {
+            (0, _) => String::new(),
+            (1, false) => {
+                let other = self.loads[self.random.below(self.loads.len())].clone();
+                format!("return {other}({})", self.value(0))
+            }
+            _ => format!("return {}, {}", self.random.one(&["true", "false", "nil"]), self.value(1)),
+        };
+        self.line(&last);
+        self.depth -= 1;
+        self.names.truncate(self.names.len() - 2);
+        self.line("end");
+        self.loads.push(name);
+    }
+
+    /// Asks for such results, and then looks at one of them because of another one.
+    fn use_load(&mut self) {
+        let name = self.loads[self.random.below(self.loads.len())].clone();
+        let (one, two) = (self.value(0), self.value(0));
+        let value = match self.random.below(6) {
+            0 => format!("pcall({name}, {one}, {two})"),
+            1 => format!("pcall(function() return {name}({one}) end)"),
+            2 => format!("assert({name}({one}, {two}))"),
+            _ => format!("{name}({one}, {two})"),
+        };
+        let is_new = self.names.len() < 3 || self.random.below(3) > 0;
+        let names: Vec<String> = (0..3).map(|_| if is_new { self.new_name() } else { self.name() }).collect();
+        if is_new && self.room < 3 {
+            return;
+        }
+        self.line(&format!("{}{} = {value}", if is_new { "local " } else { "" }, names.join(", ")));
+        if is_new {
+            self.room -= 3;
+            self.names.extend(names.iter().cloned());
+        }
+        if self.random.below(4) == 0 {
+            self.statement();
+        }
+        let (asked, shown) = (&names[self.random.below(3)], &names[self.random.below(3)]);
+        let cond = match self.random.below(6) {
+            0 => format!("not {asked}"),
+            1 => format!("{asked} == {}", self.random.one(&["1", "'a'", "nil", "false"])),
+            2 => format!("type({asked}) == '{}'", self.random.one(&["table", "number", "string"])),
+            3 => format!("{asked} and maybe()"),
+            _ => asked.clone(),
+        };
+        let place = self.places + 1;
+        self.places += 3;
+        self.line(&format!("if {cond} then\n\tcheck({place}, {shown})\nelse\n\tcheck({}, {shown})\nend", place + 1));
+        self.line(&format!("check({}, {shown})", place + 2));
+    }
+
+    fn harder(&mut self) {
+        match self.random.below(3) {
+            _ if self.loads.is_empty() => self.load(),
+            0 => self.load(),
+            _ => self.use_load(),
+        }
+    }
+
     fn statement(&mut self) {
+        if self.is_hard && self.random.below(3) == 0 {
+            return self.harder();
+        }
         if self.has_help && self.random.below(5) == 0 {
             if self.functions.is_empty() || self.random.below(3) == 0 {
                 return self.pure_function();
@@ -480,7 +562,7 @@ impl Writer {
     }
 }
 
-fn script(seed: u64, has_help: bool) -> String {
+fn script(seed: u64, kind: Kind) -> String {
     let random = Random((seed + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let mut writer = Writer {
         random,
@@ -493,7 +575,9 @@ fn script(seed: u64, has_help: bool) -> String {
         loops: 0,
         room: 60,
         has_tables: seed.is_multiple_of(2),
-        has_help,
+        has_help: kind == Kind::Interpreter,
+        is_hard: kind == Kind::Hard,
+        loads: Vec::new(),
         own: None,
     };
     for name in ["v0", "w0"] {
@@ -589,21 +673,34 @@ fn shorten(mut source: String, seed: u64) -> String {
 
 #[test]
 fn whatever_is_said_about_a_value_holds() {
-    values_hold(false);
+    values_hold(Kind::Plain);
 }
 
 /// The same for scripts in which the interpreter can work out much.
 #[test]
 fn whatever_the_interpreter_works_out_holds() {
-    values_hold(true);
+    values_hold(Kind::Interpreter);
 }
 
-fn values_hold(has_help: bool) {
+/// The same for scripts in which much goes through functions.
+#[test]
+fn whatever_goes_through_functions_holds() {
+    values_hold(Kind::Hard);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Plain,
+    Interpreter,
+    Hard,
+}
+
+fn values_hold(kind: Kind) {
     let number = |name: &str, or: u64| std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(or);
     let (rounds, seed) = (number("ROUNDS", 1_500), number("SEED", 1));
     let (mut count, mut known, mut counts) = (0, 0, Counts::default());
     for seed in seed..seed + rounds {
-        let source = script(seed, has_help);
+        let source = script(seed, kind);
         let errors = parse(source.as_bytes()).errors;
         assert!(errors.is_empty(), "{source}\n{errors:?}");
         let (more, more_known, done) = try_one(&source, seed).unwrap_or_else(|_| {
@@ -614,7 +711,7 @@ fn values_hold(has_help: bool) {
         counts.add(&done);
     }
     println!("{count} values in {rounds} scripts, something was known about {known} of them. {counts:?}");
-    if has_help {
+    if kind == Kind::Interpreter {
         let enough = 2 * rounds;
         assert!(counts.known > enough && counts.failed > enough / 10, "the interpreter did too little: {counts:?}");
     }
