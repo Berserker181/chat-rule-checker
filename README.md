@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/checks-47-e2441b?style=for-the-badge" alt="47 checks">
+  <img src="https://img.shields.io/badge/checks-52-e2441b?style=for-the-badge" alt="52 checks">
   <img src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=for-the-badge&amp;logo=rust" alt="Made with Rust">
   <img src="https://img.shields.io/badge/plugin-Luau-2563eb?style=for-the-badge&amp;logo=lua" alt="Plugin in Luau">
   <img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=for-the-badge" alt="License: MIT or Apache 2.0">
@@ -37,7 +37,7 @@
 <p align="center"><img src="docs/pictures/hero.webp" width="100%" alt="Chat Rule Checker: find what breaks your Roblox game. Two pictures of its panel in Roblox Studio, with a list of problems"></p>
 
 <p align="center">
-  <a href="#what-it-does">What it does</a> · <a href="#install">Install</a> · <a href="docs/guide.md">Guide</a> · <a href="#how-it-works">How it works</a> · <a href="#coming-next">Coming next</a> · <a href="#on-a-mac">On a Mac?</a> · <a href="#help">Help</a>
+  <a href="#what-it-does">What it does</a> · <a href="#new-in-220">New</a> · <a href="#install">Install</a> · <a href="docs/guide.md">Guide</a> · <a href="#how-it-works">How it works</a> · <a href="#on-a-mac">On a Mac?</a> · <a href="#help">Help</a>
 </p>
 
 For each problem you see where it is, why it matters and what to do.
@@ -152,6 +152,25 @@ These are real results for a small example game, shortened to fit. In Studio you
 
 </details>
 
+## New in 2.2.0
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/causes-dark.webp"><img src="docs/pictures/causes-light.webp" width="100%" alt="The panel: 15 problems from 8 causes"></picture>
+<h3>One cause, one entry</h3>
+If 20 scripts call the same wrong function, the list says so once, with a link to each place.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/gaps-dark.webp"><img src="docs/pictures/gaps-light.webp" width="100%" alt="The panel lists what it could not check, such as code that is made while the game runs"></picture>
+<h3>What wasn't checked</h3>
+The checker tells you where it couldn't look, so a quiet list doesn't promise too much.</td>
+</tr>
+</table>
+
+- **After an edit** it checks only the scripts that the change can matter to.
+- **Since your last check:** the list says what is new, what came back and what you solved.
+- **More mistakes and fewer false alarms,** because the checker works out values and follows every path through the code.
+
+The full list is in [What's new](https://github.com/Berserker181/chat-rule-checker/blob/main/CHANGELOG.md).
+
 ## Install
 
 1. **Download** [ChatRuleChecker.exe](https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker.exe) and open it. It puts the plugin into Roblox Studio for you.
@@ -182,37 +201,16 @@ The plugin is the part you see. The checking is done by our own program, written
 | **Speed** | 2,000 scripts with 277,000 lines in about a second |
 | **Our own Luau engine** | It reads and runs Luau, the language of Roblox scripts. A few parts, such as sorting and pattern matching, [follow Luau's open source](sharp-luau/NOTICE) |
 | **Safe Rust** | No `unsafe` code. The compiler refuses any |
-| **Tests** | 196 tests of the plugin in a simulated Studio, and 18,900 damaged scripts that must not crash the checker. The tests run on Windows, Linux and Mac after every change |
+| **Tests** | 281 tests of the plugin in a simulated Studio, and 18,900 damaged scripts that must not crash the checker. The tests run on Windows, Linux and Mac after every change |
 
 The engine also works without Studio. [`sharp-luau`](sharp-luau) finds mistakes in Luau files and runs them from the command line:
 
 <p align="center"><img src="docs/pictures/terminal.webp" width="760" alt="sharp-luau check finds three misspelled names in shop.luau and suggests the right ones. sharp-luau run prints the result of price.luau"></p>
 
-## Coming next
-
-We are testing the next version now. **This isn't in the download yet.** You can follow it in the branch [`better-plugin`](https://github.com/Berserker181/chat-rule-checker/tree/better-plugin).
-
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/next-causes-dark.webp"><img src="docs/pictures/next-causes-light.webp" width="100%" alt="The panel of the next version: 15 problems from 8 causes"></picture>
-<h3>One cause, one entry</h3>
-If 20 scripts call the same wrong function, the list says so once, with a link to each place.</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/next-gaps-dark.webp"><img src="docs/pictures/next-gaps-light.webp" width="100%" alt="The panel of the next version lists what it could not check, such as code that is made while the game runs"></picture>
-<h3>What wasn't checked</h3>
-The checker tells you where it couldn't look, so a quiet list doesn't promise too much.</td>
-</tr>
-</table>
-
-- **After an edit** it checks only the scripts that the change can matter to.
-- **Since your last check:** the list says what is new, what came back and what you solved.
-- **More mistakes and fewer false alarms,** because it works out values and follows every path through the code.
-
-The full list is in [What's new](https://github.com/Berserker181/chat-rule-checker/blob/better-plugin/CHANGELOG.md).
-
 ## What it can't do
 
 - **It can't promise that your game won't be taken down or hacked.** Roblox doesn't publish how its detection works.
-- It can miss things. Every big game is built differently, and some code passes data around in ways it can't follow. On two sets of complete games it had never seen, it found 27 of 62 planted problems on the first try, with 21 false alarms. After learning from them it finds 60 of 62, but your game will be new to it too, so expect it to miss some.
+- It can miss things. Every big game is built differently, and some code passes data around in ways it can't follow. In 14 made-up games that we keep sealed for testing, it finds 39 of 48 planted problems, and 3 of its 42 reports are false alarms. Real games are messier, so expect it to miss some, and to be wrong at times.
 - It isn't a virus scanner. A well-hidden back door can get past it.
 - It can't see code that loads while the game is running, or other places in the same game.
 - It can be wrong. Read the code before you change it.

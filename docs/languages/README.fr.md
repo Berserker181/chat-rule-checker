@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/checks-47-e2441b?style=for-the-badge" alt="47 checks">
+  <img src="https://img.shields.io/badge/checks-52-e2441b?style=for-the-badge" alt="52 checks">
   <img src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=for-the-badge&amp;logo=rust" alt="Made with Rust">
   <img src="https://img.shields.io/badge/plugin-Luau-2563eb?style=for-the-badge&amp;logo=lua" alt="Plugin in Luau">
   <img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=for-the-badge" alt="License: MIT or Apache 2.0">
@@ -37,7 +37,7 @@
 <p align="center"><img src="../pictures/hero.webp" width="100%" alt="Chat Rule Checker"></p>
 
 <p align="center">
-  <a href="#does">Ce qu'il fait</a> · <a href="#install">Installer</a> · <a href="../guide.md">Guide (en anglais)</a> · <a href="#how">Comment ça marche</a> · <a href="#next">Prochaine version</a> · <a href="#mac">Sur Mac ?</a> · <a href="#help">Aide</a>
+  <a href="#does">Ce qu'il fait</a> · <a href="#new">Nouveautés</a> · <a href="#install">Installer</a> · <a href="../guide.md">Guide (en anglais)</a> · <a href="#how">Comment ça marche</a> · <a href="#mac">Sur Mac ?</a> · <a href="#help">Aide</a>
 </p>
 
 > Le plugin et le guide sont en anglais. Cette page est une traduction de [la page en anglais](../../README.md).
@@ -102,6 +102,27 @@ Cherche, filtre et enregistre tes recherches. La liste se met à jour toute seul
 
 </details>
 
+<a id="new"></a>
+
+## Nouveautés de la version 2.2.0
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/causes-dark.webp"><img src="../pictures/causes-light.webp" width="100%" alt="Une cause, une entrée"></picture>
+<h3>Une cause, une entrée</h3>
+Si 20 scripts appellent la même mauvaise fonction, la liste le dit une seule fois, avec un lien vers chaque endroit.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/gaps-dark.webp"><img src="../pictures/gaps-light.webp" width="100%" alt="Ce qui n'a pas été vérifié"></picture>
+<h3>Ce qui n'a pas été vérifié</h3>
+Le programme te dit où il n'a pas pu regarder, pour qu'une liste vide ne promette pas trop.</td>
+</tr>
+</table>
+
+- **Après une modification,** il vérifie seulement les scripts qu'elle peut toucher.
+- **Depuis ta dernière vérification :** la liste dit ce qui est nouveau, ce qui est revenu et ce que tu as résolu.
+- **Plus d'erreurs trouvées et moins de fausses alertes,** car il calcule des valeurs et suit chaque chemin du code.
+
+La liste complète est dans [les nouveautés (en anglais)](https://github.com/Berserker181/chat-rule-checker/blob/main/CHANGELOG.md).
+
 <a id="install"></a>
 
 ## Installer
@@ -136,41 +157,18 @@ Le plugin est la partie que tu vois. La vérification est faite par notre propre
 | **Vitesse** | 2 000 scripts avec 277 000 lignes en environ une seconde |
 | **Notre propre moteur Luau** | Il lit et exécute Luau, le langage des scripts Roblox. Quelques parties, comme le tri et la recherche de motifs, [suivent le code ouvert de Luau](../../sharp-luau/NOTICE) |
 | **Rust sûr** | Aucun code `unsafe`. Le compilateur le refuse |
-| **Tests** | 196 tests du plugin dans un Studio simulé, et 18 900 scripts abîmés qui ne doivent pas faire planter le programme. Les tests tournent sur Windows, Linux et Mac |
+| **Tests** | 281 tests du plugin dans un Studio simulé, et 18 900 scripts abîmés qui ne doivent pas faire planter le programme. Les tests tournent sur Windows, Linux et Mac |
 
 Le moteur marche aussi sans Studio. [`sharp-luau`](../../sharp-luau) trouve les erreurs dans des fichiers Luau et les exécute en ligne de commande :
 
 <p align="center"><img src="../pictures/terminal.webp" width="760" alt="sharp-luau check, sharp-luau run"></p>
-
-<a id="next"></a>
-
-## Prochaine version
-
-Nous testons la prochaine version en ce moment. **Elle n'est pas encore dans le téléchargement.** Tu peux la suivre dans la branche [`better-plugin`](https://github.com/Berserker181/chat-rule-checker/tree/better-plugin).
-
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-causes-dark.webp"><img src="../pictures/next-causes-light.webp" width="100%" alt="Une cause, une entrée"></picture>
-<h3>Une cause, une entrée</h3>
-Si 20 scripts appellent la même mauvaise fonction, la liste le dit une seule fois, avec un lien vers chaque endroit.</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-gaps-dark.webp"><img src="../pictures/next-gaps-light.webp" width="100%" alt="Ce qui n'a pas été vérifié"></picture>
-<h3>Ce qui n'a pas été vérifié</h3>
-Le programme te dit où il n'a pas pu regarder, pour qu'une liste vide ne promette pas trop.</td>
-</tr>
-</table>
-
-- **Après une modification,** il vérifie seulement les scripts qu'elle peut toucher.
-- **Depuis ta dernière vérification :** la liste dit ce qui est nouveau, ce qui est revenu et ce que tu as résolu.
-- **Plus d'erreurs trouvées et moins de fausses alertes,** car il calcule des valeurs et suit chaque chemin du code.
-
-La liste complète est dans [les nouveautés (en anglais)](https://github.com/Berserker181/chat-rule-checker/blob/better-plugin/CHANGELOG.md).
 
 <a id="cant"></a>
 
 ## Ce qu'il ne peut pas faire
 
 - **Il ne peut pas promettre que ton jeu ne sera pas retiré ou piraté.** Roblox ne publie pas le fonctionnement de sa détection.
-- Il peut rater des choses. Chaque gros jeu est construit autrement, et il ne peut pas toujours suivre les données. Sur deux séries de jeux complets qu'il n'avait jamais vus, il a trouvé du premier coup 27 problèmes placés exprès sur 62, avec 21 fausses alertes. Après avoir appris d'eux, il en trouve 60 sur 62, mais ton jeu sera nouveau pour lui aussi : attends-toi à ce qu'il en rate.
+- Il peut rater des choses. Chaque gros jeu est construit autrement, et il ne peut pas toujours suivre les données. Dans 14 jeux inventés que nous gardons sous scellés pour les tests, il trouve 39 problèmes placés exprès sur 48, et 3 de ses 42 signalements sont de fausses alertes. Les vrais jeux sont plus compliqués : attends-toi à ce qu'il en rate et à ce qu'il se trompe parfois.
 - Ce n'est pas un antivirus. Une porte dérobée bien cachée peut lui échapper.
 - Il ne voit pas le code qui se charge pendant que le jeu tourne, ni les autres lieux du même jeu.
 - Il peut se tromper. Lis le code avant de le changer.

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/checks-47-e2441b?style=for-the-badge" alt="47 checks">
+  <img src="https://img.shields.io/badge/checks-52-e2441b?style=for-the-badge" alt="52 checks">
   <img src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=for-the-badge&amp;logo=rust" alt="Made with Rust">
   <img src="https://img.shields.io/badge/plugin-Luau-2563eb?style=for-the-badge&amp;logo=lua" alt="Plugin in Luau">
   <img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=for-the-badge" alt="License: MIT or Apache 2.0">
@@ -37,7 +37,7 @@
 <p align="center"><img src="../pictures/hero.webp" width="100%" alt="Chat Rule Checker"></p>
 
 <p align="center">
-  <a href="#does">Kemampuannya</a> · <a href="#install">Pasang</a> · <a href="../guide.md">Panduan (bahasa Inggris)</a> · <a href="#how">Cara kerjanya</a> · <a href="#next">Versi berikutnya</a> · <a href="#mac">Pakai Mac?</a> · <a href="#help">Bantuan</a>
+  <a href="#does">Kemampuannya</a> · <a href="#new">Yang baru</a> · <a href="#install">Pasang</a> · <a href="../guide.md">Panduan (bahasa Inggris)</a> · <a href="#how">Cara kerjanya</a> · <a href="#mac">Pakai Mac?</a> · <a href="#help">Bantuan</a>
 </p>
 
 > Plugin dan panduannya berbahasa Inggris. Halaman ini adalah terjemahan dari [halaman bahasa Inggris](../../README.md).
@@ -102,6 +102,27 @@ Cari, saring, dan simpan pencarianmu. Daftarnya diperbarui sendiri selagi kamu b
 
 </details>
 
+<a id="new"></a>
+
+## Yang baru di 2.2.0
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/causes-dark.webp"><img src="../pictures/causes-light.webp" width="100%" alt="Satu penyebab, satu entri"></picture>
+<h3>Satu penyebab, satu entri</h3>
+Jika 20 skrip memanggil fungsi salah yang sama, daftar hanya menyebutkannya sekali, dengan tautan ke setiap tempat.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/gaps-dark.webp"><img src="../pictures/gaps-light.webp" width="100%" alt="Yang tidak diperiksa"></picture>
+<h3>Yang tidak diperiksa</h3>
+Program memberi tahu bagian yang tidak bisa dilihatnya, supaya daftar kosong tidak menjanjikan terlalu banyak.</td>
+</tr>
+</table>
+
+- **Setelah kamu mengubah sesuatu,** hanya skrip yang mungkin terpengaruh yang diperiksa.
+- **Sejak pemeriksaan terakhirmu:** daftar menunjukkan apa yang baru, apa yang kembali, dan apa yang sudah kamu selesaikan.
+- **Lebih banyak kesalahan ditemukan dan lebih sedikit alarm palsu,** karena program menghitung nilai dan mengikuti setiap jalur di kode.
+
+Daftar lengkapnya ada di [Yang baru (bahasa Inggris)](https://github.com/Berserker181/chat-rule-checker/blob/main/CHANGELOG.md).
+
 <a id="install"></a>
 
 ## Pasang
@@ -136,41 +157,18 @@ Plugin adalah bagian yang kamu lihat. Pemeriksaannya dilakukan oleh program buat
 | **Kecepatan** | 2.000 skrip dengan 277.000 baris dalam sekitar satu detik |
 | **Mesin Luau kami sendiri** | Membaca dan menjalankan Luau, bahasa skrip Roblox. Beberapa bagian, seperti pengurutan dan pencocokan pola, [mengikuti kode terbuka Luau](../../sharp-luau/NOTICE) |
 | **Rust yang aman** | Tanpa kode `unsafe`. Kompilernya menolak kode seperti itu |
-| **Pengujian** | 196 pengujian plugin di Studio tiruan, dan 18.900 skrip rusak yang tidak boleh membuat program crash. Pengujian berjalan di Windows, Linux, dan Mac |
+| **Pengujian** | 281 pengujian plugin di Studio tiruan, dan 18.900 skrip rusak yang tidak boleh membuat program crash. Pengujian berjalan di Windows, Linux, dan Mac |
 
 Mesinnya juga bekerja tanpa Studio. [`sharp-luau`](../../sharp-luau) menemukan kesalahan di file Luau dan menjalankannya dari command line:
 
 <p align="center"><img src="../pictures/terminal.webp" width="760" alt="sharp-luau check, sharp-luau run"></p>
-
-<a id="next"></a>
-
-## Versi berikutnya
-
-Kami sedang menguji versi berikutnya. **Versi ini belum ada di unduhan.** Kamu bisa mengikutinya di branch [`better-plugin`](https://github.com/Berserker181/chat-rule-checker/tree/better-plugin).
-
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-causes-dark.webp"><img src="../pictures/next-causes-light.webp" width="100%" alt="Satu penyebab, satu entri"></picture>
-<h3>Satu penyebab, satu entri</h3>
-Jika 20 skrip memanggil fungsi salah yang sama, daftar hanya menyebutkannya sekali, dengan tautan ke setiap tempat.</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-gaps-dark.webp"><img src="../pictures/next-gaps-light.webp" width="100%" alt="Yang tidak diperiksa"></picture>
-<h3>Yang tidak diperiksa</h3>
-Program memberi tahu bagian yang tidak bisa dilihatnya, supaya daftar kosong tidak menjanjikan terlalu banyak.</td>
-</tr>
-</table>
-
-- **Setelah kamu mengubah sesuatu,** hanya skrip yang mungkin terpengaruh yang diperiksa.
-- **Sejak pemeriksaan terakhirmu:** daftar menunjukkan apa yang baru, apa yang kembali, dan apa yang sudah kamu selesaikan.
-- **Lebih banyak kesalahan ditemukan dan lebih sedikit alarm palsu,** karena program menghitung nilai dan mengikuti setiap jalur di kode.
-
-Daftar lengkapnya ada di [Yang baru (bahasa Inggris)](https://github.com/Berserker181/chat-rule-checker/blob/better-plugin/CHANGELOG.md).
 
 <a id="cant"></a>
 
 ## Yang tidak bisa dilakukannya
 
 - **Program ini tidak bisa menjanjikan game kamu tidak akan dihapus atau diretas.** Roblox tidak memublikasikan cara kerja deteksinya.
-- Program ini bisa melewatkan sesuatu. Setiap game besar dibangun berbeda, dan kadang datanya tidak bisa diikuti. Pada dua kumpulan game lengkap yang belum pernah dilihatnya, ia menemukan 27 dari 62 masalah yang sengaja ditanam pada percobaan pertama, dengan 21 alarm palsu. Setelah belajar dari situ ia menemukan 60 dari 62, tetapi game kamu juga akan baru baginya, jadi anggap saja ada yang akan terlewat.
+- Program ini bisa melewatkan sesuatu. Setiap game besar dibangun berbeda, dan kadang datanya tidak bisa diikuti. Pada 14 game buatan yang kami segel untuk pengujian, ia menemukan 39 dari 48 masalah yang sengaja ditanam, dan 3 dari 42 laporannya adalah alarm palsu. Game sungguhan lebih rumit, jadi wajar jika ada yang terlewat atau kadang keliru.
 - Ini bukan pemindai virus. Backdoor yang tersembunyi dengan baik bisa lolos.
 - Program ini tidak bisa melihat kode yang dimuat saat game berjalan, atau place lain di game yang sama.
 - Program ini bisa salah. Baca kodenya sebelum mengubahnya.

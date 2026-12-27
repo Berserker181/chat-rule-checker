@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/checks-47-e2441b?style=for-the-badge" alt="47 checks">
+  <img src="https://img.shields.io/badge/checks-52-e2441b?style=for-the-badge" alt="52 checks">
   <img src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=for-the-badge&amp;logo=rust" alt="Made with Rust">
   <img src="https://img.shields.io/badge/plugin-Luau-2563eb?style=for-the-badge&amp;logo=lua" alt="Plugin in Luau">
   <img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=for-the-badge" alt="License: MIT or Apache 2.0">
@@ -37,7 +37,7 @@
 <p align="center"><img src="../pictures/hero.webp" width="100%" alt="Chat Rule Checker"></p>
 
 <p align="center">
-  <a href="#does">기능</a> · <a href="#install">설치</a> · <a href="../guide.md">가이드(영어)</a> · <a href="#how">작동 방식</a> · <a href="#next">다음 버전</a> · <a href="#mac">Mac을 쓰나요?</a> · <a href="#help">도움말</a>
+  <a href="#does">기능</a> · <a href="#new">새로운 기능</a> · <a href="#install">설치</a> · <a href="../guide.md">가이드(영어)</a> · <a href="#how">작동 방식</a> · <a href="#mac">Mac을 쓰나요?</a> · <a href="#help">도움말</a>
 </p>
 
 > 플러그인과 가이드는 영어로 되어 있습니다. 이 페이지는 [영어 페이지](../../README.md)의 번역입니다.
@@ -102,6 +102,27 @@
 
 </details>
 
+<a id="new"></a>
+
+## 2.2.0의 새로운 기능
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/causes-dark.webp"><img src="../pictures/causes-light.webp" width="100%" alt="원인 하나에 항목 하나"></picture>
+<h3>원인 하나에 항목 하나</h3>
+스크립트 20개가 같은 잘못된 함수를 호출해도 목록에는 한 번만 나오고, 각 위치로 가는 링크가 붙습니다.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/gaps-dark.webp"><img src="../pictures/gaps-light.webp" width="100%" alt="검사하지 못한 곳"></picture>
+<h3>검사하지 못한 곳</h3>
+프로그램이 살펴보지 못한 곳을 알려 줍니다. 목록이 비어 있어도 완전히 안전하다고 오해하지 않도록 하기 위해서입니다.</td>
+</tr>
+</table>
+
+- **수정한 뒤에는** 그 변경이 영향을 줄 수 있는 스크립트만 검사합니다.
+- **마지막 검사 이후:** 새로 생긴 것, 다시 나타난 것, 해결한 것을 목록이 알려 줍니다.
+- **더 많은 실수를 찾고 잘못된 경고는 줄어듭니다.** 값을 계산하고 코드의 모든 경로를 따라가기 때문입니다.
+
+전체 목록은 [새로운 내용(영어)](https://github.com/Berserker181/chat-rule-checker/blob/main/CHANGELOG.md)에 있습니다.
+
 <a id="install"></a>
 
 ## 설치
@@ -136,41 +157,18 @@
 | **속도** | 스크립트 2,000개, 277,000줄을 약 1초에 검사 |
 | **직접 만든 Luau 엔진** | Roblox 스크립트 언어인 Luau를 읽고 실행합니다. 정렬과 패턴 검색 같은 일부는 [Luau의 오픈 소스를 따릅니다](../../sharp-luau/NOTICE) |
 | **안전한 Rust** | `unsafe` 코드가 없습니다. 컴파일러가 거부합니다 |
-| **테스트** | 모의 Studio에서 하는 플러그인 테스트 196개, 그리고 프로그램을 멈추게 해서는 안 되는 손상된 스크립트 18,900개. 테스트는 Windows, Linux, Mac에서 실행됩니다 |
+| **테스트** | 모의 Studio에서 하는 플러그인 테스트 281개, 그리고 프로그램을 멈추게 해서는 안 되는 손상된 스크립트 18,900개. 테스트는 Windows, Linux, Mac에서 실행됩니다 |
 
 엔진은 Studio 없이도 작동합니다. [`sharp-luau`](../../sharp-luau)는 명령줄에서 Luau 파일의 실수를 찾고 파일을 실행합니다.
 
 <p align="center"><img src="../pictures/terminal.webp" width="760" alt="sharp-luau check, sharp-luau run"></p>
-
-<a id="next"></a>
-
-## 다음 버전
-
-지금 다음 버전을 테스트하고 있습니다. **아직 다운로드에는 들어 있지 않습니다.** [`better-plugin`](https://github.com/Berserker181/chat-rule-checker/tree/better-plugin) 브랜치에서 진행 상황을 볼 수 있습니다.
-
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-causes-dark.webp"><img src="../pictures/next-causes-light.webp" width="100%" alt="원인 하나에 항목 하나"></picture>
-<h3>원인 하나에 항목 하나</h3>
-스크립트 20개가 같은 잘못된 함수를 호출해도 목록에는 한 번만 나오고, 각 위치로 가는 링크가 붙습니다.</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-gaps-dark.webp"><img src="../pictures/next-gaps-light.webp" width="100%" alt="검사하지 못한 곳"></picture>
-<h3>검사하지 못한 곳</h3>
-프로그램이 살펴보지 못한 곳을 알려 줍니다. 목록이 비어 있어도 완전히 안전하다고 오해하지 않도록 하기 위해서입니다.</td>
-</tr>
-</table>
-
-- **수정한 뒤에는** 그 변경이 영향을 줄 수 있는 스크립트만 검사합니다.
-- **마지막 검사 이후:** 새로 생긴 것, 다시 나타난 것, 해결한 것을 목록이 알려 줍니다.
-- **더 많은 실수를 찾고 잘못된 경고는 줄어듭니다.** 값을 계산하고 코드의 모든 경로를 따라가기 때문입니다.
-
-전체 목록은 [새로운 내용(영어)](https://github.com/Berserker181/chat-rule-checker/blob/better-plugin/CHANGELOG.md)에 있습니다.
 
 <a id="cant"></a>
 
 ## 할 수 없는 것
 
 - **게임이 삭제되거나 해킹당하지 않는다고 약속할 수는 없습니다.** Roblox는 감지 방식을 공개하지 않습니다.
-- 놓치는 것이 있을 수 있습니다. 큰 게임은 저마다 다르게 만들어져 있고, 데이터의 흐름을 따라가지 못할 때도 있습니다. 처음 보는 완성된 게임 두 묶음에서 일부러 심어 둔 문제 62개 중 27개를 첫 시도에 찾았고, 잘못된 경고는 21개였습니다. 거기서 배운 뒤에는 62개 중 60개를 찾지만, 여러분의 게임도 처음 보는 게임이니 일부는 놓칠 수 있다고 생각하세요.
+- 놓치는 것이 있을 수 있습니다. 큰 게임은 저마다 다르게 만들어져 있고, 데이터의 흐름을 따라가지 못할 때도 있습니다. 테스트용으로 봉인해 둔 자체 제작 게임 14개에서 일부러 심어 둔 문제 48개 중 39개를 찾았고, 알림 42개 중 3개는 잘못된 경고였습니다. 실제 게임은 더 복잡하니, 놓치거나 틀릴 때도 있다고 생각하세요.
 - 바이러스 검사기가 아닙니다. 잘 숨겨진 백도어는 빠져나갈 수 있습니다.
 - 게임이 실행되는 동안 불러오는 코드나 같은 게임의 다른 플레이스는 볼 수 없습니다.
 - 틀릴 수 있습니다. 코드를 바꾸기 전에 읽어 보세요.

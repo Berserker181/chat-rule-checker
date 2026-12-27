@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/checks-47-e2441b?style=for-the-badge" alt="47 checks">
+  <img src="https://img.shields.io/badge/checks-52-e2441b?style=for-the-badge" alt="52 checks">
   <img src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=for-the-badge&amp;logo=rust" alt="Made with Rust">
   <img src="https://img.shields.io/badge/plugin-Luau-2563eb?style=for-the-badge&amp;logo=lua" alt="Plugin in Luau">
   <img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=for-the-badge" alt="License: MIT or Apache 2.0">
@@ -39,7 +39,7 @@
 <p align="center"><img src="../pictures/hero.webp" width="100%" alt="Chat Rule Checker"></p>
 
 <p align="center">
-  <a href="#does">ماذا يفعل</a> · <a href="#install">التثبيت</a> · <a href="../guide.md">الدليل (بالإنجليزية)</a> · <a href="#how">كيف يعمل</a> · <a href="#next">الإصدار القادم</a> · <a href="#mac">تستخدم Mac؟</a> · <a href="#help">المساعدة</a>
+  <a href="#does">ماذا يفعل</a> · <a href="#new">الجديد</a> · <a href="#install">التثبيت</a> · <a href="../guide.md">الدليل (بالإنجليزية)</a> · <a href="#how">كيف يعمل</a> · <a href="#mac">تستخدم Mac؟</a> · <a href="#help">المساعدة</a>
 </p>
 
 > الإضافة والدليل باللغة الإنجليزية. هذه الصفحة ترجمة [للصفحة الإنجليزية](../../README.md).
@@ -104,6 +104,27 @@
 
 </details>
 
+<a id="new"></a>
+
+## الجديد في 2.2.0
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/causes-dark.webp"><img src="../pictures/causes-light.webp" width="100%" alt="سبب واحد، بند واحد"></picture>
+<h3>سبب واحد، بند واحد</h3>
+إذا استدعى 20 سكربتًا الدالة الخاطئة نفسها، تذكر القائمة ذلك مرة واحدة، مع رابط لكل مكان.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/gaps-dark.webp"><img src="../pictures/gaps-light.webp" width="100%" alt="ما لم يُفحص"></picture>
+<h3>ما لم يُفحص</h3>
+يخبرك البرنامج بالأماكن التي لم يستطع النظر فيها، حتى لا تعِدك القائمة الفارغة بأكثر مما ينبغي.</td>
+</tr>
+</table>
+
+- **بعد أي تعديل** يفحص فقط السكربتات التي قد يؤثر فيها.
+- **منذ آخر فحص لك:** تذكر القائمة ما هو جديد، وما عاد، وما قمت بحله.
+- **أخطاء أكثر يجدها وإنذارات كاذبة أقل،** لأنه يحسب القيم ويتتبع كل مسار في الكود.
+
+القائمة الكاملة في [الجديد (بالإنجليزية)](https://github.com/Berserker181/chat-rule-checker/blob/main/CHANGELOG.md).
+
 <a id="install"></a>
 
 ## التثبيت
@@ -138,41 +159,18 @@
 | **السرعة** | 2,000 سكربت فيها 277,000 سطر في نحو ثانية واحدة |
 | **محرك Luau خاص بنا** | يقرأ Luau، لغة سكربتات Roblox، وينفذها. بعض الأجزاء، مثل الترتيب ومطابقة الأنماط، [تتبع كود Luau المفتوح المصدر](../../sharp-luau/NOTICE) |
 | **Rust آمن** | لا يوجد أي كود `unsafe`. المترجم يرفضه |
-| **الاختبارات** | 196 اختبارًا للإضافة في Studio محاكى، و18,900 سكربت تالف يجب ألا تُسقط البرنامج. تعمل الاختبارات على Windows و Linux و Mac |
+| **الاختبارات** | 281 اختبارًا للإضافة في Studio محاكى، و18,900 سكربت تالف يجب ألا تُسقط البرنامج. تعمل الاختبارات على Windows و Linux و Mac |
 
 يعمل المحرك أيضًا دون Studio. يجد [`sharp-luau`](../../sharp-luau) الأخطاء في ملفات Luau وينفذها من سطر الأوامر:
 
 <p align="center"><img src="../pictures/terminal.webp" width="760" alt="sharp-luau check, sharp-luau run"></p>
-
-<a id="next"></a>
-
-## الإصدار القادم
-
-نختبر الآن الإصدار القادم. **هو غير موجود في التنزيل بعد.** يمكنك متابعته في الفرع [`better-plugin`](https://github.com/Berserker181/chat-rule-checker/tree/better-plugin).
-
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-causes-dark.webp"><img src="../pictures/next-causes-light.webp" width="100%" alt="سبب واحد، بند واحد"></picture>
-<h3>سبب واحد، بند واحد</h3>
-إذا استدعى 20 سكربتًا الدالة الخاطئة نفسها، تذكر القائمة ذلك مرة واحدة، مع رابط لكل مكان.</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-gaps-dark.webp"><img src="../pictures/next-gaps-light.webp" width="100%" alt="ما لم يُفحص"></picture>
-<h3>ما لم يُفحص</h3>
-يخبرك البرنامج بالأماكن التي لم يستطع النظر فيها، حتى لا تعِدك القائمة الفارغة بأكثر مما ينبغي.</td>
-</tr>
-</table>
-
-- **بعد أي تعديل** يفحص فقط السكربتات التي قد يؤثر فيها.
-- **منذ آخر فحص لك:** تذكر القائمة ما هو جديد، وما عاد، وما قمت بحله.
-- **أخطاء أكثر يجدها وإنذارات كاذبة أقل،** لأنه يحسب القيم ويتتبع كل مسار في الكود.
-
-القائمة الكاملة في [الجديد (بالإنجليزية)](https://github.com/Berserker181/chat-rule-checker/blob/better-plugin/CHANGELOG.md).
 
 <a id="cant"></a>
 
 ## ما لا يستطيع فعله
 
 - **لا يستطيع أن يعِد بأن لعبتك لن تُحذف أو تُخترق.** لا ينشر Roblox كيف يعمل نظام الكشف لديه.
-- قد تفوته أشياء. كل لعبة كبيرة مبنية بشكل مختلف، وأحيانًا لا يستطيع تتبع البيانات. في مجموعتين من الألعاب الكاملة التي لم يرها من قبل، وجد من أول مرة 27 من أصل 62 مشكلة زُرعت عمدًا، مع 21 إنذارًا كاذبًا. وبعد التعلم منها يجد 60 من 62، لكن لعبتك ستكون جديدة عليه أيضًا، فتوقع أن تفوته بعض المشاكل.
+- قد تفوته أشياء. كل لعبة كبيرة مبنية بشكل مختلف، وأحيانًا لا يستطيع تتبع البيانات. في 14 لعبة صنعناها ونبقيها مغلقة للاختبار، يجد 39 من أصل 48 مشكلة زُرعت عمدًا، و3 من بلاغاته الـ42 إنذارات كاذبة. الألعاب الحقيقية أكثر تعقيدًا، لذا توقّع أن تفوته بعض المشكلات وأن يخطئ أحيانًا.
 - ليس برنامجًا لمكافحة الفيروسات. قد يفلت منه باب خلفي مخفي جيدًا.
 - لا يرى الكود الذي يُحمَّل أثناء تشغيل اللعبة، ولا الأماكن الأخرى في اللعبة نفسها.
 - قد يخطئ. اقرأ الكود قبل أن تغيّره.

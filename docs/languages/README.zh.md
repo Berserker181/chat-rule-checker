@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/checks-47-e2441b?style=for-the-badge" alt="47 checks">
+  <img src="https://img.shields.io/badge/checks-52-e2441b?style=for-the-badge" alt="52 checks">
   <img src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=for-the-badge&amp;logo=rust" alt="Made with Rust">
   <img src="https://img.shields.io/badge/plugin-Luau-2563eb?style=for-the-badge&amp;logo=lua" alt="Plugin in Luau">
   <img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=for-the-badge" alt="License: MIT or Apache 2.0">
@@ -37,7 +37,7 @@
 <p align="center"><img src="../pictures/hero.webp" width="100%" alt="Chat Rule Checker"></p>
 
 <p align="center">
-  <a href="#does">功能</a> · <a href="#install">安装</a> · <a href="../guide.md">指南（英文）</a> · <a href="#how">工作原理</a> · <a href="#next">下一个版本</a> · <a href="#mac">使用 Mac?</a> · <a href="#help">帮助</a>
+  <a href="#does">功能</a> · <a href="#new">新功能</a> · <a href="#install">安装</a> · <a href="../guide.md">指南（英文）</a> · <a href="#how">工作原理</a> · <a href="#mac">使用 Mac?</a> · <a href="#help">帮助</a>
 </p>
 
 > 插件和指南是英文的。本页是[英文页面](../../README.md)的翻译。
@@ -102,6 +102,27 @@
 
 </details>
 
+<a id="new"></a>
+
+## 2.2.0 的新功能
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/causes-dark.webp"><img src="../pictures/causes-light.webp" width="100%" alt="一个原因，一个条目"></picture>
+<h3>一个原因，一个条目</h3>
+如果 20 个脚本调用了同一个错误的函数，列表只会说一次，并附上每个位置的链接。</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/gaps-dark.webp"><img src="../pictures/gaps-light.webp" width="100%" alt="没有检查的内容"></picture>
+<h3>没有检查的内容</h3>
+程序会告诉你哪些地方它无法查看，以免空的列表让人过于放心。</td>
+</tr>
+</table>
+
+- **修改之后，** 只检查可能受影响的脚本。
+- **自上次检查以来：** 列表会显示哪些是新的、哪些又出现了、哪些已经解决。
+- **发现更多错误，减少误报，** 因为它会计算值，并追踪代码中的每条路径。
+
+完整列表见[更新内容（英文）](https://github.com/Berserker181/chat-rule-checker/blob/main/CHANGELOG.md)。
+
 <a id="install"></a>
 
 ## 安装
@@ -136,41 +157,18 @@ Windows 可能会警告不知道程序的作者是谁，因为程序没有签名
 | **速度** | 约一秒检查 2,000 个脚本、277,000 行代码 |
 | **我们自己的 Luau 引擎** | 能读取并运行 Roblox 脚本语言 Luau。少数部分（例如排序和模式匹配）[参照了 Luau 的开源代码](../../sharp-luau/NOTICE) |
 | **安全的 Rust** | 没有任何 `unsafe` 代码，编译器会拒绝它 |
-| **测试** | 在模拟的 Studio 中对插件进行 196 项测试，还有 18,900 个损坏的脚本，程序不能因它们而崩溃。测试在 Windows、Linux 和 Mac 上运行 |
+| **测试** | 在模拟的 Studio 中对插件进行 281 项测试，还有 18,900 个损坏的脚本，程序不能因它们而崩溃。测试在 Windows、Linux 和 Mac 上运行 |
 
 这个引擎不用 Studio 也能工作。[`sharp-luau`](../../sharp-luau) 可以在命令行中查找 Luau 文件里的错误并运行这些文件：
 
 <p align="center"><img src="../pictures/terminal.webp" width="760" alt="sharp-luau check, sharp-luau run"></p>
-
-<a id="next"></a>
-
-## 下一个版本
-
-我们正在测试下一个版本。**它还不在下载文件里。** 你可以在 [`better-plugin`](https://github.com/Berserker181/chat-rule-checker/tree/better-plugin) 分支中关注进展。
-
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-causes-dark.webp"><img src="../pictures/next-causes-light.webp" width="100%" alt="一个原因，一个条目"></picture>
-<h3>一个原因，一个条目</h3>
-如果 20 个脚本调用了同一个错误的函数，列表只会说一次，并附上每个位置的链接。</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-gaps-dark.webp"><img src="../pictures/next-gaps-light.webp" width="100%" alt="没有检查的内容"></picture>
-<h3>没有检查的内容</h3>
-程序会告诉你哪些地方它无法查看，以免空的列表让人过于放心。</td>
-</tr>
-</table>
-
-- **修改之后，** 只检查可能受影响的脚本。
-- **自上次检查以来：** 列表会显示哪些是新的、哪些又出现了、哪些已经解决。
-- **发现更多错误，减少误报，** 因为它会计算值，并追踪代码中的每条路径。
-
-完整列表见[更新内容（英文）](https://github.com/Berserker181/chat-rule-checker/blob/better-plugin/CHANGELOG.md)。
 
 <a id="cant"></a>
 
 ## 它做不到的事
 
 - **它不能保证你的游戏不会被下架或被黑。** Roblox 没有公开其检测方式。
-- 它可能会漏掉一些问题。每个大型游戏的构建方式都不同，有时它无法追踪数据。在两组它从未见过的完整游戏中，它第一次找到了 62 个故意埋入的问题中的 27 个，并有 21 个误报。从中学习之后，它能找到 62 个中的 60 个，但你的游戏对它来说也是全新的，所以请预期它会漏掉一些。
+- 它可能会漏掉一些问题。每个大型游戏的构建方式都不同，有时它无法追踪数据。在我们专门封存用于测试的 14 个自制游戏中，它找到了 48 个故意埋入的问题中的 39 个，42 条报告中有 3 条是误报。真实的游戏更复杂，所以请预期它会漏掉一些问题，有时也会出错。
 - 它不是杀毒软件。藏得很好的后门可能会逃过检查。
 - 它看不到游戏运行时才加载的代码，也看不到同一游戏中的其他场景。
 - 它可能会出错。修改代码之前请先阅读。

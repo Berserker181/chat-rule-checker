@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/checks-47-e2441b?style=for-the-badge" alt="47 checks">
+  <img src="https://img.shields.io/badge/checks-52-e2441b?style=for-the-badge" alt="52 checks">
   <img src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=for-the-badge&amp;logo=rust" alt="Made with Rust">
   <img src="https://img.shields.io/badge/plugin-Luau-2563eb?style=for-the-badge&amp;logo=lua" alt="Plugin in Luau">
   <img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=for-the-badge" alt="License: MIT or Apache 2.0">
@@ -37,7 +37,7 @@
 <p align="center"><img src="../pictures/hero.webp" width="100%" alt="Chat Rule Checker"></p>
 
 <p align="center">
-  <a href="#does">できること</a> · <a href="#install">インストール</a> · <a href="../guide.md">ガイド(英語)</a> · <a href="#how">仕組み</a> · <a href="#next">次のバージョン</a> · <a href="#mac">Mac の場合</a> · <a href="#help">ヘルプ</a>
+  <a href="#does">できること</a> · <a href="#new">新機能</a> · <a href="#install">インストール</a> · <a href="../guide.md">ガイド(英語)</a> · <a href="#how">仕組み</a> · <a href="#mac">Mac の場合</a> · <a href="#help">ヘルプ</a>
 </p>
 
 > プラグインとガイドは英語です。このページは[英語版](../../README.md)の翻訳です。
@@ -102,6 +102,27 @@
 
 </details>
 
+<a id="new"></a>
+
+## 2.2.0 の新機能
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/causes-dark.webp"><img src="../pictures/causes-light.webp" width="100%" alt="1 つの原因は 1 つの項目に"></picture>
+<h3>1 つの原因は 1 つの項目に</h3>
+20 個のスクリプトが同じ間違った関数を呼んでいても、一覧には 1 回だけ表示され、それぞれの場所へのリンクが付きます。</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/gaps-dark.webp"><img src="../pictures/gaps-light.webp" width="100%" alt="チェックできなかった箇所"></picture>
+<h3>チェックできなかった箇所</h3>
+調べられなかった場所も表示します。一覧が空でも、完全に安全だと誤解しないためです。</td>
+</tr>
+</table>
+
+- **編集した後は、** その変更が影響しうるスクリプトだけをチェックします。
+- **前回のチェックからの変化:** 新しい問題、再発した問題、解決した問題がわかります。
+- **見つかる間違いが増え、誤検出が減ります。** 値を計算し、コードのすべての道筋を追うためです。
+
+すべての変更は[新着情報(英語)](https://github.com/Berserker181/chat-rule-checker/blob/main/CHANGELOG.md)にあります。
+
 <a id="install"></a>
 
 ## インストール
@@ -136,41 +157,18 @@
 | **速さ** | 2,000 個のスクリプト、277,000 行を約 1 秒でチェック |
 | **自作の Luau エンジン** | Roblox のスクリプト言語 Luau を読み取って実行します。並べ替えやパターン検索など一部は、[Luau のオープンソースに沿っています](../../sharp-luau/NOTICE) |
 | **安全な Rust** | `unsafe` コードはゼロ。コンパイラが拒否します |
-| **テスト** | 模擬 Studio でのプラグインのテストが 196 件。さらに、壊れたスクリプト 18,900 個でもプログラムが落ちないことを確認します。テストは Windows、Linux、Mac で実行されます |
+| **テスト** | 模擬 Studio でのプラグインのテストが 281 件。さらに、壊れたスクリプト 18,900 個でもプログラムが落ちないことを確認します。テストは Windows、Linux、Mac で実行されます |
 
 エンジンは Studio なしでも使えます。[`sharp-luau`](../../sharp-luau) は、コマンドラインから Luau ファイルの間違いを見つけたり、ファイルを実行したりできます。
 
 <p align="center"><img src="../pictures/terminal.webp" width="760" alt="sharp-luau check, sharp-luau run"></p>
-
-<a id="next"></a>
-
-## 次のバージョン
-
-現在、次のバージョンをテストしています。**まだダウンロード版には入っていません。** 進み具合は [`better-plugin`](https://github.com/Berserker181/chat-rule-checker/tree/better-plugin) ブランチで見られます。
-
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-causes-dark.webp"><img src="../pictures/next-causes-light.webp" width="100%" alt="1 つの原因は 1 つの項目に"></picture>
-<h3>1 つの原因は 1 つの項目に</h3>
-20 個のスクリプトが同じ間違った関数を呼んでいても、一覧には 1 回だけ表示され、それぞれの場所へのリンクが付きます。</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-gaps-dark.webp"><img src="../pictures/next-gaps-light.webp" width="100%" alt="チェックできなかった箇所"></picture>
-<h3>チェックできなかった箇所</h3>
-調べられなかった場所も表示します。一覧が空でも、完全に安全だと誤解しないためです。</td>
-</tr>
-</table>
-
-- **編集した後は、** その変更が影響しうるスクリプトだけをチェックします。
-- **前回のチェックからの変化:** 新しい問題、再発した問題、解決した問題がわかります。
-- **見つかる間違いが増え、誤検出が減ります。** 値を計算し、コードのすべての道筋を追うためです。
-
-すべての変更は[新着情報(英語)](https://github.com/Berserker181/chat-rule-checker/blob/better-plugin/CHANGELOG.md)にあります。
 
 <a id="cant"></a>
 
 ## できないこと
 
 - **ゲームが削除されない、ハックされないという保証はできません。** Roblox は検出の仕組みを公開していません。
-- 見落とすことがあります。大きなゲームは作り方がそれぞれ違い、データの流れを追えないこともあります。初めて見る 2 組の完成したゲームでは、わざと入れた 62 個の問題のうち、最初に見つけたのは 27 個で、誤検出は 21 件でした。そこから改良した後は 62 個中 60 個を見つけますが、あなたのゲームも初めて見るものなので、見落としはあると考えてください。
+- 見落とすことがあります。大きなゲームは作り方がそれぞれ違い、データの流れを追えないこともあります。テスト用に封印してある 14 個の自作ゲームでは、わざと入れた 48 個の問題のうち 39 個を見つけ、42 件の報告のうち 3 件が誤検出でした。実際のゲームはもっと複雑なので、見落としや間違いもあると考えてください。
 - ウイルス対策ソフトではありません。うまく隠されたバックドアは見逃すことがあります。
 - ゲームの実行中に読み込まれるコードや、同じゲームの別のプレイスは見られません。
 - 間違えることがあります。変更する前にコードを読んでください。

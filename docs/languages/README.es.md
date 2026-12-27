@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/checks-47-e2441b?style=for-the-badge" alt="47 checks">
+  <img src="https://img.shields.io/badge/checks-52-e2441b?style=for-the-badge" alt="52 checks">
   <img src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=for-the-badge&amp;logo=rust" alt="Made with Rust">
   <img src="https://img.shields.io/badge/plugin-Luau-2563eb?style=for-the-badge&amp;logo=lua" alt="Plugin in Luau">
   <img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=for-the-badge" alt="License: MIT or Apache 2.0">
@@ -37,7 +37,7 @@
 <p align="center"><img src="../pictures/hero.webp" width="100%" alt="Chat Rule Checker"></p>
 
 <p align="center">
-  <a href="#does">Qué hace</a> · <a href="#install">Instalar</a> · <a href="../guide.md">Guía (en inglés)</a> · <a href="#how">Cómo funciona</a> · <a href="#next">Próxima versión</a> · <a href="#mac">¿Usas Mac?</a> · <a href="#help">Ayuda</a>
+  <a href="#does">Qué hace</a> · <a href="#new">Novedades</a> · <a href="#install">Instalar</a> · <a href="../guide.md">Guía (en inglés)</a> · <a href="#how">Cómo funciona</a> · <a href="#mac">¿Usas Mac?</a> · <a href="#help">Ayuda</a>
 </p>
 
 > El plugin y la guía están en inglés. Esta página es una traducción de [la página en inglés](../../README.md).
@@ -102,6 +102,27 @@ Busca, filtra y guarda tus búsquedas. La lista se actualiza sola mientras traba
 
 </details>
 
+<a id="new"></a>
+
+## Novedades de la versión 2.2.0
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/causes-dark.webp"><img src="../pictures/causes-light.webp" width="100%" alt="Una causa, una entrada"></picture>
+<h3>Una causa, una entrada</h3>
+Si 20 scripts llaman a la misma función equivocada, la lista lo dice una sola vez, con un enlace a cada lugar.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/gaps-dark.webp"><img src="../pictures/gaps-light.webp" width="100%" alt="Lo que no se revisó"></picture>
+<h3>Lo que no se revisó</h3>
+El programa te dice dónde no pudo mirar, para que una lista vacía no prometa demasiado.</td>
+</tr>
+</table>
+
+- **Después de un cambio** revisa solo los scripts a los que puede afectar.
+- **Desde tu última revisión:** la lista dice qué es nuevo, qué volvió y qué resolviste.
+- **Más errores encontrados y menos falsas alarmas,** porque calcula valores y sigue cada camino del código.
+
+La lista completa está en [las novedades (en inglés)](https://github.com/Berserker181/chat-rule-checker/blob/main/CHANGELOG.md).
+
 <a id="install"></a>
 
 ## Instalar
@@ -136,41 +157,18 @@ El plugin es la parte que ves. La revisión la hace nuestro propio programa, esc
 | **Velocidad** | 2000 scripts con 277 000 líneas en alrededor de un segundo |
 | **Nuestro propio motor de Luau** | Lee y ejecuta Luau, el lenguaje de los scripts de Roblox. Algunas partes, como la ordenación y la búsqueda de patrones, [siguen el código abierto de Luau](../../sharp-luau/NOTICE) |
 | **Rust seguro** | Sin código `unsafe`. El compilador lo rechaza |
-| **Pruebas** | 196 pruebas del plugin en un Studio simulado, y 18 900 scripts dañados que no deben hacer fallar el programa. Las pruebas se ejecutan en Windows, Linux y Mac |
+| **Pruebas** | 281 pruebas del plugin en un Studio simulado, y 18 900 scripts dañados que no deben hacer fallar el programa. Las pruebas se ejecutan en Windows, Linux y Mac |
 
 El motor también funciona sin Studio. [`sharp-luau`](../../sharp-luau) encuentra errores en archivos Luau y los ejecuta desde la línea de comandos:
 
 <p align="center"><img src="../pictures/terminal.webp" width="760" alt="sharp-luau check, sharp-luau run"></p>
-
-<a id="next"></a>
-
-## Próxima versión
-
-Estamos probando la próxima versión. **Todavía no está en la descarga.** Puedes seguirla en la rama [`better-plugin`](https://github.com/Berserker181/chat-rule-checker/tree/better-plugin).
-
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-causes-dark.webp"><img src="../pictures/next-causes-light.webp" width="100%" alt="Una causa, una entrada"></picture>
-<h3>Una causa, una entrada</h3>
-Si 20 scripts llaman a la misma función equivocada, la lista lo dice una sola vez, con un enlace a cada lugar.</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-gaps-dark.webp"><img src="../pictures/next-gaps-light.webp" width="100%" alt="Lo que no se revisó"></picture>
-<h3>Lo que no se revisó</h3>
-El programa te dice dónde no pudo mirar, para que una lista vacía no prometa demasiado.</td>
-</tr>
-</table>
-
-- **Después de un cambio** revisa solo los scripts a los que puede afectar.
-- **Desde tu última revisión:** la lista dice qué es nuevo, qué volvió y qué resolviste.
-- **Más errores encontrados y menos falsas alarmas,** porque calcula valores y sigue cada camino del código.
-
-La lista completa está en [las novedades (en inglés)](https://github.com/Berserker181/chat-rule-checker/blob/better-plugin/CHANGELOG.md).
 
 <a id="cant"></a>
 
 ## Lo que no puede hacer
 
 - **No puede prometer que tu juego no será retirado ni hackeado.** Roblox no publica cómo funciona su detección.
-- Puede pasar cosas por alto. Cada juego grande está hecho de otra forma, y a veces no puede seguir los datos. En dos grupos de juegos completos que nunca había visto, encontró a la primera 27 de 62 problemas colocados a propósito, con 21 falsas alarmas. Tras aprender de ellos encuentra 60 de 62, pero tu juego también será nuevo para él, así que cuenta con que se le escapen algunos.
+- Puede pasar cosas por alto. Cada juego grande está hecho de otra forma, y a veces no puede seguir los datos. En 14 juegos inventados que guardamos sellados para las pruebas, encuentra 39 de 48 problemas colocados a propósito, y 3 de sus 42 avisos son falsas alarmas. Los juegos reales son más complicados, así que cuenta con que se le escapen algunos y con que a veces se equivoque.
 - No es un antivirus. Una puerta trasera bien escondida puede escaparse.
 - No puede ver código que se carga mientras el juego funciona, ni otros lugares del mismo juego.
 - Puede equivocarse. Lee el código antes de cambiarlo.

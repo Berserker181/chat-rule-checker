@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/checks-47-e2441b?style=for-the-badge" alt="47 checks">
+  <img src="https://img.shields.io/badge/checks-52-e2441b?style=for-the-badge" alt="52 checks">
   <img src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=for-the-badge&amp;logo=rust" alt="Made with Rust">
   <img src="https://img.shields.io/badge/plugin-Luau-2563eb?style=for-the-badge&amp;logo=lua" alt="Plugin in Luau">
   <img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=for-the-badge" alt="License: MIT or Apache 2.0">
@@ -37,7 +37,7 @@
 <p align="center"><img src="../pictures/hero.webp" width="100%" alt="Chat Rule Checker"></p>
 
 <p align="center">
-  <a href="#does">Neler yapar</a> · <a href="#install">Kurulum</a> · <a href="../guide.md">Rehber (İngilizce)</a> · <a href="#how">Nasıl çalışır</a> · <a href="#next">Sonraki sürüm</a> · <a href="#mac">Mac mi kullanıyorsun?</a> · <a href="#help">Yardım</a>
+  <a href="#does">Neler yapar</a> · <a href="#new">Yenilikler</a> · <a href="#install">Kurulum</a> · <a href="../guide.md">Rehber (İngilizce)</a> · <a href="#how">Nasıl çalışır</a> · <a href="#mac">Mac mi kullanıyorsun?</a> · <a href="#help">Yardım</a>
 </p>
 
 > Eklenti ve rehber İngilizcedir. Bu sayfa [İngilizce sayfanın](../../README.md) çevirisidir.
@@ -102,6 +102,27 @@ Ara, filtrele ve aramalarını kaydet. Sen çalışırken liste kendiliğinden g
 
 </details>
 
+<a id="new"></a>
+
+## 2.2.0 sürümündeki yenilikler
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/causes-dark.webp"><img src="../pictures/causes-light.webp" width="100%" alt="Tek neden, tek kayıt"></picture>
+<h3>Tek neden, tek kayıt</h3>
+20 script aynı yanlış fonksiyonu çağırıyorsa liste bunu her yere bir bağlantıyla birlikte yalnızca bir kez söyler.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/gaps-dark.webp"><img src="../pictures/gaps-light.webp" width="100%" alt="Kontrol edilmeyenler"></picture>
+<h3>Kontrol edilmeyenler</h3>
+Program nereye bakamadığını sana söyler. Böylece boş bir liste gereğinden fazla güven vermez.</td>
+</tr>
+</table>
+
+- **Bir değişiklikten sonra** yalnızca etkilenebilecek scriptleri kontrol eder.
+- **Son kontrolünden bu yana:** liste neyin yeni olduğunu, neyin geri geldiğini ve neyi çözdüğünü söyler.
+- **Daha çok hata bulur, daha az yanlış alarm verir,** çünkü değerleri hesaplar ve koddaki her yolu izler.
+
+Tam liste [yenilikler sayfasında (İngilizce)](https://github.com/Berserker181/chat-rule-checker/blob/main/CHANGELOG.md).
+
 <a id="install"></a>
 
 ## Kurulum
@@ -136,41 +157,18 @@ Eklenti gördüğün kısımdır. Kontrolü Rust ile yazdığımız kendi progra
 | **Hız** | 277.000 satırlık 2.000 script yaklaşık bir saniyede |
 | **Kendi Luau motorumuz** | Roblox scriptlerinin dili Luau'yu okur ve çalıştırır. Sıralama ve desen eşleştirme gibi birkaç bölüm [Luau'nun açık kaynak kodunu izler](../../sharp-luau/NOTICE) |
 | **Güvenli Rust** | Hiç `unsafe` kod yok. Derleyici bunu reddeder |
-| **Testler** | Studio benzetiminde 196 eklenti testi ve programı çökertmemesi gereken 18.900 hasarlı script. Testler Windows, Linux ve Mac'te çalışır |
+| **Testler** | Studio benzetiminde 281 eklenti testi ve programı çökertmemesi gereken 18.900 hasarlı script. Testler Windows, Linux ve Mac'te çalışır |
 
 Motor, Studio olmadan da çalışır. [`sharp-luau`](../../sharp-luau), Luau dosyalarındaki hataları bulur ve dosyaları komut satırından çalıştırır:
 
 <p align="center"><img src="../pictures/terminal.webp" width="760" alt="sharp-luau check, sharp-luau run"></p>
-
-<a id="next"></a>
-
-## Sonraki sürüm
-
-Şu anda sonraki sürümü test ediyoruz. **Bu sürüm henüz indirmede yok.** Gelişmeleri [`better-plugin`](https://github.com/Berserker181/chat-rule-checker/tree/better-plugin) dalından izleyebilirsin.
-
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-causes-dark.webp"><img src="../pictures/next-causes-light.webp" width="100%" alt="Tek neden, tek kayıt"></picture>
-<h3>Tek neden, tek kayıt</h3>
-20 script aynı yanlış fonksiyonu çağırıyorsa liste bunu her yere bir bağlantıyla birlikte yalnızca bir kez söyler.</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/next-gaps-dark.webp"><img src="../pictures/next-gaps-light.webp" width="100%" alt="Kontrol edilmeyenler"></picture>
-<h3>Kontrol edilmeyenler</h3>
-Program nereye bakamadığını sana söyler. Böylece boş bir liste gereğinden fazla güven vermez.</td>
-</tr>
-</table>
-
-- **Bir değişiklikten sonra** yalnızca etkilenebilecek scriptleri kontrol eder.
-- **Son kontrolünden bu yana:** liste neyin yeni olduğunu, neyin geri geldiğini ve neyi çözdüğünü söyler.
-- **Daha çok hata bulur, daha az yanlış alarm verir,** çünkü değerleri hesaplar ve koddaki her yolu izler.
-
-Tam liste [yenilikler sayfasında (İngilizce)](https://github.com/Berserker181/chat-rule-checker/blob/better-plugin/CHANGELOG.md).
 
 <a id="cant"></a>
 
 ## Neleri yapamaz
 
 - **Oyununun kaldırılmayacağına veya hacklenmeyeceğine söz veremez.** Roblox, tespit sisteminin nasıl çalıştığını yayımlamıyor.
-- Bazı şeyleri kaçırabilir. Her büyük oyun farklı kurulur ve bazen veriyi izleyemez. Daha önce hiç görmediği iki grup eksiksiz oyunda, bilerek yerleştirilmiş 62 sorunun 27'sini ilk denemede buldu ve 21 yanlış alarm verdi. Bunlardan öğrendikten sonra 62 sorunun 60'ını buluyor, ama senin oyunun da onun için yeni olacak. Bu yüzden bazılarını kaçırmasını bekle.
+- Bazı şeyleri kaçırabilir. Her büyük oyun farklı kurulur ve bazen veriyi izleyemez. Testler için mühürlü tuttuğumuz 14 kurgu oyunda, bilerek yerleştirilmiş 48 sorunun 39'unu buluyor ve 42 uyarısının 3'ü yanlış alarm. Gerçek oyunlar daha karmaşıktır. Bu yüzden bazı sorunları kaçırmasını ve bazen yanılmasını bekle.
 - Virüs tarayıcısı değildir. İyi gizlenmiş bir arka kapı gözünden kaçabilir.
 - Oyun çalışırken yüklenen kodu veya aynı oyundaki diğer place'leri göremez.
 - Yanılabilir. Değiştirmeden önce kodu oku.
