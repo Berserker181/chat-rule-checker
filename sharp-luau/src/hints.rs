@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use crate::budget::{self, Budget, Over};
 use crate::diag::LineMap;
-use crate::game::{on_all_cores, STACK};
 use crate::game::Edit;
+use crate::game::{on_all_cores, STACK};
 use crate::lint;
 use crate::parser::parse;
 

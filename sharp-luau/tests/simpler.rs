@@ -68,9 +68,17 @@ fn comparing_with_true_is_only_needless_for_true_and_false() {
 
 #[test]
 fn a_comparison_can_be_turned_around_only_if_the_other_one_says_the_same() {
-    becomes("local a, b = ...\nif not (a == b) then print(1) end", Kind::NotEqual, "local a, b = ...\nif a ~= b then print(1) end");
+    becomes(
+        "local a, b = ...\nif not (a == b) then print(1) end",
+        Kind::NotEqual,
+        "local a, b = ...\nif a ~= b then print(1) end",
+    );
     becomes("local a, b = ...\nprint(not (a ~= b))", Kind::NotEqual, "local a, b = ...\nprint(a == b)");
-    becomes("local a, b, c = ...\nprint(c == not (a == b))", Kind::NotEqual, "local a, b, c = ...\nprint(c == (a ~= b))");
+    becomes(
+        "local a, b, c = ...\nprint(c == not (a == b))",
+        Kind::NotEqual,
+        "local a, b, c = ...\nprint(c == (a ~= b))",
+    );
     stays("local a = ...\nif not (a == a) then print(1) end");
     // With "not a number", neither of the two is true.
     stays("local a, b = ...\nif not (a < b) then print(1) end");
@@ -175,7 +183,8 @@ fn an_if_in_an_if() {
 
 #[test]
 fn three_in_each_other_are_done_one_after_the_other() {
-    let mut source = "local a, b, c = ...\nif a then\n\tif b then\n\t\tif c then\n\t\t\tprint(1)\n\t\tend\n\tend\nend".to_owned();
+    let mut source =
+        "local a, b, c = ...\nif a then\n\tif b then\n\t\tif c then\n\t\t\tprint(1)\n\t\tend\n\tend\nend".to_owned();
     for left in [2, 1] {
         let found = all(&source);
         assert_eq!(found.len(), left);

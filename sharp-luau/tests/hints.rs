@@ -19,7 +19,8 @@ fn each_kind_of_hint_is_found() {
 
 #[test]
 fn simpler_code_has_a_new_text_and_a_script_can_refuse_it() {
-    let source = "local a = ...\nlocal yes = a == 1\nif yes == true then print(1) end\nif a() then print(2) else print(2) end";
+    let source =
+        "local a = ...\nlocal yes = a == 1\nif yes == true then print(1) end\nif a() then print(2) else print(2) end";
     assert_eq!(hints(source), "simpler-code@3 simpler-code@4");
     let found = read(source);
     assert_eq!((found[0].edits.len(), found[1].edits.len()), (1, 0));

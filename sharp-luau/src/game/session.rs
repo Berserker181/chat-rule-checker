@@ -27,10 +27,11 @@ use super::learn::{learn, Learned};
 use super::places::{Aims, Places};
 use super::side::Runs;
 use super::timings::{self, Part};
-use super::util::Set;
+use super::util::{Map, Set};
 use super::weigh::{Seen, Weigh};
 use super::whole::{
-    changed, has_same_functions, has_same_names, kinds, number_cell, text_cell, Asker, Cell, Game, Old, CHECK, FOLLOWS,
+    changed, has_same_functions, has_same_names, kinds, number_cell, text_cell, Asker, Cell, Game, Old, CHECK, COUNTS,
+    FOLLOWS,
 };
 use super::{
     check_fix, check_one, look, may_stay, mistakes, offer, on_all_cores, parse, picture, read, sort_out, tree, Finding,
@@ -94,6 +95,26 @@ pub struct Answer {
     pub counts: Counts,
 }
 
+/// Which scripts hang on which, in numbers. It is no finding: a module that many need is no mistake.
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct Links {
+    /// In the order of the scripts.
+    pub scripts: Vec<Linked>,
+    /// How often a "require" loads something that isn't known before the game runs, or can't be found.
+    pub not_counted: usize,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Linked {
+    /// Of the [`Item`].
+    pub number: usize,
+    /// How many other scripts require it, also those that do so only later on.
+    pub needed_by: usize,
+    pub needs: usize,
+    /// How many modules need each other in a circle while they load, with this one. 0 if it is in none.
+    pub circle: usize,
+}
+
 /// Why there is no answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Stopped {
@@ -105,6 +126,7 @@ pub enum Stopped {
 enum Job {
     Check { items: Vec<Item>, numbers: Vec<String>, budget: Arc<Budget>, reply: Sender<Result<Answer, Stopped>> },
     Fix { findings: Vec<Finding>, budget: Arc<Budget>, reply: Sender<Result<Vec<Tried>, Stopped>> },
+    Links { reply: Sender<Result<Links, Stopped>> },
 }
 
 /// One game that is checked again and again.
@@ -147,6 +169,14 @@ impl Session {
         }
         self.is_astray = false;
         Ok(verdicts)
+    }
+
+    /// Which scripts hang on which, as of the last check that got so far. Nothing if there was none.
+    pub fn links(&mut self) -> Option<Links> {
+        if self.jobs.is_none() || self.is_astray {
+            return None;
+        }
+        self.ask(|reply| Job::Links { reply }).ok()
     }
 
     /// Checks the game with the new texts of some scripts.
@@ -339,6 +369,7 @@ impl<'a> Index<'a> {
                 Job::Check { ref items, ref budget, .. } if self.is_worn(items, budget) => return Some(job),
                 Job::Check { items, numbers, budget, reply } => _ = reply.send(self.check(items, numbers, &budget)),
                 Job::Fix { findings, budget, reply } => _ = reply.send(self.check_fixes(&findings, &budget)),
+                Job::Links { reply } => _ = reply.send(self.links().ok_or(Stopped::Cancelled)),
             }
             job = jobs.recv().ok()?;
         }
@@ -856,6 +887,32 @@ impl<'a> Index<'a> {
         } else {
             Ok(tried)
         }
+    }
+
+    /// Nothing if the last check was stopped before all scripts were put together.
+    fn links(&self) -> Option<Links> {
+        let game = self.game.as_ref()?;
+        let asker = Asker::new(&COUNTS);
+        let game = game.ask(&asker);
+        let knots: Vec<Option<u32>> = (0..self.entries.len()).map(|at| game.knot(at as u32)).collect();
+        let mut sizes: Map<u32, usize> = Map::default();
+        knots.iter().flatten().for_each(|knot| *sizes.entry(*knot).or_default() += 1);
+        let mut all = Links::default();
+        for (entry, knot) in self.entries.iter().zip(&knots) {
+            let circle = knot.map_or(0, |knot| sizes[&knot]);
+            all.scripts.push(Linked { number: entry.item.number, circle, ..Linked::default() });
+            let is_module = |(_, kind): &(u32, gaps::Kind)| *kind != gaps::Kind::Text;
+            all.not_counted += entry.gaps.known(&self.places).filter(is_module).count();
+        }
+        for (at, entry) in self.entries.iter().enumerate() {
+            let targets = entry.learned.file.requires.0.iter();
+            let needs: Set<u32> = targets.filter_map(|target| game.leads_to(*target)).collect();
+            for other in needs.into_iter().filter(|other| *other as usize != at) {
+                all.scripts[at].needs += 1;
+                all.scripts[other as usize].needed_by += 1;
+            }
+        }
+        Some(all)
     }
 
     /// How many bytes each kind of thing takes that stays until the next check.

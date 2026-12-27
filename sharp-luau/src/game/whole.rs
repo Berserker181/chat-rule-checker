@@ -124,6 +124,8 @@ pub const TIE: Step = Step { name: "tie", reads: GIVES | LOADS, makes: KNOT };
 /// What the steps read that work out what follows from the whole game. If nothing of this is different, and every script
 /// has the same functions, that stays as it is.
 pub const FOLLOWS: Kinds = KNOWN.reads | PROTECT.reads | TIE.reads;
+/// Counting who needs whom, for somebody who asks.
+pub const COUNTS: Step = Step { name: "counts", reads: LOADS | KNOT, makes: 0 };
 /// The checks of one script.
 pub const CHECK: Step = Step {
     name: "check",
@@ -864,6 +866,11 @@ impl<'w, 'a> Ask<'w, 'a> {
         self.asker.may(LOADS);
         let loads = self.game.scripts[file as usize].links.module.loads.iter();
         loads.filter_map(move |(target, line)| Some((self.unique(*target)?, *line)))
+    }
+    /// The one script that this is, if that is known.
+    pub fn leads_to(self, module: Target) -> Option<FileId> {
+        self.asker.may(LOADS);
+        self.unique(module)
     }
     /// The name of a module in a knot, and a number that no other one has.
     pub fn name_in_knot(self, file: FileId) -> (&'a str, u32) {

@@ -197,7 +197,9 @@ impl<'t> Finder<'t> {
         let start = self.tokens.partition_point(|token| token.span.start < from);
         let tokens = self.tokens[start..].iter().take_while(|token| token.span.start < to);
         let mut words = words.iter();
-        tokens.filter(|token| token.tok != Tok::Sym(";")).all(|token| self.text(token.span) == *words.next().unwrap_or(&""))
+        tokens
+            .filter(|token| token.tok != Tok::Sym(";"))
+            .all(|token| self.text(token.span) == *words.next().unwrap_or(&""))
             && words.next().is_none()
     }
 
@@ -441,7 +443,10 @@ impl<'t> Finder<'t> {
                 let is_always = brief(self.text(value.span));
                 self.tell(Kind::Truth, expr.span, new, |new| match new {
                     "" => format!("'{is_always}' is always true or false, so comparing it with '{with}' isn't needed"),
-                    _ => format!("'{old}' is the same as '{}', because '{is_always}' is always true or false", brief(new)),
+                    _ => format!(
+                        "'{old}' is the same as '{}', because '{is_always}' is always true or false",
+                        brief(new)
+                    ),
                 });
             }
             ExprKind::Unary(UnOp::Not, outer) => {
@@ -497,7 +502,10 @@ impl<'t> Finder<'t> {
                     false => Ok(self.fit(arg, hold, slot)),
                 };
                 self.tell(Kind::Again, expr.span, new, |_| match name {
-                    "tostring" => format!("'{}' is already a text, so 'tostring' changes nothing", brief(self_text(self.source, arg.span))),
+                    "tostring" => format!(
+                        "'{}' is already a text, so 'tostring' changes nothing",
+                        brief(self_text(self.source, arg.span))
+                    ),
                     _ => format!("The second '{name}' changes nothing"),
                 });
             }
@@ -519,8 +527,13 @@ impl<'t> Finder<'t> {
             ExprKind::IfElse(parts) if same(&parts[1], &parts[2]) => {
                 let new = self.silent(&parts[0], function).map_err(Some).and_then(|()| {
                     let [_, yes, no] = &**parts;
-                    let is_lost = self.has_comment(expr.span.start, yes.span.start) || self.has_comment(yes.span.end, no.span.end);
-                    if is_lost { Err(Some(HAS_COMMENT.into())) } else { Ok(self.fit(yes, hold, slot)) }
+                    let is_lost = self.has_comment(expr.span.start, yes.span.start)
+                        || self.has_comment(yes.span.end, no.span.end);
+                    if is_lost {
+                        Err(Some(HAS_COMMENT.into()))
+                    } else {
+                        Ok(self.fit(yes, hold, slot))
+                    }
                 });
                 self.tell(Kind::SameSides, expr.span, new, |_| "This gives the same after 'then' and after 'else'. If one of them should be something else, that is a mistake".into());
             }
@@ -563,7 +576,10 @@ impl<'t> Finder<'t> {
             }
         });
         if let Some(span) = calls {
-            return Err(format!("the condition calls something, '{}', that can do more than answer", brief(self.text(span))));
+            return Err(format!(
+                "the condition calls something, '{}', that can do more than answer",
+                brief(self.text(span))
+            ));
         }
         match self.doing().expr(expr, function) {
             0 => Ok(()),
@@ -601,13 +617,27 @@ impl<'t> Finder<'t> {
     }
 
     /// The same for changes that go on after the first statement.
-    fn tell_stats(&mut self, kind: Kind, first: Span, all: Span, new: Rewrite<String>, say: impl FnOnce(&str) -> String) {
+    fn tell_stats(
+        &mut self,
+        kind: Kind,
+        first: Span,
+        all: Span,
+        new: Rewrite<String>,
+        say: impl FnOnce(&str) -> String,
+    ) {
         let count = self.found.len();
         self.tell(kind, all, new, say);
         self.found[count..].iter_mut().for_each(|one| one.span = first);
     }
 
-    fn answer(&mut self, stat: &'t Stat, cond: &'t Expr, yes: &'t Block, no: Option<&'t Block>, next: Option<&'t Stat>) -> bool {
+    fn answer(
+        &mut self,
+        stat: &'t Stat,
+        cond: &'t Expr,
+        yes: &'t Block,
+        no: Option<&'t Block>,
+        next: Option<&'t Stat>,
+    ) -> bool {
         let other = match no {
             Some(block) => only_answer(block),
             None => next.and_then(gives_answer),
@@ -655,7 +685,8 @@ impl<'t> Finder<'t> {
             // Comments in the first branch stay where they are.
             let then = self.tokens.partition_point(|token| token.span.start < arms[0].0.span.end);
             let then = self.tokens[then..].iter().find(|token| token.tok == Tok::Sym("then")).ok_or(None)?;
-            let is_lost = self.has_comment(stat.span.start, then.span.end) || self.has_comment(first.end.start, stat.span.end);
+            let is_lost =
+                self.has_comment(stat.span.start, then.span.end) || self.has_comment(first.end.start, stat.span.end);
             if is_lost || then.span.end > start {
                 return Err(Some(HAS_COMMENT.into()));
             }
@@ -677,7 +708,11 @@ impl<'t> Finder<'t> {
     fn nested(&mut self, stat: &'t Stat, first: &'t Expr, outer: &'t Block) {
         let [inside @ Stat { kind: StatKind::If { arms, otherwise: None }, .. }] = &outer.stats[..] else { return };
         let [(second, body)] = &arms[..] else { return };
-        if matches!(first.kind, ExprKind::Let(..)) || matches!(second.kind, ExprKind::Let(..)) || body.stats.is_empty() || is_flag(first) {
+        if matches!(first.kind, ExprKind::Let(..))
+            || matches!(second.kind, ExprKind::Let(..))
+            || body.stats.is_empty()
+            || is_flag(first)
+        {
             return;
         }
         let new = self.drops(first.span.end, second.span.start, &["then", "if"]).and_then(|()| {
@@ -700,7 +735,9 @@ impl<'t> Finder<'t> {
             source[start..at].trim_matches([' ', '\t']).is_empty().then_some(&source[start..at])
         };
         let step = match (indent(stat.span.start), indent(inside.span.start)) {
-            (Some(outer), Some(inner)) => inner.strip_prefix(outer).filter(|step| !step.is_empty()).map(|_| (outer, inner)),
+            (Some(outer), Some(inner)) => {
+                inner.strip_prefix(outer).filter(|step| !step.is_empty()).map(|_| (outer, inner))
+            }
             _ => None,
         };
         let end = body.end.start as usize;
@@ -737,7 +774,11 @@ impl<'t> Finder<'t> {
     /// For one side of `and`.
     fn fit_and(&self, expr: &'t Expr) -> String {
         let is_loose = matches!(expr.kind, ExprKind::Binary(BinOp::Or, ..) | ExprKind::IfElse(_));
-        if is_loose { format!("({})", self.text(expr.span)) } else { self.text(expr.span).to_owned() }
+        if is_loose {
+            format!("({})", self.text(expr.span))
+        } else {
+            self.text(expr.span).to_owned()
+        }
     }
 }
 
@@ -772,6 +813,10 @@ fn self_text(source: &str, span: Span) -> &str {
 impl Hold {
     /// Behind "else", an expression goes on as far as it can.
     fn behind_else(self) -> Self {
-        if self == Self::Free { Self::Free } else { Self::Logic }
+        if self == Self::Free {
+            Self::Free
+        } else {
+            Self::Logic
+        }
     }
 }

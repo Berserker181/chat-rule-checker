@@ -25,7 +25,10 @@ pub fn holds(before: &str, after: &str, one: &Simpler) -> Result<(), String> {
     }
     let all = |source: &str| -> Vec<String> {
         let tokens = lex(source.as_bytes()).tokens;
-        comments(source, &tokens).iter().map(|at| source[at.start as usize..at.end as usize].trim_end().into()).collect()
+        comments(source, &tokens)
+            .iter()
+            .map(|at| source[at.start as usize..at.end as usize].trim_end().into())
+            .collect()
     };
     if all(before) != all(after) {
         return Err("a comment would be lost".into());
@@ -87,9 +90,7 @@ impl Change {
             | (ExprKind::Binary(BinOp::Ne, a, x), ExprKind::Binary(BinOp::Eq, b, y)) => {
                 self.loose(a, b, ONE) && self.loose(x, y, ONE)
             }
-            (ExprKind::Unary(UnOp::Not, inner), _) => {
-                self.loose(inner, b, Slot { is_open: true, is_asked: false })
-            }
+            (ExprKind::Unary(UnOp::Not, inner), _) => self.loose(inner, b, Slot { is_open: true, is_asked: false }),
             (_, ExprKind::Unary(UnOp::Not, inner)) => self.loose(a, inner, ASKED),
             _ => false,
         }

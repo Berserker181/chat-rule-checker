@@ -33,7 +33,10 @@ struct Count {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let show = args.iter().position(|arg| arg == "--show").map(|at| (args[at + 1].clone(), args[at + 2].parse::<usize>().unwrap_or(20)));
+    let show = args
+        .iter()
+        .position(|arg| arg == "--show")
+        .map(|at| (args[at + 1].clone(), args[at + 2].parse::<usize>().unwrap_or(20)));
     let mut files = Vec::new();
     args.iter().take_while(|arg| !arg.starts_with("--")).for_each(|folder| scripts(Path::new(folder), &mut files));
     files.sort();
@@ -79,7 +82,13 @@ fn main() {
     });
     println!("{} scripts", files.len());
     for (kind, count) in counts.into_inner().expect("nobody panicked") {
-        println!("{kind}: {} offered, {} also ran, {} wrong, {:?}", count.offered, count.ran, count.wrong.len(), count.told);
+        println!(
+            "{kind}: {} offered, {} also ran, {} wrong, {:?}",
+            count.offered,
+            count.ran,
+            count.wrong.len(),
+            count.told
+        );
         count.wrong.iter().take(5).for_each(|one| println!("  WRONG {one}"));
         if let Some((_, most)) = show.as_ref().filter(|(name, _)| *name == kind) {
             let mut places = count.places;

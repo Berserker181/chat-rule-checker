@@ -207,10 +207,10 @@ fn has_blocks(stat: &Stat) -> bool {
     is_loop(stat) || matches!(stat.kind, StatKind::If { .. } | StatKind::Do(_))
 }
 
-/// The hardest `if` or loop that could be moved out as it is. Not if nothing hard is left then: that only moves it.
+/// The hardest `if` or loop that could be moved out as it is. Not if it is nearly everything: that only moves it.
 fn piece(ast: &Ast, func: &Function, count: &Count) -> Option<Span> {
     let can_move = |(stat, effort): &&(&Stat, u32)| {
-        *effort >= PIECE && count.effort - effort >= PIECE && !leaves(stat, false) && !is_tied(ast, func, stat)
+        *effort >= PIECE && effort * 4 <= count.effort * 3 && !leaves(stat, false) && !is_tied(ast, func, stat)
     };
     // The first one of those that are equally hard.
     count.outer.iter().rev().filter(can_move).max_by_key(|(_, effort)| *effort).map(|(stat, _)| stat.span)

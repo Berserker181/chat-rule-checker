@@ -138,5 +138,9 @@ pub fn tried(parsed: &Parsed, one: &Simpler) -> Tried {
         }
         same += 1;
     }
-    if same == 0 { Tried::NotTried } else { Tried::Same(same) }
+    if same == 0 {
+        Tried::NotTried
+    } else {
+        Tried::Same(same)
+    }
 }

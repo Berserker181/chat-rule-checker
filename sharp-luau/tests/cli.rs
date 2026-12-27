@@ -69,6 +69,33 @@ fn check_reports_problems_and_sets_the_status() {
 }
 
 #[test]
+fn check_shows_simpler_ways_only_when_asked() {
+    let folder = Folder::new("tidy", &[("a.luau", "local a, b = ...\nif not (a == b) then print(a) end\n")]);
+    let (status, out, _) = folder.run(&["check", "a.luau"]);
+    assert_eq!((status, &*out), (0, ""));
+    let (status, out, _) = folder.run(&["check", "--tidy", "a.luau"]);
+    assert_eq!(status, 0);
+    assert!(out.contains("a.luau:2:4: warning: "), "{out}");
+}
+
+#[test]
+fn measure_shows_the_hardest_functions_first() {
+    let easy: String = (0..30).map(|at| format!("function easy{at}() end\n")).collect();
+    let hard = "local function hard(a)\n\tfor _, x in a do\n\t\tif x then print(x) end\n\tend\nend\nhard({})\n";
+    let folder = Folder::new("measure", &[("src/a.luau", &easy), ("src/b.luau", hard), ("src/c.luau", "x = = 1")]);
+    let (status, out, err) = folder.run(&["measure", "src"]);
+    assert_eq!(status, 0, "{out}{err}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert!(lines[0].ends_with("b.luau:1: hard: 2 decisions, 2 levels deep, 5 lines, 1 parameter"), "{out}");
+    assert_eq!(lines.len(), 20, "{out}");
+    assert!(err.contains("20 of 33 functions, the hardest ones first"), "{err}");
+    assert!(err.contains("c.luau couldn't be read"), "{err}");
+    let (status, _, err) = folder.run(&["measure"]);
+    assert_eq!(status, 2);
+    assert!(err.contains("measure needs a script or a folder"), "{err}");
+}
+
+#[test]
 fn check_reads_standard_input() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_sharp-luau"))
         .args(["check", "-"])

@@ -187,7 +187,9 @@ pub fn exprs(judge: &mut dyn Judge, a: &Expr, b: &Expr, slot: Slot) -> bool {
             exprs(judge, &a[0], &b[0], ASKED) && exprs(judge, &a[1], &b[1], inner) && exprs(judge, &a[2], &b[2], inner)
         }
         (Let(a, x), Let(b, y)) => exprs(judge, x, y, ONE) && declare(judge, &[*a], &[*b]),
-        (Interp(a, x), Interp(b, y)) => a == b && x.len() == y.len() && x.iter().zip(y).all(|(x, y)| exprs(judge, x, y, ONE)),
+        (Interp(a, x), Interp(b, y)) => {
+            a == b && x.len() == y.len() && x.iter().zip(y).all(|(x, y)| exprs(judge, x, y, ONE))
+        }
         (Group(a), Group(b)) => exprs(judge, a, b, Slot { is_open: false, ..slot }),
         _ => false,
     }

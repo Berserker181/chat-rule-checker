@@ -8,7 +8,9 @@ fn count(source: &str) -> Vec<(String, u32, u32, u32, u32, u32, u32)> {
     let parsed = parse(source.as_bytes());
     assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
     let all = functions(source, &parsed);
-    all.into_iter().map(|one| (one.name, one.line, one.lines, one.decisions, one.effort, one.depth, one.params)).collect()
+    all.into_iter()
+        .map(|one| (one.name, one.line, one.lines, one.decisions, one.effort, one.depth, one.params))
+        .collect()
 }
 
 #[track_caller]

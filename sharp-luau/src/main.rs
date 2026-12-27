@@ -11,6 +11,7 @@ use sharp_luau::diag::{render, Diagnostic, LineMap, Severity};
 use sharp_luau::game::timings;
 use sharp_luau::json::{map, Json};
 use sharp_luau::lint;
+use sharp_luau::measure::functions;
 use sharp_luau::parser::parse;
 use sharp_luau::room::Mode;
 use sharp_luau::server::{self, Server};
@@ -25,6 +26,7 @@ runs plain Luau scripts.
 
 Usage:
   sharp-luau check [--json] [--strict] [--errors] [--tidy] [--interpreter MODE] PATH...
+  sharp-luau measure PATH...
   sharp-luau run [--steps N] [--memory MEGABYTES] [--no-optimize] FILE [ARGUMENT...]
   sharp-luau rules
   sharp-luau serve [--port N] [--timings]
@@ -45,6 +47,9 @@ check   Looks for mistakes without running anything. PATH is a script, a folder
                      what small safe pieces may be worked out: off, fast (sums and
                      Luau's own functions), balanced (functions of the script too,
                      the default), or deep (with higher limits)
+measure Shows the 20 functions that are hardest to follow, with what was counted:
+        decisions, levels, lines and parameters. It is only a look at them, and
+        a high number is no mistake.
 run     Runs a script. It has the language and its libraries, but no `game`.
           --steps    stop after this many loop rounds and calls (default no limit)
           --memory   the most memory that values may use (default 1024)
@@ -64,6 +69,7 @@ fn main() -> ExitCode {
         match args.split_first() {
             Some((command, rest)) => match command.as_str() {
                 "check" => check(rest),
+                "measure" => measure(rest),
                 "run" => run(rest),
                 "rules" => rules(),
                 "serve" => {
@@ -176,18 +182,7 @@ fn check(args: &[String]) -> Outcome {
     if paths.is_empty() {
         return Err("check needs a script or a folder".into());
     }
-    let mut files = Vec::new();
-    for path in paths {
-        if path.is_dir() {
-            let before = files.len();
-            find_scripts(&path, &mut files)?;
-            if files.len() == before {
-                return Err(format!("no .luau or .lua files in {}", path.display()));
-            }
-        } else {
-            files.push(path);
-        }
-    }
+    let files = all_scripts(paths)?;
     let budget = Arc::new(Budget::with_mode(mode.unwrap_or_default()));
     let (mut errors, mut warnings) = (0, 0);
     for file in &files {
@@ -237,6 +232,55 @@ fn check(args: &[String]) -> Outcome {
 fn as_warning(one: Simpler) -> Diagnostic {
     let (severity, rule) = (Severity::Warning, "SimplerCode");
     Diagnostic { severity, rule, message: one.message, span: one.span, because: Vec::new() }
+}
+
+/// At most this many functions are shown.
+const MOST_MEASURED: usize = 20;
+
+fn measure(args: &[String]) -> Outcome {
+    if let Some(option) = args.iter().find(|arg| arg.starts_with("--")) {
+        return Err(format!("unknown option '{option}'"));
+    }
+    if args.is_empty() {
+        return Err("measure needs a script or a folder".into());
+    }
+    let mut all = Vec::new();
+    for file in all_scripts(args.iter().map(PathBuf::from).collect())? {
+        let name = if file.as_os_str() == "-" { "stdin".into() } else { file.display().to_string() };
+        let source = String::from_utf8_lossy(&read(&file)?).into_owned();
+        let parsed = parse(source.as_bytes());
+        if parsed.errors.is_empty() {
+            all.extend(functions(&source, &parsed).into_iter().map(|one| (name.clone(), one)));
+        } else {
+            eprintln!("{name} couldn't be read. \"check\" says why");
+        }
+    }
+    all.sort_by_key(|(_, one)| std::cmp::Reverse((one.effort, one.decisions)));
+    let mut out = String::new();
+    for (file, one) in all.iter().take(MOST_MEASURED) {
+        let _ = writeln!(out, "{file}:{}: {}: {}", one.line, one.name, one.describe());
+    }
+    print(&out)?;
+    let count = all.len();
+    eprintln!("{} of {count} functions, the hardest ones first", count.min(MOST_MEASURED));
+    Ok(true)
+}
+
+/// Each of the scripts, and those in the folders.
+fn all_scripts(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    for path in paths {
+        if path.is_dir() {
+            let before = files.len();
+            find_scripts(&path, &mut files)?;
+            if files.len() == before {
+                return Err(format!("no .luau or .lua files in {}", path.display()));
+            }
+        } else {
+            files.push(path);
+        }
+    }
+    Ok(files)
 }
 
 /// Collects the scripts in a folder. Hidden folders and links are left out.
