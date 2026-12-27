@@ -111,6 +111,8 @@ pub struct Picture {
     pub exports: Vec<(Arc<str>, Sort)>,
     /// The modules that the script requires, as far as it says which ones.
     pub needs: Vec<Need>,
+    /// `require(script.Parent)`: these say nothing about the name, so only somebody who asks looks where they lead.
+    pub ups: Vec<Need>,
     /// Which remotes it listens to without their names, and which ones it sends something through.
     pub remotes: Arc<Remotes>,
     /// Where each function starts, in bytes, that always gives back nothing or something that it has just made.
@@ -226,7 +228,7 @@ impl Picture {
         }
         budget::between();
         let Origins { of, calls, makers } = origins;
-        let needs = needs(&calls, &of, flow);
+        let (needs, ups) = needs(&calls, &of, flow);
         let value = |id: LocalId| if let Origin::Value(value) = of[id] { Some(value) } else { None };
         let remotes = Arc::new(Remotes::new(ast, flow, &value));
         let mut makers: Vec<u32> =
@@ -241,25 +243,26 @@ impl Picture {
         budget::between();
         let types = Some(ast.types.as_slice().into());
         let Sorts { variables: sorts, exports, elsewhere } = Sort::all(ast);
-        Self { mentions, roots: all, calls, paths, proofs, types, sorts, elsewhere, exports, needs, remotes, makers }
+        Self { mentions, roots: all, calls, paths, proofs, types, sorts, elsewhere, exports, needs, ups, remotes, makers }
     }
 }
 
 /// The modules that these calls require.
-fn needs<'t>(calls: &[&'t Call], of: &[Origin<'t>], flow: &Flow) -> Vec<Need> {
+fn needs<'t>(calls: &[&'t Call], of: &[Origin<'t>], flow: &Flow) -> (Vec<Need>, Vec<Need>) {
     let value = |id: LocalId| if let Origin::Value(value) = of[id] { Some(value) } else { None };
     let ways = Ways { value: &value, name: &|expr| ways::name(expr, flow) };
-    let mut all = Vec::new();
+    let (mut all, mut ups) = (Vec::new(), Vec::new());
     for call in calls {
         let is_require = matches!(&call.func.kind, ExprKind::Global(name) if &**name == "require");
         let (true, Some(module)) = (is_require && call.method.is_none(), call.args.first()) else { continue };
         let mut steps = Vec::new();
         let base = ways.to(module, &mut steps, 0);
-        if !ways::is_nobody(&steps) {
-            ways::add_need(&mut all, Need { base, steps, is_certain: true, at: vec![call.func.span.start] });
+        let list = if ways::is_nobody(&steps) { &mut ups } else { &mut all };
+        if !steps.is_empty() {
+            ways::add_need(list, Need { base, steps, is_certain: true, at: vec![call.func.span.start] });
         }
     }
-    all
+    (all, ups)
 }
 
 /// Whether a function always gives back nothing or something that it has just made.

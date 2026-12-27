@@ -337,6 +337,8 @@ struct Entry<'a> {
     offer: Offer,
     /// The ways to the modules that it requires, and where they lead.
     needs: Vec<Need>,
+    /// Those that end at a parent. Only [`uses`] looks at them.
+    ups: Vec<Need>,
     aims: Aims<'a>,
     /// What came out when it was looked at with what its modules give. Its mistakes take the place of those above.
     slot: Slot,
@@ -409,6 +411,7 @@ struct Lesson<'a> {
     mistakes: Option<Vec<Mistake>>,
     offer: Offer,
     needs: Vec<Need>,
+    ups: Vec<Need>,
     aims: Aims<'a>,
     learned: Learned<'a>,
     gaps: Gaps,
@@ -599,7 +602,7 @@ impl<'a> Index<'a> {
                 // Without a picture nobody can read it, and that is told anyway.
                 let gaps = if is_readable { Gaps::find(&parsed, &picture) } else { Gaps::default() };
                 let read = stays.then_some((parsed, file));
-                Lesson { read, mistakes, offer, needs: picture.needs, aims, learned, gaps }
+                Lesson { read, mistakes, offer, needs: picture.needs, ups: picture.ups, aims, learned, gaps }
             })
         });
         if budget.is_cancelled() {
@@ -695,13 +698,14 @@ impl<'a> Index<'a> {
                         mistakes: None,
                         offer: Offer::default(),
                         needs: Vec::new(),
+                        ups: Vec::new(),
                         aims,
                         learned,
                         gaps: Gaps::default(),
                     }
                 }
             };
-            let Lesson { read, mistakes: new_mistakes, offer, needs, aims, learned: new, gaps } = lesson;
+            let Lesson { read, mistakes: new_mistakes, offer, needs, ups, aims, learned: new, gaps } = lesson;
             self.is_unlinked |= before.as_ref().is_none_or(|before| before.offer != offer);
             let (told, mistakes, slot) = before.map_or((None, None, Slot::default()), |before| {
                 // The mistakes only depend on the text, and on what modules give.
@@ -734,6 +738,7 @@ impl<'a> Index<'a> {
                 mistakes,
                 offer,
                 needs,
+                ups,
                 aims,
                 slot,
                 findings: Vec::new(),
@@ -1014,7 +1019,7 @@ impl<'a> Index<'a> {
             size_of::<Entry>() + paths + entry.findings.inside(seen) + entry.mistakes.inside(seen)
         });
         let given =
-            of(seen, &|entry, seen| entry.offer.inside(seen) + entry.needs.inside(seen) + entry.slot.inside(seen));
+            of(seen, &|entry, seen| entry.offer.inside(seen) + entry.needs.inside(seen) + entry.ups.inside(seen) + entry.slot.inside(seen));
         let asked = of(seen, &|entry, seen| entry.asked.inside(seen));
         vec![
             ("texts", texts),

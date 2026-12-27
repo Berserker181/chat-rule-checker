@@ -62,6 +62,8 @@ pub struct Effect {
 #[derive(Clone, Default)]
 pub struct Outcome {
     pub hits: Vec<Hit>,
+    /// Lines that use a variable which gets its value at one of the hit places.
+    pub follows: Vec<Use>,
     /// Nobody can say what happens there.
     pub unclear: Vec<Use>,
     /// Places that go there and still work.
@@ -225,6 +227,7 @@ pub fn change(
 impl Outcome {
     fn take(&mut self, moved: crate::game::session::uses::Moved, says: impl Fn(&Use) -> String) {
         self.hits = moved.breaks.into_iter().map(|place| Hit { says: says(&place), place, fails: true }).collect();
+        self.follows = moved.follows;
         self.unclear = moved.unclear;
         self.stays = moved.stays;
         self.inside = moved.inside;

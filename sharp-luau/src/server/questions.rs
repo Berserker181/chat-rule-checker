@@ -14,8 +14,9 @@
 //! something that nobody knows before it runs. They can need this script too.
 //! `/uses` with `{about}` answers `{about, name, places, counts: {exact, workedOut, possible, unknown}, elsewhere,
 //! unread}`. A place is `{script, text, where, line, code, start, end, does, sure, why, member}`.
-//! `/impact` with `{change}` answers `{hits: [place + {fails, says}], unclear: [place], stays, inside, behind, elsewhere,
-//! unread, effect: {new, gone}, already}`. `effect` is what a check says about a copy with the change, and `already` are
+//! `/impact` with `{change}` answers `{hits: [place + {fails, says}], follows: [place], unclear: [place], stays, inside,
+//! behind, elsewhere, unread, effect: {new, gone}, already}`. `follows` are lines that use a variable which gets its
+//! value at one of the hits. `effect` is what a check says about a copy with the change, and `already` are
 //! the problems that the same scripts have now. A change is one of
 //!
 //! - `{kind: "rename", about, to}`, `{kind: "move", about, into: names, id}`, `{kind: "delete", about}`, for a thing
@@ -533,6 +534,7 @@ fn impact(check: &mut Check, body: &Json, budget: &Arc<Budget>) -> Answer {
     let mut answer = vec![
         ("hits", Json::List(hits.collect())),
         ("counts", counts),
+        ("follows", show_all(&outcome.follows, &scripts)),
         ("unclear", show_all(&outcome.unclear, &scripts)),
         ("stays", outcome.stays.into()),
         ("inside", show_scripts(&outcome.inside, &scripts)),

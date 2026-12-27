@@ -366,3 +366,23 @@ print(_G[tostring(1)]) --! can't be followed reads
 "#,
     );
 }
+
+#[test]
+fn a_module_in_the_module() {
+    holds(
+        "field ServerStorage.Tools buy",
+        r#"
+== ServerStorage.Tools
+local Me = {}
+function Me.buy(a, b) return a + b end --! exact defines
+return Me
+== ServerStorage.Tools.buy
+local Tools = require(script.Parent)
+local Me = {}
+function Me.buy(a, b)
+	return Tools.buy(a, b) --! exact calls
+end
+return Me
+"#,
+    );
+}

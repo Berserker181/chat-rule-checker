@@ -47,6 +47,8 @@ struct Trail {
 pub struct Moved {
     /// These lead somewhere else then, or nowhere.
     pub breaks: Vec<Use>,
+    /// These use a variable that gets its value at one of those.
+    pub follows: Vec<Use>,
     pub unclear: Vec<Use>,
     /// How many ways that go there, or begin in there, still work.
     pub stays: usize,
@@ -269,20 +271,37 @@ impl<'a> Index<'a> {
                 links.gives.insert(number, module.defs.keys().map(|name| Box::from(*name)).collect());
             }
         }
+        // "require(script.Parent)" isn't known by its name, so what follows from it isn't either.
+        let empty = Links::default();
+        for entry in self.entries.iter().filter(|entry| !entry.ups.is_empty()) {
+            let number = entry.item.number;
+            let text = self.text_of(entry, &Names::default());
+            let found = read::read(&text, &empty, |reader| reader.hands_on());
+            let Some((is, fields)) = found else { continue };
+            if let Some(other) = is {
+                links.same.entry(number).or_insert(other);
+            }
+            for (name, other) in fields {
+                links.holds.entry((number, name)).or_insert((other, None));
+            }
+        }
         Some(links)
     }
 
     /// What each "require" of a script leads to.
     fn loads(&self, entry: &Entry<'a>) -> Vec<(u32, Load)> {
         let mut all = Vec::new();
-        for need in &entry.needs {
+        for (need, is_up) in entry.needs.iter().map(|need| (need, false)).chain(entry.ups.iter().map(|need| (need, true))) {
             for at in &need.at {
-                let load = match entry.aims.at(*at as usize).map(|target| target.which) {
+                let load = match entry.aims.at(*at as usize).map(|target| target.which).filter(|_| !is_up) {
                     Some(Which::Is(number)) => Load::Is(number as usize),
                     Some(Which::Nowhere) => Load::Nothing,
                     _ => {
                         let meaning = self.places.mean(need, Some(&entry.item.path));
-                        Load::Maybe(meaning.maybe.iter().map(|number| *number as usize).collect())
+                        match meaning.maybe[..] {
+                            [only] if is_up && meaning.is_certain => Load::Is(only as usize),
+                            _ => Load::Maybe(meaning.maybe.iter().map(|number| *number as usize).collect()),
+                        }
                     }
                 };
                 all.push((*at, load));
@@ -298,7 +317,7 @@ impl<'a> Index<'a> {
             source: entry.item.source.clone(),
             names: names.get(&entry.item.number).cloned().unwrap_or_default(),
             loads: self.loads(entry),
-            needs: entry.needs.clone(),
+            needs: entry.needs.iter().chain(&entry.ups).cloned().collect(),
         }
     }
 
@@ -418,7 +437,7 @@ impl<'a> Index<'a> {
         let mut found = look(first, &mut uses)?;
         is_loose |= found.iter().any(|fields| fields.is_loose);
         if is_loose {
-            rest.retain(|entry| may_name(&entry.item.source, last));
+            rest.retain(|entry| &**last == read::ANY || may_name(&entry.item.source, last));
             let mut unread = Uses::default();
             found.extend(look(rest, &mut unread)?);
         }
@@ -505,7 +524,7 @@ impl<'a> Index<'a> {
             let (number, own) = (reader.text.number, &reader.text.names);
             let own_later = new(own).unwrap_or_default();
             let found = reader.things();
-            let (mut breaks, mut unclear, mut stays) = (Vec::new(), Vec::new(), 0);
+            let (mut breaks, mut follows, mut unclear, mut stays) = (Vec::new(), Vec::new(), Vec::new(), 0);
             let mut told: HashSet<u32> = HashSet::new();
             for going in &found.ways {
                 let (now, later) = (trail(&going.way, own).at, trail(&going.way, &own_later).at);
@@ -525,6 +544,7 @@ impl<'a> Index<'a> {
                         let mut place = as_use(going, number);
                         // Behind a variable it breaks where the variable gets its value, which is told there.
                         if at < going.way.before && going.does != Does::Loads {
+                            follows.push(place);
                             continue;
                         }
                         let step = &going.way.steps[at];
@@ -560,13 +580,14 @@ impl<'a> Index<'a> {
                     unclear.push(Use { sure, why: Some(SEVERAL_WAYS), ..as_use(going, number) });
                 }
             }
-            (breaks, unclear, stays, found.picks)
+            (breaks, follows, unclear, stays, found.picks)
         };
         let (found, unread) = self.read(texts, &Links::default(), budget, look)?;
         let mut moved = Moved { unread, inside: inside.into_iter().collect(), ..Moved::default() };
         moved.inside.sort_unstable();
-        for (_, (breaks, unclear, stays, picks)) in found {
+        for (_, (breaks, follows, unclear, stays, picks)) in found {
             moved.breaks.extend(breaks);
+            moved.follows.extend(follows);
             moved.unclear.extend(unclear);
             moved.stays += stays;
             moved.elsewhere += picks;

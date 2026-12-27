@@ -174,6 +174,8 @@ pub struct Reader<'t> {
     /// Variables that are put into the own table as they are.
     put: HashMap<LocalId, Vec<Arc<str>>>,
     known: RefCell<HashMap<LocalId, Known>>,
+    /// Fields of tables in variables that get a value somewhere.
+    set: HashSet<(LocalId, &'t str)>,
 }
 
 fn key(span: Span) -> (u32, u32) {
@@ -224,7 +226,23 @@ impl<'t> Reader<'t> {
             own_tables: Vec::new(),
             put: HashMap::new(),
             known: RefCell::default(),
+            set: HashSet::new(),
         };
+        let set = &mut reader.set;
+        ast.main.body.each_stat(&mut |stat| {
+            let targets = match &stat.kind {
+                StatKind::Assign { targets, .. } => &targets[..],
+                StatKind::Function { target, .. } => std::slice::from_ref(target),
+                _ => return,
+            };
+            for target in targets {
+                if let ExprKind::Field(object, name, _) = &target.kind {
+                    if let ExprKind::Local(id) = object.ungrouped().kind {
+                        set.insert((id, name));
+                    }
+                }
+            }
+        });
         reader.find_own();
         reader
     }
@@ -330,6 +348,20 @@ impl<'t> Reader<'t> {
         }
     }
 
+    /// What is in a field of a table that is written down in the script, such as `{ go = Shop.buy }`.
+    fn held(&self, object: &'t Expr, name: &str) -> Option<&'t Expr> {
+        let ExprKind::Local(id) = object.ungrouped().kind else { return None };
+        let Values::One(table) = self.values[id] else { return None };
+        if self.set.contains(&(id, name)) || Some(id) == self.own {
+            return None;
+        }
+        let ExprKind::Table(items) = &unwrapped(table).kind else { return None };
+        items.iter().rev().find_map(|item| match item {
+            TableItem::Named(own, _, value) if &**own == name => Some(value),
+            _ => None,
+        })
+    }
+
     /// Whether this is a table of the script that has the name itself.
     fn has_key(&self, object: &'t Expr, name: &str) -> bool {
         let table = match object.ungrouped().kind {
@@ -389,6 +421,10 @@ impl<'t> Reader<'t> {
             },
             ExprKind::Local(id) => self.variable(*id, next),
             ExprKind::Field(object, name, span) => {
+                if let Some(value) = self.held(object, name) {
+                    let (stand, sure) = self.stand(value, next);
+                    return (stand, sure.max(Sure::WorkedOut));
+                }
                 let object = self.stand(object, next);
                 self.take(object, &(&**name).into(), Some(*span), false)
             }
@@ -614,6 +650,39 @@ impl<'t> Reader<'t> {
             Stand::Module(module) => Some(module),
             _ => None,
         }
+    }
+
+    /// The modules that this one hands on: as a whole, and in fields.
+    pub fn hands_on(&self) -> (Option<usize>, Vec<(Box<str>, usize)>) {
+        let own = self.text.number;
+        let mut fields = Vec::new();
+        for table in &self.own_tables {
+            self.each_field(table, &mut Vec::new(), &mut |path, _, value| {
+                if let ([name], Stand::Module(other)) = (path, self.stands_for(value).0) {
+                    fields.push(((&**name).into(), other));
+                }
+            });
+        }
+        self.ast.main.body.each_stat(&mut |stat| {
+            let StatKind::Assign { targets, values } = &stat.kind else { return };
+            for (target, value) in targets.iter().zip(values) {
+                let ExprKind::Field(object, name, _) = &target.kind else { continue };
+                if let (Stand::Module(module), Stand::Module(other)) = (self.stands_for(object).0, self.stands_for(value).0) {
+                    if module == own {
+                        fields.push(((&**name).into(), other));
+                    }
+                }
+            }
+        });
+        fields.retain(|(_, other)| *other != own);
+        let is = match self.ast.main.body.stats.last().map(|stat| &stat.kind) {
+            Some(StatKind::Return(values)) if values.len() == 1 => match self.stands_for(&values[0]).0 {
+                Stand::Module(other) if other != own => Some(other),
+                _ => None,
+            },
+            _ => None,
+        };
+        (is, fields)
     }
 
     // Reading -----------------------------------------------------------------------------------
@@ -1096,12 +1165,15 @@ impl<'t> Look<'_, 't> {
             });
             return;
         }
-        let taken = self.reader.take(from.clone(), &name.into(), name_at, false);
+        let taken = match self.reader.held(object, name) {
+            Some(value) => self.reader.stands_for(value),
+            None => self.reader.take(from.clone(), &name.into(), name_at, false),
+        };
         if self.is_it(&taken.0) {
             self.put(at, does, Sure::WorkedOut, |place| place.given = given);
             return;
         }
-        if name != self.last {
+        if name != self.last && !self.is_one_of_all(name) {
             return;
         }
         let why = match from.0 {
@@ -1121,6 +1193,12 @@ impl<'t> Look<'_, 't> {
             _ => return,
         };
         self.put(at, does, Sure::Possible, |place| (place.why, place.given, place.name_at) = (Some(why), given, name_at));
+    }
+
+    /// Everything is asked about, and the module gives something with this name.
+    fn is_one_of_all(&self, name: &str) -> bool {
+        let Wanted::Field(module, _) = self.wanted else { return false };
+        self.last == ANY && self.reader.links.gives.get(module).is_some_and(|names| names.contains(name))
     }
 
     /// Whether this is where a module gets the field, and not where it is changed later on.
@@ -1216,6 +1294,11 @@ impl<'t> Look<'_, 't> {
             }
         }
     }
+}
+
+fn is_tag_service(stand: &Stand) -> bool {
+    matches!(stand, Stand::Way(way) if way.base == Base::Game
+        && matches!(&way.steps[..], [only] if &*only.name == "CollectionService"))
 }
 
 /// Whether a block ends with going away.
@@ -1569,7 +1652,8 @@ impl<'t> Walk<'_, 't> {
             return;
         };
         let object = self.reader.stands_for(&call.func).0;
-        if self.mark(call, method, &object) {
+        let is_mark = self.mark(call, method, &object);
+        if is_mark && is_tag_service(&object) {
             return;
         }
         let first = call.args.first();
@@ -1633,11 +1717,7 @@ impl<'t> Walk<'_, 't> {
 
     /// Attributes and tags. Says whether it is one of these.
     fn mark(&mut self, call: &'t Call, method: &str, object: &Stand) -> bool {
-        let is_service = |stand: &Stand| {
-            matches!(stand, Stand::Way(way) if way.base == Base::Game
-                && matches!(&way.steps[..], [only] if &*only.name == "CollectionService"))
-        };
-        let from_service = is_service(object);
+        let from_service = is_tag_service(object);
         // Which argument has the name, and what is done.
         let (is_tag, argument, does) = match method {
             "GetAttribute" => (false, Some(0), Does::Reads),
