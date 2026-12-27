@@ -1,0 +1,26 @@
+# The app on a Mac with an Apple chip, which test.yml builds but can't start. These Macs are scarce at GitHub: a run that
+# got none says "not acquired by Runner" and has tested nothing. So this stands apart and holds nothing up.
+# To try a commit, push it to a branch whose name starts with apple-chip.
+name: Mac with an Apple chip
+on:
+  schedule:
+    - cron: "47 3 * * *"
+  push:
+    branches: ["apple-chip*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  RUST: 1.100.1
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: rustup toolchain install "$RUST" --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin && rustup default "$RUST"
+      - run: node build-downloads.mjs mac
+      - run: node tests/exe-start.mjs

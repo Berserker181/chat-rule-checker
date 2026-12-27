@@ -3,6 +3,8 @@
 name: Tests
 on:
   push:
+    # Not for a tag: a release needs a passed run of its commit from before.
+    branches: ["**", "!apple-chip*"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -30,19 +32,36 @@ jobs:
           name: test-results
           path: test-results/
 
-  # The downloads for a Mac with an Apple chip and for Linux, built and started.
-  downloads:
-    uses: ./.github/workflows/downloads.yml
+  # The download for Linux, built and started. When all of this has passed, a release publishes this very file.
+  linux-download:
+    # Not the newest one, because the program can need the glibc of the computer that builds it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - run: node build-downloads.mjs linux
+      - run: node tests/exe-start.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: download-linux
+          path: downloads/ChatRuleChecker-linux.tar.gz
+          if-no-files-found: error
+          overwrite: true
 
   other-systems:
     strategy:
       fail-fast: false
       matrix:
         # The other kinds of Mac often find no free computer, and then the run fails after 15 minutes without testing
-        # anything. macos-15-intel didn't get one five times in a row.
+        # anything. macos-15-intel didn't get one five times in a row, and Macs with an Apple chip are scarce too: they
+        # have apple-chip.yml. This kind can need a second try: "Re-run failed jobs".
         os: [windows-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -56,9 +75,17 @@ jobs:
       - name: Start the download, as people do
         if: runner.os == 'Windows' && !cancelled()
         run: node tests/exe-start.mjs
-      - name: Build the app for a Mac, and start it on one with an Intel chip
+      - name: Build the app for both kinds of Mac, and start it on this one
         if: runner.os == 'macOS' && !cancelled()
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin && node build-downloads.mjs mac && node tests/exe-start.mjs
+      # A release publishes this very file, when all of this has passed.
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'macOS'
+        with:
+          name: download-mac
+          path: downloads/ChatRuleChecker-mac.zip
+          if-no-files-found: error
+          overwrite: true
       - uses: actions/upload-artifact@v7
         if: always()
         with:

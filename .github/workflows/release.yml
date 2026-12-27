@@ -1,5 +1,6 @@
-# Publishes a release when a tag such as v2.1.0 is pushed. For Windows it publishes the files from dist/ as they are in
-# Git, and it builds the downloads for a Mac and for Linux. All of them are started on their own system first.
+# Publishes a release when a tag such as v2.1.0 is pushed, but only if all tests (test.yml) have passed on exactly that
+# commit. For Windows it publishes the files from dist/ as they are in Git. The downloads for a Mac and for Linux are the
+# files that those tests built and started.
 # docs/testing.md, "A new release", has the steps before that.
 name: Release
 on:
@@ -18,22 +19,34 @@ jobs:
           node-version: 22
       - run: node tests/exe-start.mjs
 
-  downloads:
-    uses: ./.github/workflows/downloads.yml
-
   publish:
-    needs: [try, downloads]
+    needs: try
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      # Only runs of this repository's own branches count, not those of a pull request.
+      - name: Find the passed tests of this commit
+        id: tests
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq '.workflow_runs[0].id // empty')
+          if [ -z "$run" ]; then
+            echo "::error::The tests haven't passed on $GITHUB_SHA. Let them pass on a branch, then run this again."
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/download-artifact@v7
         with:
+          run-id: ${{ steps.tests.outputs.run }}
+          github-token: ${{ github.token }}
           pattern: download-*
           merge-multiple: true
           path: downloads
