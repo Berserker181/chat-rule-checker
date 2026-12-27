@@ -294,11 +294,11 @@ The checker knows two sources for this, and treats them differently. What Roblox
 - **Roblox's own objects** (`data/roblox.txt`). The list has what properties hold, what methods give back, also lists such as `{Player}`, and what events pass on. So `for _, player in Players:GetPlayers() do`, `PlayerAdded:Connect(function(player)` and `if part:IsA("BasePart") then` all say what the variable is, and a mistake there is an error that the panel shows.
 - **Two lists that have to agree** (`tools/roblox-data.py`). Roblox's documentation is the more exact one, but leaves things out, such as `Enum.FontWeight`. The API dump of the same Studio version has everything, with coarser types. Where they differ, a line in `tools/roblox-corrections.txt` says which one is right, and why. Without such a line, or with one that nothing needs, nothing is written. For a new version the program lists what is new, gone or outdated.
 
-**This is no complete type checker, and isn't meant to be one.** Luau's own is `luau-analyze`, and Studio's script analysis uses the same code. `tests/types/` has 59 small scripts and what official Luau 0.751 says about each line. Of the 46 lines that it complains about, ours finds 27. It says nothing about a line that official Luau accepts, except for six that a test lists with the reason. What it leaves out:
+**This is no complete type checker, and isn't meant to be one.** Luau's own is `luau-analyze`, and Studio's script analysis uses the same code. `tests/types/` has 107 small scripts and what official Luau 0.751 says about each line. Of the 81 lines that it complains about, ours finds 59. It says nothing about a line that official Luau accepts, except for six that a test lists with the reason. What it leaves out:
 
-- a value that may be nil by its type, and is used without a question
-- fields and types that don't exist, if no name is nearly like it, and fields that a new table lacks
-- what a function gives back if nobody wrote it down, `unknown`, `...: number`, and texts such as `"easy" | "hard"`
+- fields and types that don't exist, if no name is nearly like it
+- a value that may be nil by its type, if the script asks about it anywhere above, or an inner function uses it
+- what a function without types gives back where a type of a function is wanted, `unknown`, and packs of types (`A...`)
 - types from other scripts (`Shop.Item`) in `sharp-luau check`, which reads one file at a time: they count as "anything". The check of a game follows them, see below
 
 Since 2026-12-27 `sharp-luau check` also uses: values that can be nil and that nobody asked about, how many values a function gives back, fields that a new table lacks, types with a few allowed texts, functions with several forms, `...` with a type, casts that can't be right, and names of types that are nearly right. It asks less than official Luau on purpose: once a script asked about a value anywhere above, it says nothing.
