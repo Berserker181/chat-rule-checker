@@ -44,7 +44,9 @@
 | Find names that aren't there | **Settings > Look for names that aren't in the game**. It tells you about `workspace.Door.Handel` while the door only has a `Handle` |
 | Know what a button does | Rest the mouse on it. **Help** explains the labels and the search |
 | Work with keys | Choose your own in **File > Customize Shortcuts**: check, search, next and previous problem, undo and redo |
-| Use the same settings on another computer | **Settings > Copy my settings**, then paste them there |
+| Use the same settings on another computer | **Settings > Copy my settings**, then paste them there. You see first what would change |
+| Hide a kind of problem in one folder only | Click **Hide it only here** under it, and choose the folder |
+| Set limits, or write rules of your own for a game | **Settings > Rules for this game**, and [this page](rules.md) with examples |
 
 If the checker program stops, nothing in your game is lost: undo still works, and the list catches up when the program is back.
 

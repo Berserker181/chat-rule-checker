@@ -2,6 +2,7 @@
 
 use super::game::{list, own, text, texts, Game, Thing};
 use sharp_luau::json::Json;
+use sharp_luau::own::settings::Settings;
 
 const SERVICE: &str = "local S = {}\nfunction S.Init(self)\nend\nfunction S:Start(player)\nend\nreturn S";
 const HALF: &str = "local S = {}\nfunction S.Init()\nend\nreturn S";
@@ -256,4 +257,19 @@ fn a_thousand_rules_have_a_limit_together() {
     let notes = texts(&answer, "own", "notes");
     assert!(notes.iter().all(|note| note.contains("takes too long")), "{notes:?}");
     assert!((1..1000).contains(&notes.len()), "some fit, and all others are named: {}", notes.len());
+}
+
+#[test]
+fn the_page_about_rules_is_right() {
+    let page = include_str!("../../../docs/rules.md");
+    let blocks: Vec<&str> =
+        page.split("```json\n").skip(1).filter_map(|rest| Some(rest.split_once("```")?.0)).collect();
+    let (whole, rules): (Vec<&str>, Vec<&str>) = blocks.into_iter().partition(|one| one.contains("chatRuleChecker"));
+    assert_eq!((whole.len(), rules.len()), (3, 8));
+    let all = format!("{{\"chatRuleChecker\": 2, \"game\": {{\"own\": [{}]}}}}", rules.join(","));
+    for text in whole.into_iter().chain([all.as_str()]) {
+        if let Err(problems) = Settings::read(text) {
+            panic!("{problems:?}\n{text}");
+        }
+    }
 }

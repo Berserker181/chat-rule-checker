@@ -18,8 +18,8 @@ builds the plugin and runs every test that doesn't need Studio. It is the same a
 | `programs` | Only the random programs of `agreement`, and more of them: 40,000. `--rounds N --seed N` | 1 min |
 | `ulua` | The option `ulua`: all Rust tests with it, and which scripts official Luau, our parser and Ulua's can read. Public projects, Luau's own scripts, and 25,000 damaged ones of each. `--rounds N --seed N` | 20 s, and 4 min for the tests |
 | `browser` | The experiment in `browser/`: the checker as WebAssembly says in Chrome and Firefox what the program says, word for word, for 60 public projects, damaged ones, and all hints | 2 min for each browser |
-| `sequences` | Random work in one to three made-up windows: edits, new names, moves, models, undo, circles, broken text, restarts, late and lost messages. After each part, what the program says after checking only the changes has to be the same as from a program that was just started. 10,000 sequences. `--rounds N --seed N` | 2 min |
-| `random` | 1,000 such sequences, 10,000 random scripts and 30,000 random functions that really run in our interpreter, 2,000 random scripts that are written in a simpler way, random clicks and edits in the plugin, random changes in the labelled games, 60,000 damaged scripts, and 15,000 damaged official ones. `--rounds N --seed N` | 2 min |
+| `sequences` | Random work in one to three made-up windows: edits, settings, new names, moves, models, undo, circles, broken text, restarts, late and lost messages. After each part, what the program says after checking only the changes has to be the same as from a program that was just started. 10,000 sequences. `--rounds N --seed N` | 2 min |
+| `random` | 1,000 such sequences, 10,000 random scripts and 30,000 random functions that really run in our interpreter, 2,000 random scripts that are written in a simpler way, 20,000 made-up settings with 10,000 own rules and 5,000 damaged files, random clicks and edits in the plugin, random changes in the labelled games, 60,000 damaged scripts, and 15,000 damaged official ones. `--rounds N --seed N` | 2 min |
 | `accuracy` | How often each rule is right and what it misses: labelled examples and games, and 55 public projects that are downloaded once. See [tests/accuracy](../tests/accuracy/README.md) | 10 s, the first time some minutes |
 | `bench` | Times and memory. `--large` goes up to 20,000 scripts, `--compare FILE` compares with an earlier `bench.json`, and fails if something takes more than double | 1 min |
 | `overnight` | Constant garbage collection, new random numbers and edits, again and again. `--hours 8` | as long as you say |
@@ -170,6 +170,8 @@ Studio's. It refuses to run while another checker runs.
 | `sharp-luau/tests/types_compared.rs`, `tests/types/` | Our hints next to official Luau's on 107 small scripts. `node tests/types/compare.mjs` asks the official program again |
 | `sharp-luau/tools/roblox_data_test.py` | The program that makes `data/roblox.txt`, with two small lists. `tools-test.mjs` starts it |
 | `sharp-luau/tests/names.rs` | The names that saved settings and other programs depend on, in `tests/stable-names.json` |
+| `sharp-luau/tests/own/` | Settings, own rules and descriptions of libraries: the eight examples, wrong texts with the line of each mistake, and `many.rs` with made-up settings, rules and damaged files, whose results are worked out a second time in the simplest way. `ROUNDS=20000 SEED=NUMBER cargo test --release --test own many` tries more. `speed.rs` measures 100 own rules |
+| `sharp-luau/tests/project.rs`, `place_files.rs` | Checking a Rojo project without Studio, its reports, and places as an option (`--features place-files`) |
 | `tests/agreement/` | Cases for comparing our interpreter with official Luau |
 | `sharp-luau/tests/ulua.rs`, `tests/ulua/` | The option `ulua`, and the comparison of the parsers with official Luau |
 | `tests/tools-test.mjs` | The programs that count and judge the other tests |

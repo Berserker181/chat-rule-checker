@@ -165,6 +165,22 @@ Off at first (`measure` in the settings). **Nothing of it has run in the real St
 - **The code is only blamed if it fits** (`fits.rs`): the finding in the code has to name the class or the kind of event that grew. Otherwise no script is named.
 - **Not promised:** Studio, its plugins and the game share memory, Studio isn't a phone, and traffic between two sides on one computer is only a trend.
 
+## Settings and own rules for one game (2026-12-27)
+
+[rules.md](rules.md) says what a person can write. The code is in `sharp-luau/src/own/`. **It hasn't run in the real Studio yet.**
+
+- **One text.** `settings.rs` reads it, for the plugin and for the command line. Format 2 has all of it, and format 1, from before, is still read. The plugin keeps the part "game" for each place, and sends it with each check.
+- **Applied last.** The check finds the same with and without settings. `apply.rs` then hides, orders and adds. So a setting can't make a check wrong or old, nothing is checked again because of one, and without settings the answer is the same to the byte.
+- **A finding keeps its label.** A person can move it, but not call it something else. What is hidden and matters most (hacking, hidden code, broken scripts) is counted in each answer.
+- **No setting for a single line.** "Ignore" does that already, and `--!nolint` in a script.
+- **All or nothing.** A text with a mistake changes nothing. All mistakes are told at once, each with its line.
+- **A rule is data, never a program.** It has a fixed list of questions (`rules.rs`), no loops and no expressions, so somebody else's rule can't run or reach anything.
+- **"Nobody knows" is an answer.** A module that a script changes later, or that is made in a clever way, breaks no rule. The answer counts such things. Rules about things that aren't scripts need a whole look at their place, so the plugin sends everything there (`Scanner.inside`, at most 20,000 things), and says which places are complete.
+- **Limits:** 1,000 rules, 200 findings for each, and steps for each and for all together. A rule that needs more is stopped and named, and the others go on.
+- **A library is described in Luau's own types,** read by the parser that is there already. The description only adds hints about calls, and a wrong one can be corrected in the text.
+- **Without Studio** (`project/`): a Rojo project becomes the same list of scripts and things that the plugin sends, so all checks are the same. Without `--fail-on` the program doesn't fail because of a finding.
+- **Places as files are an option that is off** (`place-files`): it works for `.rbxl` and `.rbxlx`, but makes the program 2.9 MB larger, and a damaged file can stop the library that reads them. That is caught, and told as a file that can't be read.
+
 ## Checking only what a change needs (2026-12-25)
 
 A complete check reads every script, puts together what they say about themselves, and then checks each one with that.
@@ -399,6 +415,8 @@ These came from judging what the checker says about 60 public projects. Each has
 - `sharp-luau/src/game/passed.rs`: which checks are on every path to a place
 - `sharp-luau/src/server.rs`: answers the plugin. `server/snapshot.rs` is what it knows about a game, and `server/playtests.rs` carries the news of playtests
 - `sharp-luau/src/playtest/`: what was measured in a playtest. `recording.rs` keeps it, `trend.rs` says whether a number keeps growing, `report.rs` makes findings, the summary and the comparison, and `fits.rs` joins them with the code
+- `sharp-luau/src/own/`: settings and own rules for one game. `settings.rs` reads the text, `rules.rs` answers the questions of a rule with `facts.rs` and `patterns.rs`, `library.rs` has descriptions, `apply.rs` joins all with the findings
+- `sharp-luau/src/project/`: a game in files instead of in Studio, and the reports about it
 - `sharp-luau/src/studio.rs`: puts the plugin into Studio
 - `sharp-luau/src/bin/ChatRuleChecker.rs`: the download for Windows
 - `sharp-luau/src/game/`: the checks

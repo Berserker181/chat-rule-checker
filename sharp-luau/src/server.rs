@@ -30,12 +30,24 @@
 //!    A finding has `sure`: "sure", "likely" or "look", for what the checker claims.
 //!    A finding in a script, and each step of its `path`, has the `script` and the `text` that it is about.
 //!    A finding that can be fixed has `edits: [{start, end, old, text, line}]`, in bytes counted from 0.
+//!    With `settings: text` (docs/rules.md) the findings are those that the person wants for this game. One can have
+//!    `order`: "first" or "last". What a rule of their own finds has the label "Your rule", and `thing` instead of
+//!    `script` if it is about something else. `complete: [place]` says where the plugin sent everything there is, not
+//!    only scripts. The answer then also has `own: {hidden: [{what, count}], notes: [text], places: [place]}`: what
+//!    matters most and is hidden, what to tell about the rules, and which places they need completely.
+//!    See [`own::apply`].
 //!    `work` says what the check did: `{changed, parsed, checked, invalidated, reused, keptFindings, complete, memory,
 //!    milliseconds}`. Only what a change needs is done again: see `game/session.rs`. A newer `/scripts`, `/check` or
 //!    `/finish` for the same check stops one that still runs, which then answers 409.
 //! 4. `/fix` with `{check, revision, findings: [id]}` answers `{good: [bool], why: [text]}`: whether each fix solves its
 //!    problem without causing another, in any script. Those that do can be made together, at most one in each script.
 //!    `why` has the reason against a fix, as the end of a sentence. The plugin is what changes the game, after asking.
+//!
+//! `/settings` with `{text, old}` needs no check. It answers `{good: false, problems: [text]}`, or `{good: true, words,
+//! text, changes, places, playtest}`: what the settings say as `[{says, from, rule}]`, the same text with lines, what is
+//! different from `old`, the places that own rules need, and the limits for playtests. `from` is "profile" or "own", and
+//! `rule` the number of the person's entry in "rules". `/describe` with `{check, revision, script}` answers `{text}`:
+//! settings with a first description of what this module gives.
 //!
 //! `/finish` with `{check}` forgets a check, to make room. `/snapshot` with `{check}` answers what is known about it.
 //!

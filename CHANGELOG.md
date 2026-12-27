@@ -15,6 +15,16 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - It says "keeps growing", not "leak": a store that fills up on purpose looks the same. A number that Studio doesn't give is shown as "not measured", never as 0.
 - **Errors that didn't fit are counted.** A playtest with thousands of errors says how many were left out, and nothing is shown twice. This works without the setting.
 
+### Rules for one game (all off at first)
+
+- **Hide or move a kind of problem in one place:** "Hide it only here" under a problem works for one folder or for the whole game. The label stays the real one, and the list always says if something about hacking, hidden code or broken scripts is hidden.
+- **Your own rules:** "every module in this folder has a function Start", "everything with the tag Shop has a price", "only Core may use the modules in Data". You write them as text, and [a page with eight examples](docs/rules.md) shows how. A rule can only look: it can't run or change anything.
+- **Three profiles:** Beginner, Team and Strict. You see what each sets, and what you set yourself.
+- **Limits for functions:** lines, blocks in blocks, parameters, and how hard they are to follow.
+- **Describe a library** once, and the checker tells you when a script uses it in a wrong way.
+- **Settings as text say what is wrong and in which line,** and show what would change before anything does. All of it can be undone. Settings copied from older versions still work.
+- **For programmers: `sharp-luau game FOLDER` checks a whole Rojo project without Studio,** with the same settings. It writes text, JSON, Markdown or SARIF, can fail on the labels that you choose, and can leave out what an older report has already. It sends nothing anywhere.
+
 ### Simpler code (off at first)
 
 - **With Settings > "Also show what I could tidy up", the panel also points out code that can be written in a simpler way:** `yes == true`, `not (a == b)`, an `if` with nothing in it but another `if`, both branches the same, `tostring` of a text, and `if a == b then return true end return false`.

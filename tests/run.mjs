@@ -559,6 +559,7 @@ async function random(rounds, seed) {
 	await reality("what values can be in random scripts", "values_hold", Math.ceil(rounds / 6), seed);
 	await reality("what random functions can do", "effects", Math.ceil(rounds / 2), seed);
 	await reality("random scripts written in a simpler way", "simpler_hold", Math.ceil(rounds / 30), seed);
+	await cargoTest("made-up settings, own rules and damaged files", ["--test", "own", "many::", "--", "--nocapture"], { env: { ROUNDS: `${Math.ceil(rounds / 3)}`, SEED: `${seed}` } });
 	await clicks(Math.ceil(rounds / 10_000), seed);
 	await cargoTest("random changes in the labelled games", ["--test", "incremental", "random_changes_give"], { env: { ROUNDS: `${Math.ceil(rounds / 1000)}`, SEED: `${seed}` } });
 	await damaged("damaged scripts", rounds, seed);
