@@ -73,6 +73,7 @@ nostalgia-zone	failing-line	Client.Camera.Popper:84	wrong	check not seen	only ru
 simple-game	no-shutdown-save	*	right		nothing saves when the server closes
 maze-world	client-amount	*	wrong	name guess	a number for statistics, not money
 maze-world	hidden-code	~require(4664437268)	right		loads something from outside the game
+maze-world	failing-line	~Json decoding failed: " .. err	right		'err' is nil: only the first pcall gives it a value, and that one went well
 fusion	hidden-code	~getfenv	wrong	library	a test asks for "it" and "expect" by their plain names
 raise-your-pets	failing-line	game.output.ReplicatedStorage.Shared.Libs.FactEmitter:40	right		a text and a text added with +
 raise-your-pets	failing-line	*	unsure		the same as in line 40 of FactEmitter: the program that wrote these scripts uses + for texts

@@ -251,6 +251,7 @@ maze-world	failing-line	get-models:20
 maze-world	failing-line	get-models:6
 maze-world	failing-line	plugin.script.mark-plugin-as-dev:3
 maze-world	failing-line	plugin.script.mark-plugin-as-dev:9
+maze-world	failing-line	src.serverStorage.GameAnalytics.HttpApi:146
 maze-world	hidden-code	src.server.main:10
 maze-world	invoke-client	src.HotReloadServer:58
 maze-world	missing-function	src.server.main:277
