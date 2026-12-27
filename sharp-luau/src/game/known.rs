@@ -56,6 +56,9 @@ pub struct Known {
     graph: OnceLock<Graph>,
     /// For each fact, if we may guess which function a call means, and if we may not.
     answers: [OnceLock<Vec<bool>>; 2 * Facts::BITS as usize],
+    /// For each fact, how many functions with the same name have it. It is kept at the place of the first of them, so
+    /// that a call that can mean any of a thousand functions called "new" doesn't look at all of them.
+    named: [OnceLock<Vec<u32>>; Facts::BITS as usize],
 }
 
 /// Does a call do it, when `yes` of the functions that it could mean do?
@@ -81,8 +84,9 @@ weigh!(Graph { groups, member_of } calls, gone);
 
 impl Weigh for Known {
     fn inside(&self, seen: &mut Seen) -> usize {
-        let Self { graph, answers } = self;
-        graph.inside(seen) + answers.iter().map(|answers| answers.inside(seen)).sum::<usize>()
+        let Self { graph, answers, named } = self;
+        let named: usize = named.iter().map(|counts| counts.inside(seen)).sum();
+        graph.inside(seen) + answers.iter().map(|answers| answers.inside(seen)).sum::<usize>() + named
     }
 }
 
@@ -96,6 +100,24 @@ impl Known {
 
     pub fn has(&self, game: &Game, id: Id, fact: Facts, exact_only: bool) -> bool {
         self.answers(game, 2 * fact.trailing_zeros() + u32::from(exact_only))[game.place(id)]
+    }
+
+    /// How many of these functions have the fact, if they are all functions with one name.
+    pub fn count_named(&self, game: &Game, ids: &[Id], fact: Facts) -> usize {
+        let Some(first) = ids.first() else { return 0 };
+        let counts = self.named[fact.trailing_zeros() as usize].get_or_init(|| {
+            let answers = self.answers(game, 2 * fact.trailing_zeros());
+            let mut counts = vec![0; game.size()];
+            for ids in game.names() {
+                if let Some(first) = ids.first() {
+                    counts[game.place(*first)] = ids.iter().map(|id| u32::from(answers[game.place(*id)])).sum();
+                }
+            }
+            counts
+        });
+        let count = counts[game.place(*first)] as usize;
+        debug_assert_eq!(count, ids.iter().filter(|id| self.has(game, **id, fact, false)).count());
+        count
     }
 
     /// The answers to one question about every function. They are only worked out when somebody asks.

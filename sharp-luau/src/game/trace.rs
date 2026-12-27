@@ -2,6 +2,7 @@
 //! or passed on.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -272,10 +273,6 @@ fn is_object_field(name: &str) -> bool {
     matches!(name, "Name" | "DisplayName" | "UserId" | "ClassName")
 }
 
-/// Does the name of a place say that it holds text?
-fn names_text(key: &str) -> bool {
-    has(key, util::TEXT)
-}
 /// Does the name say that it picks one of the things that the game has, such as skinId, slot or weaponName? A hacker can
 /// send any text there too, but the game looks it up, and nobody types it.
 pub fn names_choice(name: &str) -> bool {
@@ -378,6 +375,8 @@ pub struct Tracer<'t, 'a> {
     /// Names for things that were stored earlier: "local target = job.target" keeps "target".
     kept: Map<Name<'a>, Cow<'a, str>>,
     checked: Checked<'a>,
+    /// Which calls filter what they are given. A long value is looked at once for each bracket in it.
+    filters: RefCell<Map<At, bool>>,
     found: Trace<'a>,
 }
 
@@ -415,7 +414,8 @@ pub fn trace<'a>(
         steps: Steps::default(),
         made_here: Set::default(),
         kept: Map::default(),
-        checked: find_checks(p, number, false),
+        checked: p.take_checks(number).unwrap_or_else(|| find_checks(p, number, false)),
+        filters: RefCell::default(),
         found: Trace::default(),
     };
     for (position, (name, sort)) in (1..).zip(func.names.iter().copied().zip(func.sorts.iter().copied())) {
@@ -447,6 +447,7 @@ pub fn trace<'a>(
     }
     tracer.run();
     tracer.found.cleaned = tracer.from.get(&func.param_name(1)).and_then(|known| known.cleaned.clone());
+    p.keep_checks(number, tracer.checked);
     tracer.found
 }
 
@@ -561,8 +562,18 @@ impl<'a> Tracer<'_, 'a> {
     }
 
     fn is_filter(&self, index: At) -> bool {
-        is_filter_name(self.p.code(index))
-            || self.p.code(index + 1) == "(" && self.world().call_has(&self.p.call_at(index), facts::FILTERS, OWN)
+        if is_filter_name(self.p.code(index)) {
+            return true;
+        } else if self.p.code(index + 1) != "(" {
+            return false;
+        }
+        // It stays the same while one function is followed.
+        if let Some(known) = self.filters.borrow().get(&index) {
+            return *known;
+        }
+        let filters = self.world().call_has(&self.p.call_at(index), facts::FILTERS, OWN);
+        self.filters.borrow_mut().insert(index, filters);
+        filters
     }
 
     /// Where the value that ends at `last` is kept.
@@ -756,12 +767,17 @@ impl<'a> Tracer<'_, 'a> {
                 around.push(start.clone());
             }
             let value = p.code(index);
+            let is_name = p.is_name(index);
+            if !is_name && !matches!(value, "(" | "[" | ".." | "...") {
+                // Most of a long value is commas, brackets and numbers.
+                joins |= p.token(index).is_some_and(|token| token.joined);
+                continue;
+            }
             if matches!(value, "(" | "[") {
                 let outer = around.last().unwrap_or(&plain).clone();
                 let inner = self.enter(index, first, &outer, around.len(), &mut starts);
                 around.push(inner);
             }
-            let is_name = p.is_name(index);
             if is_name && p.code(index + 1) == "(" {
                 if self.is_filter(index) {
                     filtered = true;
@@ -965,10 +981,7 @@ impl<'a> Tracer<'_, 'a> {
     fn goes_into(&self, index: At, first: At) -> Vec<Asked<'a>> {
         let (p, mut all, mut at) = (self.p, Vec::new(), index);
         while all.len() < 6 {
-            let open = p.outer_open(at);
-            if open <= first {
-                break;
-            }
+            let Some(open) = p.outer_open_after(at, first) else { break };
             let is_call = p.code(open) == "(" && p.is_name(open - 1) && !not_operand(p.code(open - 1));
             if is_call && !p.keeps_text(open - 1) && !self.is_filter(open - 1) {
                 let before = p.arguments(open).iter().take_while(|range| range.last < index).count();
@@ -1053,7 +1066,7 @@ impl<'a> Tracer<'_, 'a> {
         let known = match (known, &key) {
             (Some(known), _) => known,
             (None, Some(key)) => Rc::new(Known {
-                text: if names_text(key) { Text::Yes } else { Text::Maybe },
+                text: if p.says_text(key) { Text::Yes } else { Text::Maybe },
                 amount: true,
                 names: vec![p.name(index)],
                 field: true,
@@ -1067,14 +1080,14 @@ impl<'a> Tracer<'_, 'a> {
             return None;
         }
         let mut text = known.text;
-        let is_choice = names_choice(field.unwrap_or(value)) || names_choice(last_field);
+        let is_choice = p.names_choice(field.unwrap_or(value)) || p.names_choice(last_field);
         if is_choice && text == Text::Yes {
             text = Text::Maybe;
         }
         if let (Text::Maybe, Some(field), false) = (text, field, is_choice) {
             if is_object_field(last_field) && self.checked.type_of(p.name(index), value) != "table" {
                 text = Text::No;
-            } else if has(field, util::TEXT) || has(last_field, util::TEXT) {
+            } else if p.names_text(field) || p.names_text(last_field) {
                 text = Text::Yes;
             }
         }
@@ -1166,7 +1179,7 @@ impl<'a> Tracer<'_, 'a> {
             return;
         }
         let mut known = known.clone();
-        if known.text == Text::Maybe && place.param.is_none() && names_text(&place.key) {
+        if known.text == Text::Maybe && place.param.is_none() && self.p.says_text(&place.key) {
             Rc::make_mut(&mut known).text = Text::Yes;
         }
         let checks = self.checks_of(&known, index);

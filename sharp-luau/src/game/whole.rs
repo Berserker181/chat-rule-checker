@@ -392,6 +392,10 @@ impl<'a> Game<'a> {
     pub fn place(&self, id: Id) -> usize {
         self.starts[id.file as usize] as usize + id.index
     }
+    /// The functions with each name.
+    pub fn names(&self) -> impl Iterator<Item = &[Id]> {
+        self.by_name.values().map(Vec::as_slice)
+    }
     /// Where the functions of a script are among all functions.
     pub fn places(&self, script: usize) -> std::ops::Range<usize> {
         let end = self.starts.get(script + 1).map_or(self.size, |start| *start as usize);
@@ -646,6 +650,11 @@ impl<'w, 'a> Ask<'w, 'a> {
     pub fn does(self, id: Id, fact: Facts, exact_only: bool) -> bool {
         self.asker.may(DOES);
         self.game.derived.known.has(self.game, id, fact, exact_only)
+    }
+    /// How many of the functions that [`Ask::named`] gives do it.
+    pub fn count_named(self, ids: &[Id], fact: Facts) -> usize {
+        self.asker.may(DOES);
+        self.game.derived.known.count_named(self.game, ids, fact)
     }
     /// The number of a function among all functions.
     pub fn place(self, id: Id) -> usize {
