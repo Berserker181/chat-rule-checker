@@ -184,6 +184,12 @@ fn an_if_in_an_if() {
         "local a, b = ...\nif a and b then print(1) -- One.\n end",
     );
     stays("local a = ...\nif __DEV__ then if a then print(1) end end");
+    stays("local a = ...\nlocal DEBUG = a == 1\nif DEBUG then if a then print(1) end end");
+    // One line with both would be too long.
+    let long =
+        |name: &str| format!("local {name} = ...\nif {name} == 1 then\n\tif {name}.other == 2 then print(1) end\nend");
+    assert_eq!(all(&long("a_name_that_is_not_long")).len(), 1);
+    stays(&long("a_name_that_is_much_longer_than_most_names"));
     stays("local a, b = ...\nif a then if b then print(1) else print(2) end end");
     stays("local a, b = ...\nif a then if b then print(1) end else print(2) end");
     stays("local a, b = ...\nif a then if b then print(1) end print(2) end");

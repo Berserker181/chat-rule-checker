@@ -171,6 +171,9 @@ struct Finder<'t> {
 /// Why something isn't done. `None`: it isn't even worth a word.
 type Rewrite<T> = Result<T, Option<String>>;
 
+/// Two conditions that don't fit into a line of this length stay apart.
+const LONGEST: usize = 100;
+
 const HAS_COMMENT: &str = "there is a comment in the part that would go away";
 
 /// For words to people: one line, and not too long.
@@ -720,7 +723,8 @@ impl<'t> Finder<'t> {
         if matches!(first.kind, ExprKind::Let(..))
             || matches!(second.kind, ExprKind::Let(..))
             || body.stats.is_empty()
-            || is_flag(first)
+            || self.is_flag(first)
+            || self.is_long(stat.span.start, first, second)
         {
             return;
         }
@@ -732,6 +736,25 @@ impl<'t> Finder<'t> {
         self.tell(Kind::Nested, stat.span, new, |_| {
             format!("The 'if' on line {line} has nothing in it but another 'if', so one with 'and' does the same")
         });
+    }
+
+    /// Such as `__DEV__`, which other tools look for.
+    fn is_flag(&self, expr: &Expr) -> bool {
+        let name = match &expr.kind {
+            ExprKind::Global(name) => name,
+            ExprKind::Local(id) => &self.parsed.ast.locals[*id].name,
+            _ => return false,
+        };
+        name.len() > 1 && !name.bytes().any(|byte| byte.is_ascii_lowercase())
+    }
+
+    /// Whether the line with both conditions would be harder to read than two lines.
+    fn is_long(&self, at: u32, first: &Expr, second: &Expr) -> bool {
+        let before = &self.source[..at as usize];
+        let line = &before[before.rfind('\n').map_or(0, |end| end + 1)..];
+        let indent: usize = line.chars().map(|sign| if sign == '\t' { 4 } else { 1 }).sum();
+        let sides: usize = [first, second].iter().map(|side| self.text(side.span).chars().count()).sum();
+        indent + sides + "if  and  then".len() > LONGEST
     }
 
     fn joined(&self, stat: &Stat, first: &'t Expr, inside: &Stat, second: &'t Expr, body: &Block) -> String {
@@ -816,12 +839,6 @@ fn only_answer(block: &Block) -> Option<(bool, u32)> {
         [stat] => gives_answer(stat),
         _ => None,
     }
-}
-
-/// Such as `__DEV__`, which other tools look for.
-fn is_flag(expr: &Expr) -> bool {
-    let is_loud = |name: &str| name.len() > 1 && !name.bytes().any(|byte| byte.is_ascii_lowercase());
-    matches!(&expr.kind, ExprKind::Global(name) if is_loud(name))
 }
 
 fn self_text(source: &str, span: Span) -> &str {
