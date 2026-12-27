@@ -41,6 +41,7 @@ pub mod paths;
 pub mod picture;
 pub mod playtest;
 pub mod possible;
+pub mod project;
 pub mod proofs;
 mod registers;
 pub mod remotes;

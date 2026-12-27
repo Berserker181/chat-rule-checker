@@ -23,6 +23,7 @@ use super::read::{one_of, shown, Problem, Reader, Spot};
 use super::rules::{self, Rule, PREFIX};
 use crate::budget::Steps;
 use crate::game::rules::{Certainty, Label, RULES};
+use crate::json::Json;
 use crate::lint::roblox::closest;
 use crate::playtest::report::METRICS;
 
@@ -263,9 +264,14 @@ impl Settings {
         Reader::read(text, |reader, spot| {
             let mut settings = Self::default();
             let format = spot.value.get("chatRuleChecker");
-            match format.and_then(crate::json::Json::index) {
+            match format.and_then(Json::index) {
                 // The versions before 2.3.0 wrote it, and it is read as they did: what doesn't fit is left out.
-                Some(1) => return Some(settings),
+                Some(1) => {
+                    let texts = |name| spot.value.get(name).and_then(Json::list).unwrap_or_default().iter();
+                    let texts = |name| texts(name).filter_map(Json::text).map(str::to_owned).collect();
+                    (settings.personal.off, settings.personal.ignored) = (texts("off"), texts("ignored"));
+                    return Some(settings);
+                }
                 Some(FORMAT) => {}
                 Some(newer) if newer > FORMAT => {
                     reader.wrong(&spot, "These settings are from a newer version. Update Chat Rule Checker first.");
@@ -357,6 +363,16 @@ impl Settings {
                 }
             }
         }
+    }
+
+    /// The rules that are off in every game.
+    pub fn off(&self) -> &[String] {
+        &self.personal.off
+    }
+
+    /// The codes of the ignored problems.
+    pub fn ignored(&self) -> &[String] {
+        &self.personal.ignored
     }
 
     /// Whether anything is set for the game.

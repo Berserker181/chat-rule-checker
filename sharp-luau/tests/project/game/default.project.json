@@ -1,0 +1,12 @@
+{
+  "name": "Small game",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Give": { "$className": "RemoteEvent" },
+      "Shared": { "$path": "src/shared" },
+      "Packages": { "$path": "Packages" }
+    },
+    "ServerScriptService": { "$path": "src/server" }
+  }
+}

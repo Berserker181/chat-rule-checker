@@ -12,7 +12,12 @@ use sharp_luau::game::timings;
 use sharp_luau::json::{map, Json};
 use sharp_luau::lint;
 use sharp_luau::measure::functions;
+use sharp_luau::own::apply::labels;
+use sharp_luau::own::library;
 use sharp_luau::parser::parse;
+use sharp_luau::project;
+use sharp_luau::project::check::{Finding, Wishes};
+use sharp_luau::project::report::{self, Form};
 use sharp_luau::room::Mode;
 use sharp_luau::server::{self, Server};
 use sharp_luau::simpler::Simpler;
@@ -26,6 +31,9 @@ runs plain Luau scripts.
 
 Usage:
   sharp-luau check [--json] [--strict] [--errors] [--tidy] [--interpreter MODE] PATH...
+  sharp-luau game [--settings FILE] [--format FORM] [--output FILE] [--fail-on LABEL]
+                  [--older REPORT] [--tidy] [--interpreter MODE] PROJECT
+  sharp-luau describe PROJECT PLACE
   sharp-luau measure PATH...
   sharp-luau run [--steps N] [--memory MEGABYTES] [--no-optimize] FILE [ARGUMENT...]
   sharp-luau rules
@@ -47,6 +55,24 @@ check   Looks for mistakes without running anything. PATH is a script, a folder
                      what small safe pieces may be worked out: off, fast (sums and
                      Luau's own functions), balanced (functions of the script too,
                      the default), or deep (with higher limits)
+game    Checks a whole game without Roblox Studio, as the plugin does it. PROJECT is
+        the folder of a Rojo project, or its project file. It doesn't change
+        anything, and sends nothing anywhere.
+          --settings what you exported in the plugin: your own rules, limits, and
+                     what is hidden. Every hidden kind of problem that matters
+                     most is still counted
+          --format   text (as without it), json, markdown, or sarif for GitHub
+          --output   write it into this file, and only the totals on the screen
+          --fail-on  exit with 1 if there is a problem with this label, such as
+                     Hackable. It can be there several times, and \"any\" is all
+          --older    a report from \"--format json\". What it has already is
+                     marked as known, and --fail-on is only about what is new
+          --tidy     also show what can be written in a simpler way
+          --interpreter
+                     as for check
+describe
+        Writes a first description of a module, for the types in the settings.
+        PLACE is where it is in the game, such as ReplicatedStorage.Signal
 measure Shows the 20 functions that are hardest to follow, with what was counted:
         decisions, levels, lines and parameters. It is only a look at them, and
         a high number is no mistake.
@@ -58,8 +84,8 @@ run     Runs a script. It has the language and its libraries, but no `game`.
 rules   Lists the rules. A line `--!nolint RULE` at the top of a script turns
         one off, and `--!nolint` all of them.
 
-Exit status: 0 if all is well, 1 if errors were found or the script failed,
-2 if the program could not do what was asked.
+Exit status: 0 if all is well, 1 if errors were found, the script failed, or
+there is something that --fail-on names, 2 if the program could not do what was asked.
 ";
 
 fn main() -> ExitCode {
@@ -69,6 +95,8 @@ fn main() -> ExitCode {
         match args.split_first() {
             Some((command, rest)) => match command.as_str() {
                 "check" => check(rest),
+                "game" => check_project(rest),
+                "describe" => describe(rest),
                 "measure" => measure(rest),
                 "run" => run(rest),
                 "rules" => rules(),
@@ -227,6 +255,91 @@ fn check(args: &[String]) -> Outcome {
         );
     }
     Ok(errors == 0 && !(strict && warnings > 0))
+}
+
+/// Checks a whole game from the disk.
+fn check_project(args: &[String]) -> Outcome {
+    let (mut wishes, mut form, mut output, mut older) = (Wishes::default(), Form::Text, None, None);
+    let mut limits: Vec<&str> = Vec::new();
+    let mut paths = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().map(String::as_str).ok_or(format!("{arg} needs something after it"));
+        match arg.as_str() {
+            "--settings" => wishes.settings = Some(read_text(value()?)?),
+            "--older" => older = Some(value()?),
+            "--output" => output = Some(PathBuf::from(value()?)),
+            "--format" => {
+                form = Form::named(value()?).ok_or("--format needs text, json, markdown or sarif")?;
+            }
+            "--fail-on" => {
+                let label = value()?;
+                let all = labels();
+                let known = all.iter().find(|known| known.eq_ignore_ascii_case(label));
+                match known {
+                    Some(label) => limits.push(label),
+                    None if label == "any" => limits.extend(all),
+                    None => return Err(format!("--fail-on needs any, or one of these: {}", all.join(", "))),
+                }
+            }
+            "--interpreter" => {
+                wishes.mode = Mode::named(value()?).ok_or("--interpreter needs off, fast, balanced or deep")?;
+            }
+            "--tidy" => wishes.hints = true,
+            option if option.starts_with("--") => return Err(format!("unknown option '{option}'")),
+            path => paths.push(path),
+        }
+    }
+    let [path] = paths[..] else { return Err("game needs one project: its folder, or its project file".into()) };
+    let older = older.map(read_text).transpose()?;
+    let mut checked = project::check::check(project::read(Path::new(path))?, &wishes)?;
+    let gone = older.map(|older| report::compare(&mut checked, &older)).transpose()?;
+    let problem = |e: std::io::Error| format!("cannot write the report: {e}");
+    match &output {
+        Some(file) => {
+            let mut out = std::io::BufWriter::new(std::fs::File::create(file).map_err(problem)?);
+            form.write(&checked, &mut out).and_then(|()| out.flush()).map_err(problem)?;
+        }
+        None => {
+            let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+            match form.write(&checked, &mut out).and_then(|()| out.flush()) {
+                Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => return Err(problem(e)),
+                _ => {}
+            }
+        }
+    }
+    if output.is_some() || form != Form::Text {
+        for remark in report::remarks(&checked) {
+            eprintln!("{remark}");
+        }
+        eprintln!("{}", report::headline(&checked));
+    }
+    if let Some(gone) = gone {
+        let new = checked.findings.iter().filter(|one| !one.is_known).count();
+        eprintln!("Compared with the older report: {new} new, {gone} gone");
+    }
+    let is_over = |one: &&Finding| !one.is_known && limits.contains(&&*one.label);
+    let over = checked.findings.iter().filter(is_over).count();
+    if over > 0 {
+        eprintln!("This fails because of {over} of them, as --fail-on asks");
+    }
+    Ok(over == 0)
+}
+
+fn read_text(path: &str) -> Result<String, String> {
+    String::from_utf8(read(Path::new(path))?).map_err(|_| format!("{path} is no text"))
+}
+
+fn describe(args: &[String]) -> Outcome {
+    let [path, place] = args else {
+        return Err("describe needs a project, and the place of a module in the game".into());
+    };
+    let tree = project::read(Path::new(path))?;
+    let Some(thing) = tree.find(place) else { return Err(format!("nothing in this project is {place}")) };
+    let draft = thing.source.as_ref().and_then(|source| library::draft(place, source));
+    let draft =
+        draft.ok_or("This gives nothing that can be described: it has to be a module that gives back a table")?;
+    print(&format!("{}\n", library::file(draft)))
 }
 
 fn as_warning(one: Simpler) -> Diagnostic {

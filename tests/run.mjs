@@ -265,6 +265,9 @@ async function ulua(args = ["--lib", "--test", "ulua"]) {
 	return note(name, problem ? "FAILED" : "passed", problem) && tested;
 }
 
+/** The option `place-files`: a saved place has the same findings as its folder. The usual program can't read one. */
+const placeFiles = () => cargoTest("the option place-files", ["--features", "place-files", "--test", "place_files"]);
+
 /** Which scripts official Luau, our parser and Ulua's can read: tests/ulua/compare.mjs. */
 async function readers(rounds, seed) {
 	const name = "scripts that each parser can read";
@@ -649,7 +652,7 @@ async function studio() {
 
 async function quick() {
 	if (!(await build())) return;
-	await cargoTest("Rust tests", ["--lib", "--test", "accuracy", "--test", "agreement", "--test", "cli", "--test", "game", "--test", "lint", "--test", "reasons", "--test", "run", "--test", "same_names", "--test", "server", "--test", "studio", "--test", "tree", "--", "--nocapture"]);
+	await cargoTest("Rust tests", ["--lib", "--test", "accuracy", "--test", "agreement", "--test", "cli", "--test", "game", "--test", "lint", "--test", "own", "--test", "project", "--test", "reasons", "--test", "run", "--test", "same_names", "--test", "server", "--test", "studio", "--test", "tree", "--", "--nocapture"]);
 	await cargoTest("plugin in the stand-in", ["--test", "plugin", "--", "--nocapture"], { ignored: HAVE_THEIR_OWN_STEP });
 }
 
@@ -677,6 +680,7 @@ async function style() {
 	await step("Rust formatting in browser/", "cargo", ["fmt", "--check"], inBrowser);
 	await step("Rust warnings in browser/", "cargo", ["clippy", "--release", "--locked", "--all-targets", "--", "-D", "warnings"], inBrowser);
 	await step("Rust warnings with the option ulua", "cargo", ["clippy", "--release", "--features", "ulua", "--lib", "--test", "ulua", "--example", "readers", "--", "-D", "warnings"]);
+	await step("Rust warnings with the option place-files", "cargo", ["clippy", "--release", "--features", "place-files", "--lib", "--test", "place_files", "--", "-D", "warnings"]);
 }
 
 function machine() {
@@ -694,6 +698,7 @@ async function ci() {
 	await style();
 	await full();
 	await ulua();
+	await placeFiles();
 	committed();
 }
 

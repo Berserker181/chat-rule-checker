@@ -83,7 +83,9 @@ use snapshot::{out_of_step, Scripts, Snapshot};
 pub const PORT: u16 = 34910;
 /// The ways of talking that this program knows. The number goes up when both sides would no longer understand each
 /// other. The oldest one can go up when nobody has such a plugin any more.
-const PROTOCOLS: std::ops::RangeInclusive<usize> = 3..=4;
+const PROTOCOLS: std::ops::RangeInclusive<usize> = 3..=PROTOCOL;
+/// The newest one, for whoever is a part of this program.
+pub const PROTOCOL: usize = 4;
 /// Proves that a request is from the plugin. A web page can't send it without asking first, and gets a no.
 const HEADER: &str = "x-sharp-luau";
 

@@ -1,0 +1,17 @@
+game/src/server/Shop.server.luau:5: Hackable (likely): The player decides the amount
+    | player.leaderstats.Coins.Value += amount
+    The amount comes from the player's device. A hacker can change it and give themselves any amount they like.
+    Let the server decide the amount. For example, have the player send the item's name, then look up its price on the server. If the player must send a number, check that it's between sensible limits and that math.isfinite(number) is true. [client-amount]
+
+game/src/server/Shop.server.luau:8: Bug (sure): Calls a function that doesn't exist
+    | print(Prices.cost("sword"))
+    Prices has no function called "cost", so this line stops the script with an error.
+    Check the spelling, or add the function to the other script. [missing-function]
+
+game/src/shared/Prices.luau:4: Tidy up (look): This can be written in a simpler way
+    | if not (name == "sword") then
+    Nothing is wrong here. The shorter way does the same as far as I can check, and is easier to read. 'not (name == "sword")' is the same as 'name ~= "sword"'
+    Change it if you like the shorter way better. Then playtest that part of your game. [simpler-code]
+
+"Packages" from the project file isn't there or isn't understood
+3 problems in 2 scripts: 1 Hackable, 1 Bug, 1 Tidy up

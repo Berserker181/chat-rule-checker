@@ -68,5 +68,5 @@ fn a_newer_change_stops_a_long_check_quickly() {
     let answer = session.check(items, Vec::new(), Arc::default()).expect("nobody stopped it");
     let found: Vec<_> = answer.findings.iter().map(|finding| (finding.place.script, finding.rule.name)).collect();
     assert_eq!(found, [(1, "freezing-loop")]);
-    assert_eq!(answer.unfinished, []);
+    assert_eq!(answer.unfinished, [0; 0]);
 }

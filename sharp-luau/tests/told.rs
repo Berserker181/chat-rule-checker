@@ -131,7 +131,7 @@ fn what_is_told_holds_on_the_paths() {
     ];
     for (name, bad, line, good) in pairs {
         assert_eq!(fails(bad), [*line], "{name}:\n{bad}");
-        assert_eq!(fails(good), [], "{name}:\n{good}");
+        assert_eq!(fails(good), [0; 0], "{name}:\n{good}");
     }
 }
 
