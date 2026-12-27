@@ -4,14 +4,6 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 ## 2.3.0-dev (not released yet)
 
-### Finding mistakes
-
-- **The checker follows more code.** It now knows what a function does to variables around it, to tables it is given, and what it passes on to other functions. So it sees that `count` is nil after `reset()`.
-- **`local ok, data = load()`:** after `if ok then` the checker knows which `data` belongs to it.
-- **Functions of a class that is built on another class:** `wagon:sel()` is found if neither of the two classes has it, and also `self:sel()` in the class itself, if you probably meant `self:sell()`.
-- One mistake in a function is one entry, no longer a second one for the line that calls it.
-- **For programmers, `sharp-luau check` reads more of the types you write:** values that can be nil, missing fields, a wrong number of values, texts such as `"easy" | "hard"`, and types whose names are nearly right. These are warnings.
-
 ### Playtests (experimental, off at first)
 
 - **Settings > Measure playtests** looks once per second at memory, objects, drawing, physics and traffic while you playtest. Afterwards the panel says what keeps growing, what is left behind and when it was slow, each with how it was measured, possible reasons, what to try and which tool of Roblox shows more.
@@ -25,6 +17,11 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 ### Checks
 
+- **The checker follows more code.** It now knows what a function does to variables around it, to tables it is given, and what it passes on to other functions. So it sees that `count` is nil after `reset()`.
+- **`local ok, data = load()`:** after `if ok then` the checker knows which `data` belongs to it.
+- **Functions of a class that is built on another class:** `wagon:sel()` is found if neither of the two classes has it, and also `self:sel()` in the class itself, if you probably meant `self:sell()`.
+- One mistake in a function is one entry, no longer a second one for the line that calls it.
+- **For programmers, `sharp-luau check` reads more of the types you write:** values that can be nil, missing fields, a wrong number of values, texts such as `"easy" | "hard"`, and types whose names are nearly right. These are warnings.
 - **Fewer false alarms, checked on public projects:** nothing about joints that stay (doors, machines, R6 characters), files that only test something, lists of types, functions that only sound like Roblox's own, or modules from outside the game such as `@lune/fs`. Remotes that only staff can use, and names that pick one of the game's own things (`weaponName`, `slot`), are no longer called dangerous.
 - **And fewer still:** functions that a script sets several at once (`Shop.buy, Shop.sell = buy, sell`), tools of an executor that a script first asks for, a picture kept as text, texts that only go back to the player who wrote them, text that was checked to be text where an amount is meant, the remotes of the library Red, and files with types for an editor.
 - **Long scripts are no longer called broken by mistake.** Luau has room for 200 names at once in a function, but names with a fixed value and names that nothing uses any more take no room. The checker now counts like Luau does.
