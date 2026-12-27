@@ -159,7 +159,7 @@ fn tables_have_a_shape() {
         "local a = { x = 1 }\nsetmetatable(a, { __index = f })\nlocal b = a.y\nprint(b) --> anything",
         "local a = { x = 1 }\nlocal function change() a.x = 2 end\nchange()\nlocal b = a.x\nprint(b) --> anything",
         "local a = { x = {} }\nf(a.x)\nlocal b = a.x.y\nprint(b) --> anything",
-        "local a = { x = 1 }\na[f()] = 5\nlocal b = a.y\nprint(b) --> anything",
+        "local a = { x = 1, [1] = 2 }\na[f()] = 5\nlocal b = a.y\nprint(b) --> nil or 5\nlocal c = a.x\nprint(c) --> between 1 and 5",
         "local a = { f() }\nlocal b = a[2]\nprint(b) --> anything",
         "local a = { x = {} }\nfor _, one in a do one.y = 1 end\nlocal b = a.x.y\nprint(b) --> anything",
         "local a = { x = 1 }\nlocal b = { x = 2 }\nlocal c = if f() then a else b\nc.y = 5\nlocal d = a.y\nprint(d) --> anything",
@@ -190,10 +190,140 @@ fn functions_give_what_they_return() {
         "local function f(x, y)\n\tprint(y) --> anything\nend\nf(g())",
         "local function f(x)\n\tprint(x) --> anything\nend\nf(1)\nworkspace.ChildAdded:Connect(f)",
         "local function f(x)\n\tprint(x) --> anything\nend",
-        "local function f(t)\n\tlocal a = t.x\n\tprint(a) --> anything\nend\nlocal t = { x = 1 }\nf(t)",
+        "local function f(t)\n\tlocal a = t.x\n\tprint(a) --> 1\nend\nlocal t = { x = 1 }\nf(t)",
         // Round and round.
         "local function f(n)\n\tprint(n) --> at least 0\n\tif g() then return n end\n\treturn f(n + 1)\nend\nlocal a = f(0)\nprint(a) --> at least 0",
         "local even\nlocal function odd(n) if n == 0 then return false end return even(n - 1) end\nfunction even(n) if n == 0 then return true end return odd(n - 1) end\nlocal a = odd(4)\nprint(a) --> true or false",
+    ]);
+}
+
+/// An inner function gives a variable another value. Every call of it is known, so it is known when that happens.
+#[test]
+fn a_call_changes_variables() {
+    holds(&[
+        "local a = 1\nlocal function change() a = 2 end\nprint(a) --> 1\nchange()\nprint(a) --> 2",
+        "local a = 1\nlocal function add() a += 1 end\nadd()\nprint(a) --> at least 2\nadd()\nprint(a) --> at least 2",
+        "local a\nlocal function change() a = 'x' end\nif f() then change() end\nprint(a) --> nil or \"x\"",
+        "local a\nlocal function change() if f() then a = 'x' end end\nchange()\nprint(a) --> nil or \"x\"",
+        "local a\nlocal function change() a = 'x' end\nlocal b = f() and change()\nprint(a) --> nil or \"x\"",
+        "local a\nlocal function change(b) a = b end\nchange('x')\nprint(a) --> \"x\"",
+        // Through another function, and one that calls itself.
+        "local a\nlocal function change() a = 'x' end\nlocal function both() change() end\nboth()\nprint(a) --> \"x\"",
+        "local a = 0\nlocal function change(n) if n > 3 then a = 'x' return end change(n + 1) end\nchange(1)\nprint(a) --> \"x\"",
+        "local a = 1\nlocal function change()\n\tprint(a) --> 1\n\ta = 2\nend\nchange()",
+        "local function outer()\n\tlocal a = 1\n\tlocal function change() a = 2 end\n\tchange()\n\tprint(a) --> 2\nend\nworkspace.ChildAdded:Connect(outer)",
+        // Later, or whenever somebody likes.
+        "local a = 1\nlocal function change() a = 2 end\ntask.delay(1, change)\nprint(a) --> between 1 and 2",
+        "local a = 1\nlocal function change() a = 2 end\ntask.delay(1, function() change() end)\nprint(a) --> between 1 and 2",
+        "local a = 1\nlocal function change() a = 2 end\nchange()\nlocal list = { change }\na = 1\nprint(a) --> between 1 and 2",
+        // In the same statement it can be the one from before, too.
+        "local a = 1\nlocal function change() a = 2 return 0 end\nlocal b = a + change()\nprint(b) --> between 1 and 2",
+        "local a = 1\nlocal function change() a = 2 return 0 end\nif a == 1 and change() then\n\tprint(a) --> between 1 and 2\nend",
+        // Luau does the first part before the second one.
+        "local a, b = 1, 2\nlocal function change() a = 'x' return 3 end\na, b = 5, change()\nprint(a) --> a number or text\nprint(b) --> 3",
+        // What was asked before it doesn't count any more.
+        "local a = f()\nlocal function change() a = g() end\nif a == nil then return end\nchange()\nif a == nil then print(a) --> nil\nend",
+        "local a = f()\nlocal function change() a = g() end\nlocal is = a == nil\nchange()\nif is then print(a) --> anything\nend",
+        // An error can come anywhere in it.
+        "local a = 1\npcall(function()\n\ta = 2\n\tf()\n\ta = 3\nend)\nprint(a) --> between 1 and 3",
+        "local a = 1\npcall(function() end)\nprint(a) --> 1",
+        // A function that is handed to another one.
+        "local a = 1\nlocal function twice(act) act() act() end\ntwice(function() a = 'x' end)\nprint(a) --> a number or text",
+        // Another run of the same function has its own variable.
+        "local function outer(n, act)\n\tlocal a = 1\n\tif n == 0 then act() return end\n\touter(0, function() a = 2 end)\n\tprint(a) --> between 1 and 2\nend\nouter(1, function() end)",
+        "local function outer(n, act)\n\tlocal a = 1\n\tlocal function change() a = 2 end\n\tif n == 0 then act() return end\n\touter(0, change)\n\tprint(a) --> between 1 and 2\nend\nouter(1, function() end)",
+        "local function outer(n, act)\n\tlocal a = 1\n\tlocal function change() a = 2 end\n\tif n == 0 then act() return end\n\touter(0, function() change() end)\n\tprint(a) --> between 1 and 2\nend\nouter(1, function() end)",
+    ]);
+}
+
+/// A function that is made keeps the values of the variables around it.
+#[test]
+fn a_function_keeps_what_was_around_it() {
+    holds(&[
+        "local function maker(n) return function(x) return n end end\nlocal two = maker(2)\nlocal a = two(5)\nprint(a) --> 2",
+        "local function maker(n)\n\treturn function()\n\t\tprint(n) --> between 2 and 3\n\tend\nend\nf(maker(2))\nf(maker(3))",
+        "local function maker(n)\n\tn = f()\n\treturn function()\n\t\tprint(n) --> anything\n\tend\nend\nf(maker(2))",
+        "local function maker(n)\n\treturn function()\n\t\tprint(n) --> anything\n\tend\nend\nf(maker)",
+        "return function(n)\n\tlocal m = n\n\tif n ~= 'x' then return end\n\tlocal k = n\n\treturn function()\n\t\tprint(m) --> anything\n\t\tprint(k) --> \"x\"\n\tend\nend",
+        "for _, name in { 'a', 'b' } do\n\tf(function()\n\t\tprint(name) --> \"a\" or \"b\"\n\tend)\nend",
+        "local function load() if f() then return nil end return 5 end\nlocal a = load()\nf(function()\n\tprint(a) --> nil or 5\nend)",
+        // It is given to a function that never comes back so far, and to itself.
+        "local function round(n, act)\n\tf(function()\n\t\tprint(n) --> at least 0\n\tend)\n\tround(n + 1)\nend\nround(0)",
+    ]);
+}
+
+/// A function of the script gets a table, and changes it or doesn't.
+#[test]
+fn a_call_changes_tables() {
+    holds(&[
+        "local function look(t) return t.x end\nlocal t = { x = 1 }\nlook(t)\nlocal a = t.y\nprint(a) --> nil",
+        "local function change(t) t.x = 'b' end\nlocal t = { x = 1, y = 2 }\nchange(t)\nlocal a, b = t.x, t.y\nprint(a) --> \"b\"\nprint(b) --> 2",
+        "local function change(t) if f() then t.x = 'b' end end\nlocal t = { x = 1 }\nchange(t)\nlocal a = t.x\nprint(a) --> a number or text",
+        "local function change(t, name) t[name] = 'b' end\nlocal t = { x = 1 }\nchange(t, 'x')\nlocal a = t.x\nprint(a) --> \"b\"",
+        "local function change(t, name) t[name] = 'b' end\nlocal t = { x = 1 }\nchange(t, f())\nlocal a = t.x\nprint(a) --> a number or text",
+        // Somebody else has it then.
+        "local function change(t) f(t) end\nlocal t = { x = 1 }\nchange(t)\nlocal a = t.x\nprint(a) --> anything",
+        "local all = {}\nlocal function change(t) all.t = t end\nlocal t = { x = 1 }\nchange(t)\nlocal a = t.x\nprint(a) --> anything",
+        "local function change(t) return t end\nlocal t = { x = 1 }\nlocal other = change(t)\nother.x = 2\nlocal a = t.x\nprint(a) --> anything",
+        "local function change(t) return { t } end\nlocal t = { x = 1 }\nlocal other = change(t)\nother[1].x = 2\nlocal a = t.x\nprint(a) --> anything",
+        "local function change(t) task.spawn(function() t.x = 2 end) end\nlocal t = { x = 1 }\nchange(t)\nlocal a = t.x\nprint(a) --> anything",
+        // The same table twice, under another name, and inside of itself.
+        "local function change(a, b)\n\ta.x = 1\n\tb.x = 2\n\tlocal c = a.x\n\tprint(c) --> anything\nend\nlocal t = {}\nchange(t, t)",
+        "local function change(a, b)\n\ta.x = 1\n\tb.t.x = 2\n\tlocal c = a.x\n\tprint(c) --> anything\nend\nlocal t = {}\nchange(t, { t = t })",
+        "local function change(t) t.x = 2 end\nlocal t = { x = 1 }\nlocal other = t\nchange(other)\nlocal a = t.x\nprint(a) --> 2",
+        "local function change(t) t.x = 2 end\nlocal t = { inner = { x = 1 } }\nchange(t.inner)\nlocal a = t.inner.x\nprint(a) --> 2",
+        // It calls itself, or another one.
+        "local function change(t, n) if n > 0 then change(t, n - 1) else t.x = 'b' end end\nlocal t = { x = 1 }\nchange(t, 3)\nlocal a = t.x\nprint(a) --> \"b\"",
+        "local function one(t) t.x = 'b' end\nlocal function two(t) one(t) end\nlocal t = { x = 1 }\ntwo(t)\nlocal a = t.x\nprint(a) --> \"b\"",
+        // A variable gets another table.
+        "local function change(t) t = {} t.x = 2 end\nlocal t = { x = 1 }\nchange(t)\nlocal a = t.x\nprint(a) --> 1",
+    ]);
+}
+
+#[test]
+fn luau_changes_lists() {
+    holds(&[
+        "local t = {}\ntable.insert(t, 'a')\nlocal a, b = t[1], t.x\nprint(a) --> nil or \"a\"\nprint(b) --> nil or \"a\"",
+        "local t = { x = 1 }\ntable.insert(t, 'a')\nlocal a = t.x\nprint(a) --> 1",
+        "local t = { 1, 2 }\ntable.insert(t, 1, 'a')\nlocal a = t[2]\nprint(a) --> nil or a number or text",
+        "local t = { 1, 2 }\nlocal a = table.remove(t)\nlocal b = t[1]\nprint(b) --> nil or 1",
+        "local t = { 1, 'a', x = 5 }\ntable.sort(t)\nlocal a, b = t[1], t.x\nprint(a) --> nil or a number or text\nprint(b) --> 5",
+        "local t = { 1, 2, x = 5 }\ntable.clear(t)\nlocal a = t.x\nprint(a) --> nil",
+        "local function add(t) table.insert(t, 'a') end\nlocal t = { x = 1 }\nadd(t)\nlocal a = t.x\nprint(a) --> 1",
+        "local t = {}\ntable.insert(t, t)\nlocal a = t[1]\nprint(a) --> nil or a table",
+        // Another function of that name.
+        "table = f()\nlocal t = { x = 1 }\ntable.insert(t, 1)\nlocal a = t.x\nprint(a) --> anything",
+    ]);
+}
+
+/// Functions that are given to a function of the script, and what loops give.
+#[test]
+fn functions_are_handed_over() {
+    holds(&[
+        "local function each(list, act) for key, value in pairs(list) do act(value, key) end end\neach({ 'a', 'b' }, function(value, key)\n\tprint(value) --> \"a\" or \"b\"\n\tprint(key) --> between 1 and 2\nend)",
+        "local function run(act) return act(5) end\nlocal a = run(function(n)\n\tprint(n) --> 5\n\treturn n\nend)",
+        "local function run(act) act(5) end\nrun(function(n)\n\tprint(n) --> 5\nend)\nlocal function other(n)\n\tprint(n) --> a number or text\nend\nrun(other)\nlocal function last(act) act('a') run(act) end\nlast(other)\nlast(function(n)\n\tprint(n) --> a number or text\nend)",
+        // Somebody else can call it.
+        "local function run(act) act(5) f(act) end\nrun(function(n)\n\tprint(n) --> anything\nend)",
+        "local function run(act) act(5) end\nf(run)\nrun(function(n)\n\tprint(n) --> 5\nend)",
+        "local function run(act) act(5) end\nlocal function other(n)\n\tprint(n) --> anything\nend\nrun(other)\nf(other)",
+        "for key, value in { x = 1, y = 'a' } do\n\tprint(key) --> \"x\" or \"y\"\n\tprint(value) --> a number or text\nend",
+        "for at, value in ipairs({ 'a' }) do\n\tprint(at) --> at least 1\n\tprint(value) --> \"a\"\nend",
+        "for key, value in f() do\n\tprint(key) --> anything but nil\n\tprint(value) --> anything\nend",
+        "local t = { 1 }\nfor key, value in t do\n\tprint(value) --> a number or text\n\tt[key] = 'a'\nend",
+        "local t = { 1 }\nfor key, value in t do\n\tprint(value) --> anything\n\tt = { 'a' }\nend",
+    ]);
+}
+
+/// A condition with a name tells about the values from back then.
+#[test]
+fn what_was_asked_may_be_over() {
+    holds(&[
+        "local function look(x, y)\n\tlocal is = x < y\n\tif is then print(x) --> 3\n\tend\nend\nlook(3, 5)",
+        "local x, y = 3, 5\nlocal is = x < y\ny = 1\nif is then\n\tprint(x) --> 3\nend",
+        "local x, t = 3, { y = 5 }\nlocal is = x < t.y\nt.y = 1\nif is then\n\tprint(x) --> 3\nend",
+        // A text has fields too, so this says nothing about the table.
+        "local x = ''\nif f() then x = { a = false } end\nif x.a == nil then\n\tprint(x) --> text or a table\nend",
     ]);
 }
 
@@ -307,5 +437,7 @@ fn results_belong_together() {
         "local function find(id)\n\tif id then return nil, 'gone' end\n\treturn { id = 1 }\nend\nlocal data, problem = find(id())\nif problem then\n\tprint(data) --> nil\nelse\n\tprint(data) --> a table\nend",
         // Too many of them are put together, but a yes and a no stay apart.
         "local function many(n)\n\tif n == 1 then return true, 1 end\n\tif n == 2 then return true, 2 end\n\tif n == 3 then return true, 3 end\n\tif n == 4 then return true, 4 end\n\tif n == 5 then return true, 5 end\n\tif n == 6 then return true, 6 end\n\treturn false, 'x'\nend\nlocal ok, n = many(id())\nif ok then\n\tprint(n) --> between 1 and 6\nelse\n\tprint(n) --> \"x\"\nend",
+        // The interpreter tried it with yes and with no.
+        "local function load(id) if id then return true, 'a' end return false, nil end\nlocal ok, data = load(g() == 1)\nif not ok then\n\tprint(data) --> nil\nend",
     ]);
 }

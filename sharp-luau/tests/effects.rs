@@ -100,7 +100,8 @@ fn what_is_called_counts() {
     does("local n = 0 local function g() n = 1 end local function f() g() end", CHANGES_CAPTURED);
     does(
         "local function g(t) if type(t) == 'table' then t.x = 1 end end local function f() local own = {} g(own) end",
-        FAILS | HIDDEN,
+        // Only its own new table comes there, and that one can't refuse it.
+        0,
     );
     does(
         "local function g(t) if type(t) == 'table' then t.x = 1 end end local function f(t) g(t) end",

@@ -4,6 +4,7 @@
 //! apart as [`Case`]s, and a [`Link`] remembers which variables got them. A condition about one of these variables
 //! leaves out the cases that don't fit, and the others can only have what is in the cases that are left.
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use super::{State, RESULTS};
@@ -22,23 +23,90 @@ pub(super) struct Returns {
     pub rest: Value,
     /// Every run gives one of these. Nothing in it means that nobody knows what belongs together.
     pub cases: Rc<[Case]>,
+    /// What else is different afterwards. Nothing if it never came back so far.
+    pub leaves: Option<Leaves>,
+}
+
+/// What a function does to the variables and tables that somebody else has too.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub(super) struct Leaves {
+    /// What each variable is that goes in and out, in the order of [`super::shared::Shared::of`]. Without one, it can be
+    /// anything.
+    pub variables: Vec<Value>,
+    /// What is in the table that each parameter got. Nothing if others have it now.
+    pub tables: Vec<Option<Changed>>,
+}
+
+/// What is in a table afterwards, and what of it is different.
+pub(super) type Changed = (Rc<Shape>, Touched);
+
+/// The fields of a table that get another value.
+#[derive(Clone, PartialEq, Debug)]
+pub(super) enum Touched {
+    Some(BTreeSet<Key>),
+    All,
+}
+
+impl Default for Touched {
+    fn default() -> Self {
+        Self::Some(BTreeSet::new())
+    }
+}
+
+impl Touched {
+    pub fn add(&mut self, key: Option<&Key>) {
+        match (&mut *self, key) {
+            (Self::Some(keys), Some(key)) if keys.len() < FIELDS => _ = keys.insert(key.clone()),
+            _ => *self = Self::All,
+        }
+    }
+    pub fn join(&mut self, other: &Self) {
+        match other {
+            Self::Some(keys) => keys.iter().for_each(|key| self.add(Some(key))),
+            Self::All => *self = Self::All,
+        }
+    }
+}
+
+impl Leaves {
+    pub fn with(&self, other: &Self, wide: bool) -> Self {
+        let mut lost = Vec::new();
+        let table = |(one, other): (&Option<Changed>, &Option<Changed>)| {
+            let ((shape, touched), (next, more)) = (one.as_ref()?, other.as_ref()?);
+            let mut touched = touched.clone();
+            touched.join(more);
+            let shape = if shape == next {
+                shape.clone()
+            } else if wide {
+                shape.widen(next, &mut lost).into()
+            } else {
+                shape.join(next, &mut lost).into()
+            };
+            Some((shape, touched))
+        };
+        Self {
+            tables: self.tables.iter().zip(&other.tables).map(table).collect(),
+            variables: self.variables.iter().zip(&other.variables).map(|(a, b)| both(a, b, wide)).collect(),
+        }
+    }
 }
 
 impl Returns {
     pub fn all(value: Value) -> Self {
-        Self { first: std::array::from_fn(|_| value.clone()), rest: value, cases: [].into() }
+        let leaves = (!value.is_none()).then(Leaves::default);
+        Self { first: std::array::from_fn(|_| value.clone()), rest: value, cases: [].into(), leaves }
     }
     /// One "return" with these results.
     pub fn one(first: Case, rest: Value) -> Self {
         // Whoever should give one of the values never did so far. Then this one doesn't happen yet.
         let cases = if first.iter().any(Value::is_none) { [].into() } else { [first.clone()].into() };
-        Self { first, rest, cases }
+        Self { first, rest, cases, leaves: None }
     }
     /// From here on, somebody gave them.
     pub fn given(self) -> Self {
         let given = |case: Case| case.map(Value::given);
         let cases = self.cases.iter().cloned().map(given).collect();
-        Self { first: given(self.first), rest: self.rest.given(), cases }
+        Self { first: given(self.first), rest: self.rest.given(), cases, leaves: None }
     }
     pub fn get(&self, number: usize) -> &Value {
         self.first.get(number).unwrap_or(&self.rest)
@@ -53,6 +121,10 @@ impl Returns {
             first: std::array::from_fn(|at| both(&self.first[at], &other.first[at])),
             rest: both(&self.rest, &other.rest),
             cases: self.cases_with(other, wide),
+            leaves: match (&self.leaves, &other.leaves) {
+                (Some(one), Some(other)) => Some(one.with(other, wide)),
+                (one, other) => one.clone().or_else(|| other.clone()),
+            },
         }
     }
 
@@ -85,13 +157,12 @@ impl Returns {
 
     /// The same with something in front of the results, as "pcall" gives it.
     pub fn after(&self, first: &Value) -> Self {
-        let shift = |case: &Case| {
-            std::array::from_fn(|at| if at == 0 { first.clone() } else { outside(case[at - 1].clone()) })
-        };
+        let shift =
+            |case: &Case| std::array::from_fn(|at| if at == 0 { first.clone() } else { outside(case[at - 1].clone()) });
         let first = shift(&self.first);
         // If nobody knows what belongs together, it is one case with everything.
         let cases = if self.cases.is_empty() { [first.clone()].into() } else { self.cases.iter().map(shift).collect() };
-        Self { first, rest: Value::ALL, cases }
+        Self { first, rest: Value::ALL, cases, leaves: None }
     }
 
     /// Only the cases whose first result counts as true, as "assert" lets them through.
@@ -108,7 +179,7 @@ impl Returns {
                 *value = may_be(&cases, u8::MAX, at);
             }
         }
-        Self { first: all, rest: self.rest.clone(), cases: cases.into() }
+        Self { first: all, rest: self.rest.clone(), cases: cases.into(), leaves: None }
     }
 }
 

@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 
+use crate::acts::Edit;
 use crate::ast::*;
 use crate::flow::{Details, Flow};
 use crate::gives::{Field, Gift, Name};
@@ -41,6 +42,8 @@ pub struct Because<'t> {
     calls: Vec<(LocalId, &'t Expr)>,
     /// Fields that get a value, with the names and the places after the statement.
     writes: Vec<(&'t Expr, u32)>,
+    /// The lists that Luau's own functions change, with the places after the calls.
+    edits: Vec<(&'t Expr, u32)>,
 }
 
 /// The reasons for what a variable, a field or something that is made of them can be.
@@ -75,7 +78,7 @@ impl<'t> Because<'t> {
     pub fn new(parsed: &'t Parsed) -> Self {
         let (ast, flow) = (&parsed.ast, parsed.flow());
         let functions = ast.functions();
-        let (mut calls, mut writes) = (Vec::new(), Vec::new());
+        let (mut calls, mut writes, mut edits) = (Vec::new(), Vec::new(), Vec::new());
         ast.main.body.walk(
             &mut |stat| match &stat.kind {
                 StatKind::Function { target, .. } => writes.push((target, stat.span.end)),
@@ -89,13 +92,15 @@ impl<'t> Because<'t> {
                 ExprKind::Call(call) if call.method.is_none() => {
                     if let ExprKind::Local(id) = call.func.kind {
                         calls.push((id, expr));
+                    } else if Edit::of(call).is_some() {
+                        edits.push((&call.args[0], expr.span.end));
                     }
                 }
                 _ => {}
             },
         );
         writes.retain(|(target, _)| matches!(target.kind, ExprKind::Field(..) | ExprKind::Index(..)));
-        Self { ast, flow, paths: &flow.paths, details: flow.details(ast), functions, calls, writes }
+        Self { ast, flow, paths: &flow.paths, details: flow.details(ast), functions, calls, writes, edits }
     }
 
     /// Whether it is so whatever the calls of this function give to it and whatever it checked before.
@@ -225,11 +230,24 @@ impl<'t> Because<'t> {
         }
         let (changes, is_first) = self.changes(id, at);
         let mut before = Value::NONE;
+        let function = self.paths.function_at(at);
+        let is_other = changes.iter().any(|number| self.paths.changes[*number].function != function);
+        let mut is_elsewhere = false;
         for number in &changes {
             let known = self.details.changes.get(&(*number as u32)).unwrap_or(&Value::ALL);
+            if !self.paths.is_reached(self.paths.changes[*number].start) {
+                continue;
+            }
+            // If it is known which calls came before, some of the changes aren't there yet, or not any more.
+            if is_other && known.clone().given().meet(value).is_none() {
+                is_elsewhere = true;
+                continue;
+            }
             before = before.join(known, &mut Vec::new());
             self.change(*number, known, found);
         }
+        let is_inner = self.ast.locals[id].home != self.paths.functions[function as usize].id as usize;
+        found.is_from_calls |= is_inner && (is_elsewhere || before != *value);
         if is_first && self.ast.locals[id].kind == LocalKind::Parameter {
             before = Value::ALL;
             if let Some(got) = self.args(id, found) {
@@ -264,6 +282,10 @@ impl<'t> Because<'t> {
                 self.value(to, found);
                 return found.add(change.start, format!("'{name}' is {} in this loop", value.describe()));
             }
+            Given::Looped(Some(list), _) if !value.is_any() => {
+                self.value(list, found);
+                return found.add(change.start, format!("'{name}' is {} in this loop", value.describe()));
+            }
             Given::Nothing => return found.add(change.start, format!("'{name}' has no value yet")),
             _ => {}
         }
@@ -282,15 +304,7 @@ impl<'t> Because<'t> {
         if !self.details.direct[function.id] || !found.is_new(2, id as u32) {
             return None;
         }
-        let calls = self.calls.iter().filter(|(variable, call)| {
-            self.details.callee[*variable] == Some(function.id) && self.paths.is_reached(call.span.start)
-        });
-        let mut calls: Vec<_> = calls
-            .filter_map(|(_, expr)| match &expr.kind {
-                ExprKind::Call(call) => Some((expr, call)),
-                _ => None,
-            })
-            .collect();
+        let mut calls: Vec<_> = self.calls_of(function.id).collect();
         // Only some of them are shown. Those that give a value say more.
         calls.sort_by_key(|(_, call)| call.args.len() <= place);
         let mut all = Some(Value::NONE);
@@ -315,6 +329,19 @@ impl<'t> Because<'t> {
             all = all.zip(known).map(|(all, known)| all.join(&known, &mut Vec::new()));
         }
         all
+    }
+
+    /// All calls of a function that a run can come to, if every call of it is known.
+    fn calls_of(&self, function: FunctionId) -> impl Iterator<Item = (&'t Expr, &'t Call)> + '_ {
+        let calls = self.calls.iter().filter(move |(variable, call)| {
+            let is_it =
+                self.details.callee[*variable] == Some(function) || self.details.handed[*variable].contains(&function);
+            is_it && self.paths.is_reached(call.span.start)
+        });
+        calls.filter_map(|(_, expr)| match &expr.kind {
+            ExprKind::Call(call) => Some((*expr, &**call)),
+            _ => None,
+        })
     }
 
     /// The conditions that every run went through on its way, with the same answer.
@@ -442,6 +469,7 @@ impl<'t> Because<'t> {
                     Given::Value(value) => from(value),
                     _ => None,
                 },
+                (changes, true) if changes.is_empty() => self.table_of_calls(*id, far),
                 _ => None,
             },
             ExprKind::Field(..) | ExprKind::Index(..) => {
@@ -457,6 +485,32 @@ impl<'t> Because<'t> {
             }
             _ => None,
         }
+    }
+
+    /// The table that all calls of a function give to this parameter.
+    fn table_of_calls(&self, param: LocalId, far: usize) -> Option<&'t Expr> {
+        let function = self.functions[self.ast.locals[param].home]?;
+        let place = function.params.iter().position(|one| *one == param)?;
+        if !self.details.direct[function.id] {
+            return None;
+        }
+        let mut only: Option<&Expr> = None;
+        for (_, call) in self.calls_of(function.id).take(EACH) {
+            let arg = call.args.get(place)?;
+            // When the function calls itself with the same variable, that is no other table.
+            if matches!(arg.ungrouped().kind, ExprKind::Local(id) if id == param) {
+                continue;
+            }
+            let table = match arg.ungrouped().kind {
+                ExprKind::Table(_) => arg.ungrouped(),
+                _ => self.table(arg, far - 1)?,
+            };
+            if only.is_some_and(|other| !std::ptr::eq(other, table)) {
+                return None;
+            }
+            only = Some(table);
+        }
+        only
     }
 
     /// The object and the name of a field, if it is always the same name.
@@ -484,23 +538,32 @@ impl<'t> Because<'t> {
             Key::Text(name) => String::from_utf8_lossy(name).into_owned(),
             Key::Number(bits) => f64::from_bits(*bits).to_string(),
         };
-        let writes = self.writes.iter().filter(|(target, end)| {
-            let is_before = *end <= expr.span.start
+        let is_same = |object: &Expr| self.table(object, 10).is_some_and(|other| std::ptr::eq(other, table));
+        // What another function does can come first wherever it stands.
+        let function = self.paths.function_at(expr.span.start);
+        let is_before = |start: u32, end: u32| {
+            end <= expr.span.start
+                || self.paths.function_at(start) != function
                 || self.paths.loops.iter().any(|one| {
-                    one.start < target.span.start
-                        && *end <= one.end
-                        && one.start < expr.span.start
-                        && expr.span.end <= one.end
-                });
-            is_before
-                && self.named(target).is_some_and(|(object, other)| {
-                    other == name && self.table(object, 10).is_some_and(|other| std::ptr::eq(other, table))
+                    one.start < start && end <= one.end && one.start < expr.span.start && expr.span.end <= one.end
                 })
+        };
+        let writes = self.writes.iter().filter(|(target, end)| {
+            is_before(target.span.start, *end)
+                && self.named(target).is_some_and(|(object, other)| other == name && is_same(object))
         });
-        let writes: Vec<_> = writes.collect();
-        if !writes.is_empty() {
-            for (target, _) in &writes[writes.len().saturating_sub(EACH)..] {
-                found.add(target.span.start, format!("'{shown}' is set here"));
+        let writes: Vec<_> = writes.map(|(target, _)| target.span.start).collect();
+        let edits = self
+            .edits
+            .iter()
+            .filter(|(list, end)| matches!(name, Key::Number(_)) && is_before(list.span.start, *end) && is_same(list));
+        let edits: Vec<_> = edits.map(|(list, _)| list.span.start).collect();
+        if !writes.is_empty() || !edits.is_empty() {
+            for at in &edits[edits.len().saturating_sub(EACH)..] {
+                found.add(*at, "This list changes here".into());
+            }
+            for at in &writes[writes.len().saturating_sub(EACH)..] {
+                found.add(*at, format!("'{shown}' is set here"));
             }
             return;
         }

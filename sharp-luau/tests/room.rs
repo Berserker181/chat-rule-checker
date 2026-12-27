@@ -189,6 +189,11 @@ mod twelve {
     fn eleven_something_that_always_fails() {
         finds(
             "local function first(list)\n\treturn list[1].Name\nend\nprint(first({}))",
+            // The table that comes there is known, so the place itself is shown, once.
+            &["2: This is nil, so getting 'Name' from it fails [4: This table has no '1']"],
+        );
+        finds(
+            "local function first(name)\n\treturn ({ Bow = {} })[string.lower(name)].Name\nend\nprint(first('Bow'))",
             &["4: This call always fails: attempt to index nil with 'Name' [2: It stops here with what is given to it]"],
         );
     }
@@ -305,7 +310,7 @@ fn there_is_an_end_to_the_evaluations() {
 #[test]
 fn without_it_everything_is_as_before() {
     let source =
-        "local function first(list)\n\treturn list[1].Name\nend\nprint(first({}), tonumber('x') + 1, ('a'):rep(2) + 1)";
+        "local function first(name)\n\treturn ({ Bow = {} })[string.lower(name)].Name\nend\nprint(first('Bow'), tonumber('x') + 1, ('a'):rep(2) + 1)";
     assert_eq!(found(source, Mode::Off), [""; 0]);
     let budget = Arc::new(Budget::with_mode(Mode::Off));
     budget::within(&budget, || lint::check(source.as_bytes())).expect("nobody stops it");
@@ -319,7 +324,7 @@ fn without_it_everything_is_as_before() {
 #[test]
 fn code_after_an_error_stays_in_the_picture() {
     let source =
-        "local function first(list) return list[1].Name end\nlocal n = first({})\nlocal t = nil\nprint(n, t.x)";
+        "local function first(name) return ({ Bow = {} })[string.lower(name)].Name end\nlocal n = first('Bow')\nlocal t = nil\nprint(n, t.x)";
     let all = found(source, Mode::Balanced);
     assert!(all.iter().any(|one| one.starts_with("2: This call always fails")), "{all:?}");
     assert!(all.iter().any(|one| one.starts_with("4: ")), "{all:?}");

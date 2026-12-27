@@ -35,6 +35,17 @@ pub enum Fact<'t> {
     Listed(&'t Expr, bool),
 }
 
+impl<'t> Fact<'t> {
+    /// The other expression that it is about.
+    pub fn other(&self) -> Option<&'t Expr> {
+        match self {
+            Self::Equal(other, _) | Self::Member(other, _) | Self::Listed(other, _) => Some(other),
+            Self::Below { limit, .. } | Self::Above { limit, .. } => Some(limit),
+            Self::True(_) | Self::There(_) | Self::Type(..) | Self::IsA(_) => None,
+        }
+    }
+}
+
 /// Tells what follows from the answer to a condition, from left to right. A no to `a and b` tells nothing about either
 /// of them, but the paths ask about each one on its own.
 pub fn tells<'t>(cond: &'t Expr, answer: bool, tell: &mut dyn FnMut(&'t Expr, Fact<'t>)) {

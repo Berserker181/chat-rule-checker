@@ -155,9 +155,9 @@ pub enum Given<'t> {
     Adds(BinOp, &'t Expr),
     /// What a loop counts through: the first and the last number, and the step.
     Counted(&'t Expr, &'t Expr, Option<&'t Expr>),
-    /// The first thing that a loop gives, which is never nil inside the loop.
-    Looped,
-    Unknown,
+    /// What a loop gives, by its number. The first one is never nil inside the loop. If the loop goes through one value,
+    /// such as `list` or `pairs(list)`, that is here too.
+    Looped(Option<&'t Expr>, usize),
 }
 
 /// What the parts of [`Paths`] stand for in the tree. It stays with whoever has the tree.
@@ -461,16 +461,16 @@ impl<'t> Builder<'t> {
                 // Each round begins with looking whether there is one.
                 let (one, first) = self.enter(walk, stat.span, begins);
                 let mut values = Vec::new();
-                let mut is_first = true;
+                let mut count = 0;
                 stat.parts(&mut |part| match part {
                     Part::Expr(value) => values.push(value),
                     Part::Declares(id) => {
                         let given = match values[..] {
                             [from, to, ..] if is_count => Given::Counted(from, to, values.get(2).copied()),
-                            _ if is_first => Given::Looped,
-                            _ => Given::Unknown,
+                            [list] => Given::Looped(Some(list), count),
+                            _ => Given::Looped(None, count),
                         };
-                        is_first = false;
+                        count += 1;
                         self.change(walk, Span { start, end: begins }, id, &values, given, false);
                     }
                     _ => {}

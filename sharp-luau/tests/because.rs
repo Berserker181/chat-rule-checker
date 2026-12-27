@@ -136,3 +136,21 @@ fn findings_have_their_reasons() {
     let (_, because) = found("local function f()\nend\nlocal a = f()\nprint(a.Name)", "TypeMismatch");
     assert_eq!(because, ["1: 'f' returns nothing", "3: 'a' is nil from here on"]);
 }
+
+#[test]
+fn a_call_that_changes_something_is_a_reason() {
+    says("local a = 1\nlocal function change()\n\ta = 'x'\nend\nchange()\nprint(a)", &["3: 'a' is \"x\" from here on"]);
+    says("local a\nlocal function change()\n\tprint(a)\nend\na = 5\nchange()\na = 'x'", &["5: 'a' is 5 from here on"]);
+    says(
+        "local function change(t)\n\tt.x = 'b'\nend\nlocal t = { x = 1 }\nchange(t)\nprint(t.x)",
+        &["2: 'x' is set here"],
+    );
+    says("local t = { 1 }\ntable.insert(t, 'a')\nprint(t[1])", &["2: This list changes here"]);
+    says("local function look(t)\n\tprint(t.y)\nend\nlook({ x = 1 })", &["4: This table has no 'y'"]);
+}
+
+#[test]
+fn functions_that_are_handed_over_have_reasons() {
+    says("local function run(act)\n\tact(5)\nend\nrun(function(n)\n\tprint(n)\nend)", &["2: 'n' is 5 in this call"]);
+    says("for _, value in { 'a' } do\n\tprint(value)\nend", &["1: 'value' is \"a\" in this loop"]);
+}

@@ -325,7 +325,7 @@ impl<'t> Walk<'t> {
         let (number, _) = self.changes[id]?;
         match self.code.given[number] {
             Given::Value(value) => self.origin(value, far),
-            Given::Looped | Given::Unknown if far < FAR => {
+            Given::Looped(..) if far < FAR => {
                 let sources = self.paths.sources_of(&self.paths.changes[number]);
                 sources.iter().find_map(|source| self.origin_of(*source as usize, far + 1))
             }

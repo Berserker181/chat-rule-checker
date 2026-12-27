@@ -218,6 +218,10 @@ impl Shape {
             Err(at) => self.fields.insert(at, (key, value)),
         }
     }
+    /// What is in each field, and in all others.
+    pub fn values(&self) -> impl Iterator<Item = &Value> {
+        self.fields.iter().map(|(_, value)| value).chain([&self.rest])
+    }
     /// What a field can be whose name isn't known.
     pub fn some_field(&self, lost: &mut Vec<u32>) -> Value {
         self.fields.iter().fold(self.rest.join(&Value::kinds(NIL), lost), |all, (_, value)| all.join(value, lost))
@@ -249,7 +253,7 @@ impl Shape {
         (!all.can(TABLE | FUNCTION | OTHER)).then_some(all)
     }
     /// The names of all fields that can be there, unless there can be others.
-    fn keys(&self) -> Option<Value> {
+    pub fn keys(&self) -> Option<Value> {
         if self.rest.can(!NILS) {
             return None;
         }

@@ -81,6 +81,11 @@ struct Writer {
     is_hard: bool,
     /// The functions that give several results which belong together.
     loads: Vec<String>,
+    /// The functions that change something, and those that call what they get.
+    changers: Vec<String>,
+    callers: Vec<String>,
+    /// Nothing that is written now can stop with an error.
+    is_calm: bool,
     /// How many of the last variables the function has that is written now, if it is one of these.
     own: Option<usize>,
 }
@@ -102,6 +107,16 @@ impl Writer {
 
     fn value(&mut self, depth: usize) -> String {
         let simple = depth == 0;
+        if self.is_calm {
+            return match self.random.below(if simple { 7 } else { 10 }) {
+                0..=2 => self.random.one(&["1", "2", "'a'", "nil", "true", "false", "5"]).into(),
+                3..=5 => self.name(),
+                6 => "maybe()".into(),
+                7 => format!("{{ a = {} }}", self.name()),
+                8 => format!("{{ {}, b = {} }}", self.name(), self.name()),
+                _ => format!("({} or {})", self.name(), self.name()),
+            };
+        }
         if self.has_help && self.random.below(4) == 0 {
             return self.library(depth);
         }
@@ -237,7 +252,9 @@ impl Writer {
                 }
                 4 => {
                     let (name, other) = (self.name(), self.name());
-                    let text = format!("for i = 1, 3 do if type({name}) == 'number' then {name} += i end end\n\tif type({other}) == 'table' then {other}.a = 3 end");
+                    let text = format!(
+                        "for i = 1, 3 do if type({name}) == 'number' then {name} += i end end\n\tif type({other}) == 'table' then {other}.a = 3 end"
+                    );
                     self.assign(&text);
                 }
                 _ => {
@@ -257,6 +274,15 @@ impl Writer {
     fn condition(&mut self, depth: usize) -> String {
         if self.own.is_some() {
             return self.plain(depth);
+        }
+        if self.is_calm {
+            let name = self.name();
+            return match self.random.below(4) {
+                0 => format!("type({name}) == '{}'", self.random.one(&["number", "string", "table", "nil"])),
+                1 => format!("({name} == {})", self.value(0)),
+                2 => name,
+                _ => "maybe()".into(),
+            };
         }
         match self.random.below(12) {
             0..=3 => {
@@ -307,6 +333,7 @@ impl Writer {
     fn block(&mut self, size: usize) {
         self.depth += 1;
         let (names, functions, loads) = (self.names.len(), self.functions.len(), self.loads.len());
+        let (changers, callers) = (self.changers.len(), self.callers.len());
         for _ in 0..size {
             self.statement();
             self.check();
@@ -314,6 +341,8 @@ impl Writer {
         self.names.truncate(names);
         self.functions.truncate(functions);
         self.loads.truncate(loads);
+        self.changers.truncate(changers);
+        self.callers.truncate(callers);
         self.depth -= 1;
     }
 
@@ -382,11 +411,369 @@ impl Writer {
         self.line(&format!("check({}, {shown})", place + 2));
     }
 
+    /// The body of a small function that changes what it gets, and what is around it.
+    fn changes(&mut self, count: usize) {
+        for _ in 0..count {
+            let (name, value) = (self.name(), self.value(1));
+            let field = self.random.one(&[".a", ".b", "[1]"]);
+            let text = match self.random.below(12) {
+                0..=2 => format!("{name} = {value}"),
+                3 => format!("if {} then {name} = {value} end", self.condition(0)),
+                4..=6 => format!("if type({name}) == 'table' then {name}{field} = {value} end"),
+                7 => format!("if type({name}) == 'table' then {name}[{}] = {value} end", self.value(0)),
+                8 => format!("if type({name}) == 'number' then {name} += 1 end"),
+                9 => format!("if {} then return {value} end", self.condition(0)),
+                _ => self.list_edit(),
+            };
+            self.assign(&text);
+        }
+    }
+
+    /// Something that Luau's library does to a list.
+    fn list_edit(&mut self) -> String {
+        let (name, value) = (self.name(), self.value(1));
+        let what = match self.random.below(8) {
+            0..=2 => format!("table.insert({name}, {value})"),
+            3 => format!("table.insert({name}, 1, {value})"),
+            4 => format!("table.remove({name})"),
+            5 => format!("table.remove({name}, 1)"),
+            6 => format!("table.clear({name})"),
+            _ => format!("{} = table.remove({name})", self.name()),
+        };
+        format!("if type({name}) == 'table' then {what} end")
+    }
+
+    /// A function that changes variables from outside and tables that it gets.
+    fn changer(&mut self) {
+        let name = format!("c{}", self.count);
+        self.count += 1;
+        let (one, two) = (self.new_name(), self.new_name());
+        self.line(&format!("local function {name}({one}, {two})"));
+        self.names.extend([one, two]);
+        self.depth += 1;
+        if self.random.below(3) == 0 {
+            self.line("if maybe() then return end");
+            // It calls itself, or another one.
+            if self.random.below(2) == 0 {
+                self.changers.push(name.clone());
+                self.use_changer();
+                self.changers.pop();
+            } else if !self.changers.is_empty() {
+                self.use_changer();
+            }
+        }
+        let count = 1 + self.random.below(4);
+        self.changes(count);
+        self.depth -= 1;
+        let shown = if self.random.below(2) == 0 { self.name() } else { self.names[self.names.len() - 2].clone() };
+        self.look_at(&shown);
+        self.depth += 1;
+        if self.random.below(2) == 0 {
+            let text = format!("return {}, {}", self.value(1), self.value(0));
+            self.line(&text);
+        }
+        self.depth -= 1;
+        self.names.truncate(self.names.len() - 2);
+        self.line("end");
+        self.changers.push(name);
+    }
+
+    fn use_changer(&mut self) {
+        let function = self.changers[self.random.below(self.changers.len())].clone();
+        let one = self.name();
+        let two = match self.random.below(8) {
+            0 | 1 => self.value(1),
+            2 => one.clone(),
+            3 => format!("{{ a = {one} }}"),
+            _ => self.name(),
+        };
+        let call = format!("{function}({one}, {two})");
+        let (name, other) = (self.name(), self.name());
+        let text = match self.random.below(16) {
+            0 => format!("{name} = {call}"),
+            1 => format!("{name}, {other} = {other}, {call}"),
+            2 => format!("{name} = maybe() and {call}"),
+            3 => format!("{name} = {other} or {call}"),
+            4 => format!("{name} = if maybe() then {call} else {other}"),
+            5 => format!("{name} = {{ a = {other}, b = {call} }}"),
+            6 => format!("if {call} and {other} then {name} = {} end", self.value(0)),
+            7 => format!("if {name} == {call} then {other} = {} end", self.value(0)),
+            8 => format!("{name} = {function}({call}, {other})"),
+            9 => format!("pcall(function() {call} end)"),
+            10 => format!("{name} = select(2, pcall(function() {other} = {call} return {other} end))"),
+            11 => format!("pcall({function}, {one}, {two})"),
+            12 => format!("for i = 1, 3 do {call} end"),
+            13 => format!("if type({one}) == 'table' then {function}({one}.a, {one}) end"),
+            _ => call,
+        };
+        self.line(&text);
+        let name = if self.random.below(2) == 0 { name } else { one };
+        self.look_at(&name);
+    }
+
+    /// Asks what is in this variable, and in its fields if it is a table.
+    fn look_at(&mut self, name: &str) {
+        let place = self.places + 1;
+        self.places += 3;
+        self.line(&format!("check({place}, {name})"));
+        let fields = [self.random.one(&[".a", "[1]"]), self.random.one(&[".b", ".a"])];
+        let (one, two) = (place + 1, place + 2);
+        self.line(&format!(
+            "if type({name}) == 'table' then check({one}, {name}{}) check({two}, {name}{}) end",
+            fields[0], fields[1]
+        ));
+    }
+
+    /// A function that calls another one, which it gets.
+    fn caller(&mut self) {
+        let name = format!("e{}", self.count);
+        self.count += 1;
+        let (one, two) = (self.new_name(), self.new_name());
+        self.line(&format!("local function {name}({one}, act)"));
+        self.names.extend([one.clone(), two.clone()]);
+        self.depth += 1;
+        let first = self.random.one(&["0", "nil", "{}"]);
+        self.line(&format!("local {two} = {first}"));
+        let text = match self.random.below(6) {
+            0 | 1 => {
+                format!("if type({one}) == 'table' then for key, value in {one} do {two} = act(value, key) end end")
+            }
+            2 => format!("for i = 1, 3 do {two} = act({one}, i) end"),
+            3 => format!("if maybe() then return {two} end\n\t{name}({one}, act)\n\t{two} = act({two}, 1)"),
+            4 => format!("{two} = act({one}, {two})"),
+            _ if self.callers.is_empty() => format!("act({two}, {one})"),
+            _ => format!("{}({one}, act)", self.callers[self.random.below(self.callers.len())]),
+        };
+        self.line(&text);
+        let count = self.random.below(3);
+        self.changes(count);
+        self.line(&format!("return {two}"));
+        self.depth -= 1;
+        self.names.truncate(self.names.len() - 2);
+        self.line("end");
+        self.callers.push(name);
+    }
+
+    fn use_caller(&mut self) {
+        let function = self.callers[self.random.below(self.callers.len())].clone();
+        let (name, list) = (self.name(), self.value(1));
+        if self.random.below(4) == 0 && !self.changers.is_empty() {
+            let act = self.changers[self.random.below(self.changers.len())].clone();
+            return self.line(&format!("{name} = {function}({list}, {act})"));
+        }
+        let (one, two) = (self.new_name(), self.new_name());
+        self.line(&format!("{name} = {function}({list}, function({one}, {two})"));
+        self.names.extend([one, two]);
+        let (loops, room) = (std::mem::take(&mut self.loops), std::mem::replace(&mut self.room, 20));
+        self.block(1);
+        self.depth += 1;
+        let count = 1 + self.random.below(2);
+        self.changes(count);
+        let text = format!("return {}", self.value(1));
+        self.line(&text);
+        self.depth -= 1;
+        (self.loops, self.room) = (loops, room);
+        self.names.truncate(self.names.len() - 2);
+        self.line("end)");
+    }
+
+    /// A function that calls itself and hands on another one, which uses the variables of the run before.
+    fn round(&mut self) {
+        let (name, act, one, two) = (self.new_name(), self.new_name(), self.new_name(), self.new_name());
+        let (first, second) = (self.value(1), self.value(1));
+        self.line(&format!(
+            "local function {name}(n, act)\n\tlocal {one}, {two} = {first}, {second}\n\tlocal function {act}()"
+        ));
+        self.names.extend([one.clone(), two.clone()]);
+        self.depth += 1;
+        self.check();
+        let count = 1 + self.random.below(3);
+        self.changes(count);
+        self.depth -= 1;
+        let (place, give) = (self.places + 1, format!("function() {act}() end"));
+        self.places += 4;
+        let give = if self.random.below(3) == 0 { &give } else { &act };
+        self.line(&format!(
+            "end\n\tcheck({place}, {one})\n\tif n <= 0 then act() check({}, {one}) return end",
+            place + 1
+        ));
+        self.line(&format!("\t{name}(n - 1, {give})\n\tcheck({}, {one})\n\tcheck({}, {two})", place + 2, place + 3));
+        self.line(&format!("end\n{name}({}, function() end)", self.names.len() % 3));
+        self.names.truncate(self.names.len() - 2);
+    }
+
+    /// Variables that hardly any function uses directly, so what is in them is followed for long.
+    fn apart(&mut self) {
+        self.line("do");
+        self.depth += 1;
+        self.is_calm = self.random.below(4) > 0;
+        let around = std::mem::take(&mut self.names);
+        let (changers, functions) = (std::mem::take(&mut self.changers), std::mem::take(&mut self.functions));
+        let is_shared = self.random.below(2) == 0;
+        let mut own = Vec::new();
+        if is_shared {
+            own.push(self.new_name());
+            self.line(&format!("local {} = 1", own[0]));
+            self.names = own.clone();
+        }
+        for _ in 0..1 + self.random.below(3) {
+            self.changer();
+        }
+        for _ in 0..2 + self.random.below(2) {
+            let name = self.new_name();
+            let value = self.random.one(&["{ a = 1 }", "{ 1, 2 }", "{ a = { a = 1 } }", "{}", "'x'", "{ b = 2, 'a' }"]);
+            self.line(&format!("local {name} = {value}"));
+            self.names.push(name);
+        }
+        for _ in 0..3 + self.random.below(5) {
+            match self.random.below(4) {
+                0 => self.changes(1),
+                1 => {
+                    let name = self.name();
+                    self.look_at(&name);
+                }
+                _ => self.use_changer(),
+            }
+        }
+        self.is_calm = false;
+        (self.names, self.changers, self.functions) = (around, changers, functions);
+        self.depth -= 1;
+        self.line("end");
+    }
+
+    /// A few variables with a few short functions around them. Nothing else touches them, so nearly everything about them
+    /// is known, and one forgotten change is enough for a wrong answer.
+    fn small(&mut self) {
+        self.count += 1;
+        let id = self.count;
+        let [t, u, x, y] = ["t", "u", "x", "y"].map(|name| format!("{name}{id}"));
+        let key = |random: &mut Random| random.one(&["a", "b"]);
+        let plain = |random: &mut Random| random.one(&["1", "2", "'x'", "nil", "true"]);
+        self.line("do");
+        self.depth += 1;
+        let list = self.random.one(&["{ a = 1 }", "{ 1 }", "{ 1, 'x' }", "{}", "{ a = 1, b = 'x' }"]);
+        let (first, second) = (plain(&mut self.random), plain(&mut self.random));
+        self.line(&format!("local {t}, {u}, {x}, {y} = {list}, {{ b = 1 }}, {first}, {second}"));
+        let mut names = Vec::new();
+        for at in 0..2 + self.random.below(2) {
+            let name = format!("s{id}_{at}");
+            let (one, two, value) = (key(&mut self.random), key(&mut self.random), plain(&mut self.random));
+            let body = match self.random.below(12) {
+                0 => "return p".into(),
+                1 => format!("p.{one} = {value}"),
+                2 => format!("p[if maybe() then '{one}' else '{two}'] = {value}"),
+                3 => format!("p[q] = {value}"),
+                4 => format!("{u} = p"),
+                5 => format!("{x} = {value} return {}", plain(&mut self.random)),
+                6 => format!("if maybe() then {x} = {value} end return p"),
+                7 => format!("return {{ {one} = p }}"),
+                8 => format!("return function() p.{one} = {value} return p end"),
+                9 => format!("table.insert(p, {value}) return #p"),
+                10 => "return table.remove(p)".into(),
+                _ => format!("p.{one} = q return p.{two}"),
+            };
+            self.line(&format!("local function {name}(p, q) {body} end"));
+            names.push(name);
+        }
+        for _ in 0..4 + self.random.below(5) {
+            let call = {
+                let (name, table) = (self.random.below(names.len()), self.random.one(&[&t, &t, &u]).to_owned());
+                let second = [format!("'{}'", key(&mut self.random)), x.clone(), t.clone()][self.random.below(3)].clone();
+                format!("{}({table}, {second})", names[name])
+            };
+            let (field, value) = (key(&mut self.random), plain(&mut self.random));
+            let text = match self.random.below(16) {
+                0 | 1 => call,
+                2 | 3 => format!("{y} = {call}"),
+                4 => format!("{y} = {{ a = {x}, b = {call} }}"),
+                5 => format!("{y} = {{ a = {call}, b = {x} }}"),
+                6 => format!("{x} = {value}"),
+                7 => format!("{t}.{field} = {value}"),
+                8 | 9 => format!("if type({y}) == 'table' then {y}.{field} = {value} end"),
+                10 => format!("if type({u}) == 'table' then {u}.{field} = {value} end"),
+                11 => format!("{y} = table.remove({t})"),
+                12 => format!("table.insert({t}, {value})"),
+                13 => {
+                    self.places += 2;
+                    let places = (self.places - 1, self.places);
+                    let asked = self.random.one(&["== 1", "== 'x'", "== nil"]);
+                    format!(
+                        "local is = {x} {asked} {call} if is then check({}, {x}) else check({}, {x}) end",
+                        places.0, places.1
+                    )
+                }
+                14 => format!("if type({y}) == 'function' then {y}() end"),
+                _ => format!("pcall(function() {call} end)"),
+            };
+            self.line(&text);
+            for shown in [&x, &t, &y] {
+                self.look_at(shown);
+            }
+        }
+        self.depth -= 1;
+        self.line("end");
+    }
+
+    /// A function that makes another one, which keeps the values of what is around it.
+    fn maker(&mut self) {
+        let (name, made, one, two) = (self.new_name(), self.new_name(), self.new_name(), self.new_name());
+        self.line(&format!("local function {name}({one})"));
+        self.names.push(one.clone());
+        self.depth += 1;
+        let text = format!("if {} then return function() return {one} end end", self.condition(0));
+        self.line(&text);
+        let value = self.value(1);
+        self.line(&format!("local {two} = {value}\n\treturn function(x)"));
+        self.names.push(two.clone());
+        let shown = self.name();
+        [&one, &two, &shown].iter().for_each(|name| self.look_at(name));
+        let text = format!("return {}, {}", self.value(1), self.value(0));
+        self.line(&format!("{text}\n\tend"));
+        self.depth -= 1;
+        self.names.truncate(self.names.len() - 2);
+        let (first, second, place) = (self.value(1), self.value(0), self.places + 1);
+        self.places += 3;
+        self.line(&format!("end\nlocal {made} = {name}({first})\ncheck({place}, {made}({second}))"));
+        self.line(&format!("check({}, {name}({second})({first}))\ncheck({}, {made}(1))", place + 1, place + 2));
+    }
+
+    /// A condition that is asked before something changes.
+    fn remembered(&mut self) {
+        let (cond, name, value) = (self.condition(0), self.name(), self.value(0));
+        self.line(&format!("local is = {cond}"));
+        if self.changers.is_empty() || self.random.below(2) == 0 {
+            self.assign(&format!("{name} = {value}"));
+        } else {
+            self.use_changer();
+        }
+        self.line("if is then");
+        self.block(1);
+        self.line("end");
+    }
+
     fn harder(&mut self) {
-        match self.random.below(3) {
-            _ if self.loads.is_empty() => self.load(),
+        match self.random.below(20) {
             0 => self.load(),
-            _ => self.use_load(),
+            1 | 2 if !self.loads.is_empty() => self.use_load(),
+            3 | 4 => self.changer(),
+            5..=8 if !self.changers.is_empty() => self.use_changer(),
+            9 => self.caller(),
+            10 | 11 if !self.callers.is_empty() => self.use_caller(),
+            12 if self.random.below(2) == 0 => self.round(),
+            12 => self.remembered(),
+            13 if self.room > 0 => {
+                self.room -= 1;
+                let (name, value) = (self.new_name(), self.value(1));
+                let second = self.random.one(&["1", "'a'", "nil", "{}"]);
+                self.line(&format!("local {name} = {{ {value}, {second} }}"));
+                self.names.push(name);
+            }
+            14 => self.maker(),
+            15..=17 => self.apart(),
+            _ => {
+                let text = self.list_edit();
+                self.assign(&text);
+            }
         }
     }
 
@@ -578,8 +965,17 @@ fn script(seed: u64, kind: Kind) -> String {
         has_help: kind == Kind::Interpreter,
         is_hard: kind == Kind::Hard,
         loads: Vec::new(),
+        changers: Vec::new(),
+        callers: Vec::new(),
+        is_calm: false,
         own: None,
     };
+    // Before anything can stop the script.
+    if writer.is_hard && writer.random.below(2) == 0 {
+        (0..3).for_each(|_| writer.apart());
+    } else if writer.is_hard {
+        (0..4).for_each(|_| writer.small());
+    }
     for name in ["v0", "w0"] {
         let value = writer.value(1);
         writer.line(&format!("local {name} = {value}"));

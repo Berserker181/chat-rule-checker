@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use crate::ast::*;
+use crate::diag::Span;
 use crate::gives::Imports;
 use crate::possible::{Key, Shape, Value, NIL, TABLE};
 
@@ -21,12 +22,55 @@ pub enum Act<'t> {
     Lend(&'t Expr, &'t Expr),
     /// The same for everything in it.
     Spread(&'t Expr),
-    Call(&'t Call),
+    /// A function of the script is called, or one that was handed over.
+    Call(Calling<'t>),
+    /// This function runs right here, because it is given to "pcall".
+    Protect(FunctionId, Calling<'t>),
+    /// One of Luau's own functions changes what is in a table.
+    Edit(Edit, Calling<'t>),
     /// A field gets this value, if it is known which.
     Write(&'t Expr, Option<&'t Expr>),
     Compound(&'t Expr, BinOp, &'t Expr),
     /// A module gives this value to other scripts.
     Give(&'t Expr),
+}
+
+/// A call, with what has to be known about the place where it is.
+#[derive(Clone, Copy, Debug)]
+pub struct Calling<'t> {
+    pub call: &'t Call,
+    pub span: Span,
+    /// The statement or the condition that it is in. The parts of that are worked out together.
+    pub around: Span,
+    /// Nothing else there uses a table that somebody here makes. So it doesn't matter who comes first.
+    pub is_alone: bool,
+}
+
+/// What Luau's own functions do to the table that they get first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Edit {
+    Insert,
+    Remove,
+    Sort,
+    Clear,
+}
+
+impl Edit {
+    pub fn of(call: &Call) -> Option<Self> {
+        let (None, ExprKind::Field(library, name, _)) = (&call.method, &call.func.kind) else { return None };
+        if !matches!(&library.kind, ExprKind::Global(library) if &**library == "table") {
+            return None;
+        }
+        Some(match (&**name, &call.args[..]) {
+            // The last argument can be several.
+            ("insert", [_, value]) if !value.is_multi() => Self::Insert,
+            ("insert", [_, _, value]) if !value.is_multi() => Self::Insert,
+            ("remove", [_] | [_, _]) => Self::Remove,
+            ("sort", [_]) => Self::Sort,
+            ("clear", [_]) => Self::Clear,
+            _ => return None,
+        })
+    }
 }
 
 /// How the value of an expression is used.
@@ -39,6 +83,8 @@ enum Use {
     /// It becomes the value of something that is followed.
     Kept,
     Written,
+    /// Some field of it changes, and nobody else gets it.
+    Edited,
 }
 
 /// A use of something in a table: the variable, and the fields on the way. No name means that it isn't known.
@@ -49,8 +95,10 @@ pub struct Acts<'t> {
     pub of: Vec<Vec<(u32, Act<'t>)>>,
     /// The function that each variable always stands for, if it is only ever called. So all calls of it are known.
     pub callee: Vec<Option<FunctionId>>,
-    /// Which functions such a variable stands for.
+    /// The functions of which every call is known: they are such a variable, or are handed to one that only calls them.
     pub direct: Vec<bool>,
+    /// The functions that are handed to each parameter that is only called, or handed on. There can be others.
+    pub handed: Vec<Vec<FunctionId>>,
     /// The parameters of each function.
     pub params: Vec<&'t [LocalId]>,
     /// The globals that the script gives a new meaning.
@@ -71,6 +119,10 @@ pub struct Acts<'t> {
     has_modules: bool,
     /// The call of a function of the script whose arguments are looked at.
     lends_to: Option<&'t Expr>,
+    /// The statement or the condition that is looked at.
+    around: Span,
+    /// Where variables are used that can have a table which somebody here makes, and where functions begin that can.
+    mentions: Vec<u32>,
 }
 
 /// Whether this may be a call of a function that a closed room has.
@@ -98,6 +150,7 @@ impl<'t> Acts<'t> {
             of: vec![Vec::new(); count],
             callee: vec![None; ast.locals.len()],
             direct: vec![false; count],
+            handed: vec![Vec::new(); ast.locals.len()],
             params: vec![&[]; count],
             replaced: HashSet::new(),
             holds: vec![false; ast.locals.len()],
@@ -109,7 +162,10 @@ impl<'t> Acts<'t> {
             has_calls,
             has_modules: imports.is_some_and(|imports| !imports.is_empty()),
             lends_to: None,
+            around: Span::default(),
+            mentions: Vec::new(),
         };
+        let calls = Calls::new(ast);
         // In a loop, a variable can have what it only gets further down.
         let mut is_new = true;
         while is_new {
@@ -120,8 +176,15 @@ impl<'t> Acts<'t> {
                     is_new = true;
                 }
             }
+            for (param, value) in &calls.given {
+                if !acts.holds[*param] && is_followed(&ast.locals[*param]) && acts.can_hold(value) {
+                    acts.holds[*param] = true;
+                    is_new = true;
+                }
+            }
         }
         acts.function(&ast.main);
+        acts.look_around();
         acts.bound.sort_unstable();
         for (at, (variable, function)) in acts.bound.iter().enumerate() {
             let local = &ast.locals[*variable];
@@ -135,6 +198,7 @@ impl<'t> Acts<'t> {
                 acts.callee[*variable] = Some(*function);
             }
         }
+        acts.hand_over(&calls);
         if imports.is_some() {
             let all = crate::gives::leaves(ast);
             acts.of[MAIN].extend(all.into_iter().map(|expr| (expr.span.end.saturating_sub(1), Act::Give(expr))));
@@ -145,7 +209,9 @@ impl<'t> Acts<'t> {
         ];
         acts.is_strange = NEEDED.iter().any(|name| acts.replaced.contains(name));
         if acts.is_strange {
-            acts.of.iter_mut().for_each(|list| list.retain(|(_, act)| matches!(act, Act::Call(_) | Act::Give(_))));
+            acts.of
+                .iter_mut()
+                .for_each(|list| list.retain(|(_, act)| matches!(act, Act::Call(_) | Act::Protect(..) | Act::Give(_))));
         }
         for list in &mut acts.of {
             list.sort_by_key(|(at, _)| *at);
@@ -156,7 +222,94 @@ impl<'t> Acts<'t> {
 
     fn function(&mut self, func: &'t Function) {
         self.params[func.id] = &func.params;
+        let around = self.around;
         self.block(&func.body, func.id);
+        self.around = around;
+    }
+
+    /// Finds the calls that nothing else in the same statement interferes with.
+    fn look_around(&mut self) {
+        self.mentions.sort_unstable();
+        let mentions = &self.mentions;
+        let count = |span: Span| {
+            mentions.partition_point(|at| *at < span.end) - mentions.partition_point(|at| *at < span.start)
+        };
+        for (_, act) in self.of.iter_mut().flatten() {
+            if let Act::Call(calling) | Act::Protect(_, calling) | Act::Edit(_, calling) = act {
+                calling.is_alone = count(calling.around) == count(calling.span);
+            }
+        }
+    }
+
+    /// Follows the functions that are handed over, such as in `each(list, function(value) ... end)`.
+    fn hand_over(&mut self, calls: &Calls<'t>) {
+        let locals = &self.ast.locals;
+        // The variables that are handed to a parameter, and the functions that are written down there.
+        let (mut on, mut written) = (Vec::new(), Vec::new());
+        for (param, value) in &calls.given {
+            match &value.ungrouped().kind {
+                ExprKind::Local(id) => on.push((*id, *param)),
+                ExprKind::Function(func) => written.push((*param, func.id)),
+                _ => {}
+            }
+        }
+        // Nobody does anything with these but calling them, or handing them to another one of these.
+        let is_only_got = |(id, local): (usize, &Local)| {
+            (local.kind == LocalKind::Parameter || calls.certain[id].is_some())
+                && !local.assigned()
+                && !local.is_exported
+        };
+        let mut is_fine: Vec<bool> = locals.iter().enumerate().map(is_only_got).collect();
+        let reads: Vec<usize> =
+            locals.iter().map(|local| local.reads.iter().filter(|place| !place.in_type).count()).collect();
+        let mut is_new = true;
+        while is_new {
+            is_new = false;
+            let mut count = self.called.clone();
+            on.iter().filter(|(_, to)| is_fine[*to]).for_each(|(from, _)| count[*from] += 1);
+            for id in 0..locals.len() {
+                if is_fine[id] && reads[id] != count[id] as usize {
+                    is_fine[id] = false;
+                    is_new = true;
+                }
+            }
+        }
+        for (param, function) in written {
+            if is_fine[param] {
+                self.handed[param].push(function);
+                self.direct[function] = true;
+            }
+        }
+        for (id, function) in calls.certain.iter().enumerate() {
+            if let (Some(function), true) = (function, is_fine[id]) {
+                self.callee[id] = Some(function.id);
+                self.direct[function.id] = true;
+                self.handed[id].push(function.id);
+            }
+        }
+        on.retain(|(from, to)| is_fine[*from] && is_fine[*to]);
+        let mut is_new = true;
+        while is_new {
+            is_new = false;
+            for (from, to) in &on {
+                for function in self.handed[*from].clone() {
+                    if !self.handed[*to].contains(&function) {
+                        self.handed[*to].push(function);
+                        is_new = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The functions of this script that a call may call, if every call of them is known. There can be others.
+    pub fn callees(&self, call: &Call) -> &[FunctionId] {
+        match call.func.kind {
+            ExprKind::Local(id) if call.method.is_none() => {
+                self.callee[id].as_ref().map_or(&self.handed[id][..], std::slice::from_ref)
+            }
+            _ => &[],
+        }
     }
 
     fn block(&mut self, block: &'t Block, f: FunctionId) {
@@ -207,6 +360,7 @@ impl<'t> Acts<'t> {
         let end = stat.span.end;
         // Leaks happen before the variables of the same statement change.
         let before = end.saturating_sub(1);
+        self.around = stat.span;
         match &stat.kind {
             StatKind::Local { vars, values } => {
                 for (at, value) in values.iter().enumerate() {
@@ -257,27 +411,34 @@ impl<'t> Acts<'t> {
             StatKind::Call(call) => self.value(call, Use::Looked, f, end),
             StatKind::Do(block) => self.block(block, f),
             StatKind::While { cond, body } => {
+                self.around = cond.span;
                 self.value(cond, Use::Looked, f, end);
                 self.block(body, f);
             }
             StatKind::Repeat { body, cond } => {
                 self.block(body, f);
+                self.around = cond.span;
                 self.value(cond, Use::Looked, f, end);
             }
             StatKind::If { arms, otherwise } => {
                 for (cond, block) in arms {
+                    self.around = cond.span;
                     self.value(cond, Use::Looked, f, end);
                     self.block(block, f);
                 }
                 otherwise.iter().for_each(|block| self.block(block, f));
             }
             StatKind::NumericFor { from, to, step, body, .. } => {
+                self.around = Span { start: from.span.start, end: step.as_ref().unwrap_or(to).span.end };
                 for value in [Some(from), Some(to), step.as_ref()].into_iter().flatten() {
                     self.value(value, Use::Looked, f, end);
                 }
                 self.block(body, f);
             }
             StatKind::GenericFor { values, body, .. } => {
+                if let [first, ..] = &values[..] {
+                    self.around = Span { start: first.span.start, end: values[values.len() - 1].span.end };
+                }
                 values.iter().for_each(|value| self.value(value, Use::Spread, f, value.span.end.saturating_sub(1)));
                 self.block(body, f);
             }
@@ -341,7 +502,7 @@ impl<'t> Acts<'t> {
                     self.of[f].push((at, Act::Look(expr)));
                 }
                 let around = std::mem::replace(&mut self.lends_to, (self.has_calls && is_own).then_some(expr));
-                self.call(call, how == Use::Spread, f, at);
+                self.call(call, expr.span, how == Use::Spread, f, at);
                 self.lends_to = around;
             }
             ExprKind::Function(func) => {
@@ -369,7 +530,27 @@ impl<'t> Acts<'t> {
         }
     }
 
-    fn call(&mut self, call: &'t Call, is_loop: bool, f: FunctionId, at: u32) {
+    fn call(&mut self, call: &'t Call, span: Span, is_loop: bool, f: FunctionId, at: u32) {
+        let calling = Calling { call, span, around: self.around, is_alone: false };
+        if let (Some(edit), Some(ExprKind::Local(_) | ExprKind::Field(..) | ExprKind::Index(..))) =
+            (Edit::of(call).filter(|_| self.can_hold(&call.args[0])), call.args.first().map(|table| &table.kind))
+        {
+            self.of[f].push((at, Act::Edit(edit, calling)));
+            self.value(&call.args[0], Use::Edited, f, at);
+            let last = call.args.len() - 1;
+            for (place, arg) in call.args.iter().enumerate().skip(1) {
+                let is_kept = edit == Edit::Insert && place == last;
+                self.value(arg, if is_kept { Use::Kept } else { Use::Leaks }, f, at);
+            }
+            return;
+        }
+        if let (None, ExprKind::Global(name), Some(ExprKind::Function(func))) =
+            (&call.method, &call.func.kind, call.args.first().map(|arg| &arg.kind))
+        {
+            if matches!(&**name, "pcall" | "xpcall") {
+                self.of[f].push((at, Act::Protect(func.id, calling)));
+            }
+        }
         let how = match &call.func.kind {
             _ if call.method.is_some() => Use::Leaks,
             ExprKind::Global(name) => match &**name {
@@ -394,7 +575,7 @@ impl<'t> Acts<'t> {
             (Some(_), _) => self.value(&call.func, Use::Leaks, f, at),
             (None, ExprKind::Local(id)) => {
                 self.called[*id] += 1;
-                self.of[f].push((at, Act::Call(call)));
+                self.of[f].push((at, Act::Call(calling)));
             }
             (None, _) => self.value(&call.func, Use::Looked, f, at),
         }
@@ -433,6 +614,7 @@ impl<'t> Acts<'t> {
         if !self.holds[root] {
             return;
         }
+        self.mentions.push(object.span.start);
         self.look_at(expr, how, f);
         match how {
             Use::Leaks if at != u32::MAX => {
@@ -442,7 +624,11 @@ impl<'t> Acts<'t> {
             Use::Spread => self.of[f].push((at, Act::Spread(expr))),
             _ => {}
         }
-        if how != Use::Looked || names.is_empty() {
+        if how == Use::Edited {
+            names.reverse();
+            names.push(None);
+            self.paths.push((root, names, Use::Written));
+        } else if how != Use::Looked || names.is_empty() {
             names.reverse();
             self.paths.push((root, names, how));
         }
@@ -465,6 +651,11 @@ impl<'t> Acts<'t> {
         !self.is_strange && is_followed(&self.ast.locals[id])
     }
 
+    /// The same for a variable that can have a table which somebody here makes.
+    pub fn has_tables(&self, id: LocalId) -> bool {
+        self.holds[id] && self.is_followed(id)
+    }
+
     /// What is always in the table that a variable has from the beginning, if only this variable leads to it. `value`
     /// works out what somebody wrote down.
     pub fn fixed(&self, id: LocalId, table: &'t Expr, value: &dyn Fn(&'t Expr) -> Value) -> Option<Shape> {
@@ -477,6 +668,64 @@ impl<'t> Acts<'t> {
             tree.use_it(names, *how);
         }
         tree.shape(value)
+    }
+}
+
+/// What the script gives to its own functions.
+struct Calls<'t> {
+    /// The function of each variable that never has anything else.
+    certain: Vec<Option<&'t Function>>,
+    /// Each parameter of these with an argument for it.
+    given: Vec<(LocalId, &'t Expr)>,
+}
+
+impl<'t> Calls<'t> {
+    fn new(ast: &'t Ast) -> Self {
+        let mut calls: Vec<(LocalId, &'t Call)> = Vec::new();
+        // How many values each variable gets, and the last function among them.
+        let mut gets: Vec<(u32, Option<&'t Function>)> = vec![(0, None); ast.locals.len()];
+        let mut give = |id: LocalId, func: Option<&'t Function>| {
+            gets[id].0 += 1;
+            gets[id].1 = func;
+        };
+        let function = |value: Option<&'t Expr>| match value.map(|value| &value.ungrouped().kind) {
+            Some(ExprKind::Function(func)) => Some(&**func),
+            _ => None,
+        };
+        ast.main.body.walk(
+            &mut |stat| match &stat.kind {
+                StatKind::LocalFunction { var, func } => give(*var, Some(func)),
+                StatKind::Function { target: Expr { kind: ExprKind::Local(id), .. }, func } => give(*id, Some(func)),
+                StatKind::Local { vars, values } if !values.is_empty() => {
+                    vars.iter().enumerate().for_each(|(at, id)| give(*id, function(values.get(at))));
+                }
+                StatKind::Assign { targets, values } => {
+                    for (at, target) in targets.iter().enumerate() {
+                        if let ExprKind::Local(id) = target.kind {
+                            give(id, function(values.get(at)));
+                        }
+                    }
+                }
+                StatKind::Compound { target: Expr { kind: ExprKind::Local(id), .. }, .. } => give(*id, None),
+                StatKind::GenericFor { vars, .. } => vars.iter().for_each(|id| give(*id, None)),
+                _ => {}
+            },
+            &mut |expr| {
+                if let ExprKind::Call(call) = &expr.kind {
+                    if let (None, ExprKind::Local(id)) = (&call.method, &call.func.kind) {
+                        calls.push((*id, call));
+                    }
+                }
+            },
+        );
+        let certain: Vec<_> = gets.iter().map(|(count, func)| func.filter(|_| *count == 1)).collect();
+        let mut given = Vec::new();
+        for (id, call) in calls {
+            if let Some(function) = certain[id] {
+                given.extend(function.params.iter().copied().zip(&call.args));
+            }
+        }
+        Self { certain, given }
     }
 }
 

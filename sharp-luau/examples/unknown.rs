@@ -82,7 +82,9 @@ impl<'t> Look<'t> {
         }
         let functions = ast.functions();
         for (id, function) in functions.iter().enumerate() {
-            function.iter().for_each(|function| function.params.iter().for_each(|param| look.params[*param] = Some(id)));
+            function
+                .iter()
+                .for_each(|function| function.params.iter().for_each(|param| look.params[*param] = Some(id)));
         }
         ast.main.body.each_expr(&mut |expr| {
             let ExprKind::Call(call) = &expr.kind else { return };
@@ -118,26 +120,28 @@ impl<'t> Look<'t> {
         if local.writes.iter().any(|place| place.function != local.home) {
             return "changed by an inner function";
         }
-        let unknown = self.gets[id].iter().filter_map(|got| match got {
+        let mut unknown = self.gets[id].iter().filter_map(|got| match got {
             Got::Value(value) => self.reason(value, far - 1),
             Got::Further(value) => Some(self.further(value)),
             Got::Looped(list) => Some(match &list.ungrouped().kind {
-                ExprKind::Call(call) if call.args.first().is_some_and(|arg| self.is_table(arg, far)) => "loop over a table of the script",
+                ExprKind::Call(call) if call.args.first().is_some_and(|arg| self.is_table(arg, far)) => {
+                    "loop over a table of the script"
+                }
                 _ if self.is_table(list, far) => "loop over a table of the script",
                 _ => "loop over something else",
             }),
             Got::Known => None,
         });
-        unknown.last().unwrap_or("other")
+        unknown.next_back().unwrap_or("other")
     }
 
     /// Whether this is a table that the script makes, as far as one can see.
     fn is_table(&self, expr: &Expr, far: u32) -> bool {
         match &expr.ungrouped().kind {
             ExprKind::Table(_) => true,
-            ExprKind::Local(id) if far > 0 => self.gets[*id]
-                .iter()
-                .any(|got| matches!(got, Got::Value(value) if self.is_table(value, far - 1))),
+            ExprKind::Local(id) if far > 0 => {
+                self.gets[*id].iter().any(|got| matches!(got, Got::Value(value) if self.is_table(value, far - 1)))
+            }
             _ => false,
         }
     }
@@ -189,7 +193,9 @@ impl<'t> Look<'t> {
                 return self.reason(b, far - 1).or_else(|| self.reason(a, far - 1))
             }
             ExprKind::Binary(_, a, b) => return self.reason(a, far - 1).or_else(|| self.reason(b, far - 1)),
-            ExprKind::IfElse(parts) => return self.reason(&parts[1], far - 1).or_else(|| self.reason(&parts[2], far - 1)),
+            ExprKind::IfElse(parts) => {
+                return self.reason(&parts[1], far - 1).or_else(|| self.reason(&parts[2], far - 1))
+            }
             ExprKind::Global(_) => "global or roblox",
             ExprKind::Vararg => "varargs",
             _ => return None,
@@ -237,7 +243,9 @@ fn main() {
         let (mut counts, mut all, mut known, mut shown) = (BTreeMap::new(), 0, 0, 0);
         for line in list.lines() {
             let mut parts = line.split('\t').skip(1);
-            let (Some(name), Some(file)) = (parts.next(), parts.next()) else { panic!("not a line of the list: {line}") };
+            let (Some(name), Some(file)) = (parts.next(), parts.next()) else {
+                panic!("not a line of the list: {line}")
+            };
             let source = std::fs::read(file).unwrap_or_else(|error| panic!("{file}: {error}"));
             let parsed = parse(&source);
             if !parsed.errors.is_empty() {
@@ -262,14 +270,20 @@ fn main() {
                 *counts.entry(reason).or_insert(0) += 1;
                 if shown < 40 && word.as_ref().is_some_and(|word| reason.contains(word.as_str())) {
                     shown += 1;
-                    println!("{name}:{} {}", lines.line(expr.span.start), String::from_utf8_lossy(&source[expr.span.start as usize..expr.span.end as usize]));
+                    println!(
+                        "{name}:{} {}",
+                        lines.line(expr.span.start),
+                        String::from_utf8_lossy(&source[expr.span.start as usize..expr.span.end as usize])
+                    );
                 }
             });
         }
         let mut counts: Vec<_> = counts.into_iter().collect();
         counts.sort_by_key(|(_, count): &(&str, usize)| std::cmp::Reverse(*count));
         println!("{all} places, {known} known");
-        counts.iter().for_each(|(reason, count)| println!("{count:>8}  {:>4.1}%  {reason}", *count as f64 * 100.0 / all as f64));
+        counts
+            .iter()
+            .for_each(|(reason, count)| println!("{count:>8}  {:>4.1}%  {reason}", *count as f64 * 100.0 / all as f64));
     };
     std::thread::Builder::new().stack_size(64 << 20).spawn(work).expect("a thread").join().expect("no panic");
 }
