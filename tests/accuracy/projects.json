@@ -654,7 +654,7 @@
 		"repo": "tobalaka/trash",
 		"commit": "1242acf5419151386c574b805e0af588d7eaf59f",
 		"licence": "MIT",
-		"set": "reserved",
+		"set": "open",
 		"about": "game: collecting and using salvage",
 		"scripts": 242,
 		"sha256": "968d544551de56c06407fea693420772e1c3fe7dfc04ab31406e3d6ceb5d54fa"
@@ -698,5 +698,15 @@
 		"about": "game: an RPG with commands",
 		"scripts": 45,
 		"sha256": "d9f7d48a38796a99a4b19f81354085e733c6ac9e0f0c457d135405d440387c20"
+	},
+	{
+		"name": "lucky-block",
+		"repo": "heylogscript/drop-a-lucky-block",
+		"commit": "c55a7175dd1fd0d1ae11797a7edbff417834f5de",
+		"licence": "MIT",
+		"set": "reserved",
+		"about": "game: opening lucky blocks",
+		"scripts": 68,
+		"sha256": "a3106ea66dbf96a4c5a9e234962b8d5bc85840c53990619195a9e9a6f5681d09"
 	}
 ]

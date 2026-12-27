@@ -117,6 +117,7 @@ regressions/other-files	hidden-code	ReplicatedStorage.Profiles.spec:7	loadstring
 regressions/other-files	unprotected-save	ServerScriptService.Vars:3	return store:GetAsync(key) or ""
 regressions/packages-and-paths	load-loop	ReplicatedStorage.Selfish:1	local again = require(script)
 regressions/packages-and-paths	missing-function	StarterGui.ChatBar:6	Whisper.Stop()
+regressions/remotes-in-a-table	unheard-remote	StarterPlayer.StarterPlayerScripts.Fight:9	remotes.kick:FireServer()
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:6	guild.motto = words
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:8	script.GuildSlogan.Value = words
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:9	PetData.pets.nickname = words

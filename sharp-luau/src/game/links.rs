@@ -297,6 +297,16 @@ fn fires_at<'a>(p: &Parsed<'a>, index: At) -> Option<&'a str> {
         None
     }
 }
+/// Does this script give the field another name than the remote has, as in "{ open = Remotes.get("OpenRequest") }"?
+fn is_called_otherwise(p: &Parsed, field: &str) -> bool {
+    let gives = |at: At| p.code(at) == field && p.code(at + 1) == "=" && p.kind(at) != Some(Kind::Text);
+    let another = |at: At| {
+        let is_same_line = |other: &At| p.line(*other) == p.line(at) && !matches!(p.code(*other), "," | ";");
+        let texts = (at + 2..=p.size()).take_while(is_same_line).filter_map(|other| p.text(other));
+        texts.last().is_some_and(|text| text != field)
+    };
+    (1..p.size()).any(|at| gives(at) && another(at))
+}
 /// Is the thing that ends at `index` just a name, not part of a path?
 fn is_bare(p: &Parsed, index: At) -> bool {
     p.is_name(index) && !p.is_part(index)
@@ -717,7 +727,8 @@ impl<'a> Checking<'_, 'a> {
         let Some((file, listener)) = game.heard(remote) else {
             let sent = p.remotes.sent.iter().find(|sent| p.index_of(sent.at) == Some(index));
             let way = sent.map(|sent| &*sent.steps);
-            if is_known && !game.hears(remote, way) && !game.is_mentioned(remote) {
+            let is_missing = is_known && !game.hears(remote, way) && !game.is_mentioned(remote);
+            if is_missing && !is_called_otherwise(p, remote) {
                 self.report(Problem::new("unheard-remote", p.line(index)));
             }
             return;
