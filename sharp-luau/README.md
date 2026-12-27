@@ -2,8 +2,9 @@
 
 The checker behind the [Studio plugin](../README.md), and an error finder and
 interpreter for Luau, the language of Roblox scripts. Written from scratch in Rust, without `unsafe` code; the
-compiler refuses any (`unsafe_code = "forbid"`). It uses two small libraries, only for Windows:
-`win-msgbox` for the message after installing, and `winresource` for the icon.
+compiler refuses any (`unsafe_code = "forbid"`). It uses three libraries, only for Windows:
+`win-msgbox` for the message after installing, `winresource` for the icon, and `mimalloc`, Microsoft's memory
+allocator, which is written in C and makes checks faster there.
 
 ## Use
 

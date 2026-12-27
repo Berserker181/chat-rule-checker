@@ -14,6 +14,11 @@ use sharp_luau::game::{check, check_fixes, Script};
 use sharp_luau::json::{map, Json};
 use sharp_luau::server::Server;
 
+// As in the programs.
+#[cfg(windows)]
+#[global_allocator]
+static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 type Game = Vec<(String, String)>;
 
 const LOOP: &str = "while true do\n\tscript.Parent.CFrame *= CFrame.Angles(0, 1, 0)\nend";
@@ -440,6 +445,31 @@ fn growth(n: usize, only: &str) {
     say(only, n, ms, found);
 }
 
+/// A check, then a pause in which the program gives memory back, then edits. The first of them comes right after it.
+/// Its memory during the pause has to be read from outside: only Linux tells a program its own.
+fn rest(n: usize) {
+    let server = Server::default();
+    let mut game = game(n);
+    let name = open(&server, &game);
+    let found = answer(&server, &name);
+    std::thread::sleep(Duration::from_secs(5));
+    let resting = shown(memory("VmRSS"));
+    let mut times = Vec::new();
+    for round in 0..20 {
+        game[round].1 += "\n-- changed";
+        send(&server, &name, &game[round..=round], round + 1);
+        let started = Instant::now();
+        assert_eq!(answer(&server, &name), found, "a comment changes nothing");
+        times.push(started.elapsed().as_secs_f64() * 1000.0);
+    }
+    let first = times[0];
+    times.sort_by(f64::total_cmp);
+    println!(
+        "{{\"name\":\"after a pause\",\"n\":{n},\"first_edit_ms\":{first:.1},\"ms\":{:.1},\"rest_mb\":{resting}}}",
+        times[10]
+    );
+}
+
 /// Edits and new checks for a long time. The answers have to stay the same, and the memory about the same.
 fn soak(seconds: u64) {
     let server = Server::default();
@@ -494,10 +524,11 @@ fn main() {
             Some("fix") => fix(number()),
             Some("shape") => shape(number(), args.get(2).expect("which shape")),
             Some("growth") => growth(number(), args.get(2).expect("of what")),
+            Some("rest") => rest(number()),
             Some("soak") => soak(number() as u64),
             _ => {
                 eprintln!(
-                    "Usage: size N | edit N [KIND] | modes N SETTING [KIND] | copies N | lost-lines LIST PROJECT | fix N | fix-now N | shape N WHICH | growth N WHAT | soak SECONDS, and --timings after `lost-lines`"
+                    "Usage: size N | edit N [KIND] | modes N SETTING [KIND] | copies N | lost-lines LIST PROJECT | fix N | fix-now N | shape N WHICH | growth N WHAT | rest N | soak SECONDS, and --timings after `lost-lines`"
                 );
                 std::process::exit(2);
             }

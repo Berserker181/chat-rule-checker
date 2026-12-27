@@ -48,6 +48,10 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **It never mixes with real problems:** it has its own buttons, and "Fix all" leaves it out. `--!nolint SimplerCode` at the top of a script turns it off there.
 - For programmers: `sharp-luau check --tidy` shows the same, and `sharp-luau measure` lists the functions that are hardest to follow, with what was counted.
 
+### Speed
+
+- **On Windows, checks are faster:** about 18% for four public projects, and an edit in a game with 2,000 scripts takes 2.2 instead of 3.9 thousandths of a second in the checker. It uses Microsoft's memory allocator mimalloc now, which makes the program 0.3 MB larger.
+
 ### Checks
 
 - **A false alarm is gone:** after `local price, item = make()` and `item.name = "Sword"`, the checker could say that `item.name` is nil.

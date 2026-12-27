@@ -16,7 +16,7 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -300,6 +300,22 @@ fn serve(jobs: &Receiver<Job>) {
     }
 }
 
+/// After this long without a job, somebody reads the answer or writes code.
+const REST: Duration = Duration::from_secs(2);
+
+/// Waits for the next job. The first pause gives back the memory that the last one needed and nobody uses any more:
+/// the program stays open all day, and mimalloc would keep all of it.
+fn next_job(jobs: &Receiver<Job>) -> Option<Job> {
+    match jobs.recv_timeout(REST) {
+        Err(RecvTimeoutError::Timeout) => {
+            #[cfg(windows)]
+            mimalloc::collect(true);
+            jobs.recv().ok()
+        }
+        job => job.ok(),
+    }
+}
+
 /// The texts that everything else points into.
 struct Texts {
     slots: Box<[OnceLock<Arc<str>>]>,
@@ -454,7 +470,7 @@ impl<'a> Index<'a> {
                 Job::Uses { ask, names, budget, reply } => _ = reply.send(self.tell(&ask, &names, &budget)),
                 Job::Links { reply } => _ = reply.send(self.links().ok_or(Stopped::Cancelled)),
             }
-            job = jobs.recv().ok()?;
+            job = next_job(jobs)?;
         }
     }
 

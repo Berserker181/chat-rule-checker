@@ -796,3 +796,14 @@ fn a_first_check_can_be_stopped_many_times() {
     let answer = session.check(game(20), Vec::new(), Arc::default()).expect("nobody stopped it");
     assert_eq!((answer.counts.scripts, answer.unfinished), (1500, vec![]));
 }
+
+/// After 2 seconds without a job a session gives memory back. That may not end it, or make it forget anything.
+#[test]
+fn a_session_goes_on_after_a_pause() {
+    let mut game = Followed::new(&[("A", "local M = {}\nreturn M"), ("B", "loadstring(x)")]);
+    let before = game.compare("at first");
+    std::thread::sleep(std::time::Duration::from_millis(2500));
+    let after = game.compare("after a pause");
+    assert_eq!((before.findings.len(), after.findings.len()), (1, 1));
+    assert_eq!(after.counts.checked, 0, "nothing changed");
+}

@@ -26,6 +26,11 @@ use sharp_luau::stdlib::enable_require;
 use sharp_luau::studio;
 use sharp_luau::vm::{Limits, LuaError, Vm};
 
+// Checks ask for memory all the time, on all cores. Here so that the library stays without it, for tests and browsers.
+#[cfg(windows)]
+#[global_allocator]
+static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 const USAGE: &str = "\
 Checks Roblox games for the Studio plugin, finds errors in Luau scripts, and
 runs plain Luau scripts.

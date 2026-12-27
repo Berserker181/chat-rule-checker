@@ -5,6 +5,11 @@
 use sharp_luau::server::{self, Server};
 use sharp_luau::studio;
 
+// Checks ask for memory all the time, on all cores. Here so that the library stays without it, for tests and browsers.
+#[cfg(windows)]
+#[global_allocator]
+static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// The program starts itself with this word, to go on after the person has answered. Only on a Mac.
 const BACKGROUND: &str = "background";
 
