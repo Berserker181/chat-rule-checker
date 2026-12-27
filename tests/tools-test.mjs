@@ -15,7 +15,7 @@ import { ENOUGH, list, verified } from "./agreement/allowed.mjs";
 import { damage, readCases, summary } from "./ulua/compare.mjs";
 import { exeProblem, sha256, sourceHash } from "./exe.mjs";
 import { infoOf, LINUX, MAC } from "../build-downloads.mjs";
-import { changes, releaseProblem, version } from "./release.mjs";
+import { changes, forRelease, releaseProblem, version } from "./release.mjs";
 
 const root = join(import.meta.dirname, "..");
 const folder = mkdtempSync(join(tmpdir(), "crc-tools-"));
@@ -364,6 +364,12 @@ test("the text of a release is the part about its version", () => {
 	assert.equal(changes(text, "2.1.0-dev"), "- old");
 	assert.equal(changes(text, "1.0.0"), null);
 	assert.equal(changes(text, "2.1"), null);
+});
+
+test("links in the text of a release have the whole address", () => {
+	const text = "[page](docs/rules.md) [site](https://example.com/a) [below](#download)";
+	const there = "https://github.com/Berserker181/chat-rule-checker/blob/v2.1.0/docs/rules.md";
+	assert.equal(forRelease(text, "v2.1.0"), `[page](${there}) [site](https://example.com/a) [below](#download)`);
 });
 
 test("the list of Roblox's names is made well", (t) => {

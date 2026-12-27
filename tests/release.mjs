@@ -19,6 +19,9 @@ export function changes(text, wanted) {
 	return part?.slice(part.indexOf("\n")).trim() || null;
 }
 
+/** The same text for the release's own page, where a link to a file of the repository needs the whole address. */
+export const forRelease = (text, tag) => text.replace(/\]\((?!https?:|#)([^)]+)\)/g, `](https://github.com/Berserker181/chat-rule-checker/blob/${tag}/$1)`);
+
 /** Why this can't be released with that tag, or null. */
 export function releaseProblem(tag, folder = root) {
 	const now = version(folder);
@@ -39,7 +42,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
 		return `${sha256(readFileSync(join(output, name)))}  ${name}\n`;
 	});
 	writeFileSync(join(output, "SHA256SUMS.txt"), sums.join(""));
-	const text = changes(readFileSync(join(root, "CHANGELOG.md"), "utf8"), version());
+	const text = forRelease(changes(readFileSync(join(root, "CHANGELOG.md"), "utf8"), version()), tag);
 	writeFileSync(
 		join(output, "notes.md"),
 		`${text}
