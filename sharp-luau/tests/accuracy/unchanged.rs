@@ -14,6 +14,7 @@ const NAMES_MATTER: &[(&str, &str)] = &[
         "a list of players only lets staff in if its name says so: it could be everybody who bought something",
     ),
     ("COOLDOWN", "short-limit only knows that a number is a waiting time by its name"),
+    ("handle", "feb-2027 only knows by its name that this is a part of a tool and not of an avatar"),
     ("self", "local self = setmetatable({}, Class) is how an object of this very class is made"),
 ];
 

@@ -917,6 +917,67 @@ impl<'a> Checking<'_, 'a> {
             && (1..=p.size()).filter(|index| p.name(*index) == name && p.code(index + 1) == "=").count() == 1
     }
 
+    /// Does the script also know what to do if the joint in `joint:IsA("Motor6D")` is one of the new ones? Then it reads
+    /// the attachments that only those have, asks for them, or the types in the function name them.
+    fn is_for_both(&self, joint: At) -> bool {
+        let (p, name) = (self.p, self.p.name(joint));
+        // Types are no tokens: function turn(joint: Motor6D | AnimationConstraint)
+        let is_typed = |func: &Func| {
+            let place = |at: At| p.token(at).map_or(0, |token| token.start());
+            let source = p.source.get(place(func.start)..place(func.last)).unwrap_or_default();
+            source.match_indices("AnimationConstraint").any(|(at, _)| {
+                let line = source[..at].rsplit('\n').next().unwrap_or_default();
+                line.trim_end().ends_with([':', '|']) && !line.contains("--")
+            })
+        };
+        if p.enclosing(joint).is_some_and(is_typed) {
+            return true;
+        }
+        if name.variable == 0 {
+            return false;
+        }
+        let (mut reads, mut asks_part) = (false, false);
+        for at in (1..=p.size()).filter(|at| p.name(*at) == name) {
+            match (p.code(at + 1), p.code(at + 2)) {
+                (".", "Attachment0" | "Attachment1") if p.code(at + 3) != "=" => reads = true,
+                (":", "IsA") => match p.text(at + 4) {
+                    Some("AnimationConstraint") => return true,
+                    // The attachments are those of this one: thing:IsA("BallSocketConstraint")
+                    Some(class) if class.ends_with("Constraint") => return false,
+                    Some("Attachment") => asks_part = true,
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        reads || asks_part && (1..=p.size()).any(|at| p.text(at) == Some("AnimationConstraint"))
+    }
+
+    /// Is `part` one of the things in a weapon or its handle? for _, part in handle:GetChildren() do
+    fn is_in_a_weapon(&self, part: At) -> bool {
+        let (p, name) = (self.p, self.p.name(part));
+        let is_loop = |at: &At| p.code(*at) == "in" && (p.name(at - 1) == name || p.name(at - 3) == name);
+        let Some(loops) = (1..part).rev().find(is_loop).filter(|_| name.variable > 0) else { return false };
+        let get = (loops..part)
+            .take_while(|at| p.code(*at) != "do")
+            .find(|at| matches!(p.code(*at), "GetChildren" | "GetDescendants") && p.code(at - 1) == ":");
+        let says_weapon = |holder: &str| {
+            let holder = holder.to_ascii_lowercase();
+            ["handle", "weapon", "tool", "gun", "sword", "muzzle"].iter().any(|word| holder.ends_with(word))
+        };
+        // The variable can say it, and so can the name of what is in it.
+        get.is_some_and(|get| says_weapon(p.code(get - 2)) || p.name_ending(get - 2).is_some_and(says_weapon))
+    }
+
+    /// Is the neck at `index` that of an R6 avatar? The function around it also has joints that only those have.
+    fn is_r6_neck(&self, index: At) -> bool {
+        let p = self.p;
+        p.enclosing(index).is_some_and(|func| {
+            let words = || (func.first..=func.last).filter_map(|at| p.text(at).or_else(|| Some(p.code(at))));
+            words().any(is_r6_joint) && !words().any(is_r15_part)
+        })
+    }
+
     /// Is this only for avatars of the old kind? if humanoid.RigType == Enum.HumanoidRigType.R6 then
     /// Or a function about the part "Torso", which only they have.
     fn is_for_r6(&self, index: At) -> bool {
@@ -978,6 +1039,7 @@ impl<'a> Checking<'_, 'a> {
                         && !(finder == "IsA" && (self.is_own_joint(index - 4) || self.is_r6_by_name(index - 4)))
                         && !(finder == "IsA" && *joints == Joints::R6 && self.goes_by_name(index - 4, &named))
                         && !self.is_for_r6(index)
+                        && !(finder == "IsA" && (self.is_for_both(index - 4) || self.is_in_a_weapon(index - 4)))
                     {
                         self.report(Problem::new("feb-2027", line));
                     }
@@ -1005,7 +1067,7 @@ impl<'a> Checking<'_, 'a> {
                 ("C0" | "C1", ".") if p.code(index + 1) == "=" => {
                     let is_joint =
                         is_avatar_joint(p.code(index - 2)) || p.name_ending(index - 2).is_some_and(is_avatar_joint);
-                    if is_joint && *joints == Joints::Avatars && !self.is_for_r6(index) {
+                    if is_joint && *joints == Joints::Avatars && !self.is_for_r6(index) && !self.is_r6_neck(index) {
                         self.report(Problem::new("feb-2027", line));
                     }
                 }

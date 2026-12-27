@@ -52,3 +52,31 @@ script.Parent:WaitForChild("Humanoid").Died:Connect(function()
 		end
 	end
 end)
+--@@ ServerScriptService.CarryBag (Script)
+local character = script.Parent.Character
+local handle = character.Bag:Clone()
+for _, child in ipairs(handle:GetChildren()) do
+	if child:IsA("JointInstance") or child:IsA("Motor6D") then --! feb-2027: fine | the handle of a tool
+		child:Destroy()
+	end
+end
+handle.Parent = character
+--@@ ServerScriptService.Animator (Script)
+local character = script.Parent.Character
+local joints = {}
+for _, joint in character:GetDescendants() do
+	if joint:IsA("Motor6D") then --! feb-2027: fine | the new ones follow below
+		joints[joint.Name] = joint
+	elseif joint:IsA("AnimationConstraint") then
+		joints[joint.Name] = joint.Attachment0
+	end
+end
+local function pose(name, offset)
+	local joint = joints[name]
+	if joint:IsA("Motor6D") then --! feb-2027: fine | an attachment stands for a new joint
+		joint.C0 = offset
+	elseif joint:IsA("Attachment") then
+		joint.CFrame = offset
+	end
+end
+pose("Waist", CFrame.identity)
