@@ -4,6 +4,14 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 ## 2.3.0-dev (not released yet)
 
+### Finding mistakes
+
+- **The checker follows more code.** It now knows what a function does to variables around it, to tables it is given, and what it passes on to other functions. So it sees that `count` is nil after `reset()`.
+- **`local ok, data = load()`:** after `if ok then` the checker knows which `data` belongs to it.
+- **Functions of a class that is built on another class:** `wagon:sel()` is found if neither of the two classes has it, and also `self:sel()` in the class itself, if you probably meant `self:sell()`.
+- One mistake in a function is one entry, no longer a second one for the line that calls it.
+- **For programmers, `sharp-luau check` reads more of the types you write:** values that can be nil, missing fields, a wrong number of values, texts such as `"easy" | "hard"`, and types whose names are nearly right. These are warnings.
+
 ### Playtests (experimental, off at first)
 
 - **Settings > Measure playtests** looks once per second at memory, objects, drawing, physics and traffic while you playtest. Afterwards the panel says what keeps growing, what is left behind and when it was slow, each with how it was measured, possible reasons, what to try and which tool of Roblox shows more.
