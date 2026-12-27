@@ -23,7 +23,8 @@ local MOST_GONE = 500
 -- Of what the rules of a person want to know about, besides scripts. A big game has far more parts than anybody needs.
 local MOST_OBJECTS = 20000
 
-type Change = { target: any, before: string, after: string }
+-- `isName` means that the thing itself got another name. Otherwise it is about the text of a script.
+type Change = { target: any, before: string, after: string, isName: boolean? }
 -- What was changed together. `name` is what Studio's own history calls the step.
 type Batch = { name: string, changes: { Change } }
 -- One script, as the checker program knows it. It is never changed, only replaced. `text` is the number of this version
@@ -580,6 +581,49 @@ function Session.update(self: Session, changed: { [Instance]: boolean }, step: (
 	return updated
 end
 
+-- Gives everything in an answer that is about a script or a thing its `target`, to open it.
+local function findTargets(self: Session, value: any)
+	if type(value) ~= "table" then
+		return
+	end
+	for _, inner in value do
+		findTargets(self, inner)
+	end
+	local item, entry = self.known[value.script], self.tree[value.id]
+	if item then
+		value.target, value.twin = item.target, item.twin
+	elseif entry then
+		value.target = entry.target
+	end
+end
+
+-- Asks the program about the game as it is right now: see Program.question. Returns the answer, and whether the list of
+-- findings changed on the way.
+function Session.ask(self: Session, path: string, question: { [string]: any }, step: (() -> ())?): (any, boolean)
+	if self.check == "" then
+		error("Check your game first, and try again.", 0)
+	end
+	local pause = step or doNothing
+	local updated = self:update({}, pause)
+	local answer
+	withProgram(self, function()
+		if self.isStale then -- The program was opened again.
+			sendChanges(self)
+			recheck(self, pause)
+			updated = true
+		end
+		answer = Program.question(self.check, self.revision, self.count, path, question)
+	end)
+	findTargets(self, answer)
+	return answer, updated
+end
+
+-- What the program calls something in the game, or nil if it wasn't told about it.
+function Session.numberOf(self: Session, object: Instance): number?
+	local id = self.idOf[object]
+	return if id and self.tree[id] then id else nil
+end
+
 -- Adds what happened in a playtest to the list. Each playtest replaces the one before.
 function Session.setEvents(self: Session, events: { any }, step: (() -> ())?)
 	-- The first script with each path, and how many there are.
@@ -806,6 +850,66 @@ function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?):
 	return #batch, if ok then nil else problem, reason
 end
 
+-- What is there now of what was changed.
+local function readNow(change: Change): string?
+	return if change.isName then change.target.Name else Scanner.read(change.target)
+end
+local function replace(change: Change, expected: string, text: string): boolean
+	if not change.isName then
+		return replaceSource(change.target, expected, text)
+	elseif change.target.Name ~= expected then
+		return false
+	end
+	return (pcall(function()
+		change.target.Name = text
+	end))
+end
+
+-- Writes a new name into all scripts that have the old one. `edits` is what the program answered to "/rename", and
+-- `thing` is what gets the name itself, if it is something in the game. Either all of it is done or nothing.
+-- Returns how many scripts were changed, or nil and the reason. Then come problems of the check afterwards.
+function Session.rename(self: Session, edits: { any }, thing: Instance?, to: string): (number?, any)
+	local changes: { Change } = {}
+	for _, one in edits do
+		local item = self.known[one.script]
+		local after = if item and item.text == one.text and Scanner.read(item.target) == item.source and Paths.clean(item.source) == item.source then Fixes.apply(item.source, one.edits) else nil
+		if not after then
+			return nil, `{one.where} changed since. Look at the new name again.`
+		end
+		table.insert(changes, { target = item.target, before = item.source, after = after })
+	end
+	if thing then
+		if not thing:IsDescendantOf(game) then
+			return nil, "It isn't in the game any more."
+		end
+		table.insert(changes, { target = thing, before = thing.Name, after = to, isName = true })
+	end
+	local name = nextStep(self)
+	local refused: Change? = nil
+	Session.record("Rename", function()
+		for index, change in changes do
+			if not replace(change, change.before, change.after) then
+				refused = change
+				for back = index - 1, 1, -1 do
+					replace(changes[back], changes[back].after, changes[back].before)
+				end
+				return false
+			end
+		end
+		return true
+	end, name)
+	if refused then
+		return nil, `{Paths.of(refused.target)} can't be changed. Somebody else may be editing it.`
+	end
+	remember(self, { name = name, changes = changes })
+	local targets = {}
+	for _, change in changes do
+		targets[change.target] = true
+	end
+	local ok, problem = pcall(self.update, self, targets)
+	return #edits, if ok then nil else problem
+end
+
 -- Moves one batch of changes back (or forward again). Scripts that were edited since keep their edits, and can be
 -- tried again later. `step` is the name of the new step in Studio's history, if there should be one.
 -- Returns how many changes were moved, how many there were, and what went wrong afterwards.
@@ -834,8 +938,8 @@ local function move(self: Session, back: boolean, name: string?, step: string?):
 				expected, text = change.before, change.after
 			end
 			-- The person may have been faster, with Undo in the script itself.
-			local now = Scanner.read(change.target)
-			local isMoved = now == text or replaceSource(change.target, expected, text)
+			local now = readNow(change)
+			local isMoved = now == text or replace(change, expected, text)
 			isEdited = isEdited or (not isMoved and now ~= expected)
 			local list = if isMoved then moved else left
 			table.insert(list, if back then 1 else #list + 1, change)

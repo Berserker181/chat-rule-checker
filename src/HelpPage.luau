@@ -8,6 +8,7 @@ local TROUBLE = {
 	{ "It says the checker program isn't running", "Open ChatRuleChecker.exe on your computer and leave it open while you use Studio. Then check again." },
 	{ "A script couldn't be read", "It is locked, or too large to send. Everything else was checked." },
 	{ "A problem isn't really a problem", "Press Ignore under it. If it's the whole check that doesn't fit your game, press Turn this check off." },
+	{ "You want to know what a change breaks", "Open the page Project and search for the script or the function. It shows where it is used, and tries the change on a copy." },
 	{ "A fix did something wrong", "Press Undo last fix on the page with the problems. What you typed yourself after the fix is never overwritten." },
 }
 local SEARCHES = {

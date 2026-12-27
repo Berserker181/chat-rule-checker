@@ -2,6 +2,8 @@
 
 local HttpService = game:GetService("HttpService")
 
+local History = require("./History")
+
 local Settings = {}
 Settings.__index = Settings
 
@@ -10,6 +12,8 @@ local OFF_KEY, VIEWS_KEY = "ChatRuleChecker_Off", "ChatRuleChecker_Views"
 local MOST_VIEWS, LONGEST_TEXT = 20, 200
 -- Playtests to compare with, of one game. The oldest one makes room.
 local MOST_PLAYTESTS, LONGEST_PLAYTEST = 8, 20000
+-- Of the summaries of all days. Usually it is far less.
+local LONGEST_HISTORY = 400000
 -- Goes up when older versions could no longer read what `export` makes. The first one had nothing about the game itself.
 local FORMAT = 2
 local OLDEST_FORMAT = 1
@@ -26,6 +30,8 @@ local DEFAULTS = {
 	depth = "Balanced", -- How much of that. One of CHOICES.
 	measure = false, -- Measure memory, objects and speed during a playtest.
 	hints = false, -- Also show what could be tidied up.
+	rename = false, -- Offer to write a new name into all scripts.
+	history = false, -- Keep a short summary of each day.
 }
 -- What a setting that isn't yes or no can be.
 local CHOICES: { [string]: { string } } = { textSize = { "Normal", "Large", "Extra large" }, depth = { "Fast", "Balanced", "Deep" } }
@@ -51,6 +57,8 @@ export type Settings = typeof(setmetatable({} :: {
 	game: Game,
 	playtestsKey: string,
 	playtests: { any }, -- The newest one is at the end.
+	historyKey: string,
+	history: any, -- See History.
 }, Settings))
 
 -- Studio's settings file can be damaged by keys with dots, quotes, line ends or backslashes, and code is full of those. So only a short code made from the text is kept.
@@ -146,6 +154,7 @@ function Settings.new(plugin: any, place: string): Settings
 		planKey = "ChatRuleChecker_Plan_" .. place, plan = { limits = {}, markOn = "" },
 		gameKey = "ChatRuleChecker_Game_" .. place, game = {},
 		playtestsKey = "ChatRuleChecker_Playtests_" .. place, playtests = {},
+		historyKey = "ChatRuleChecker_History_" .. place, history = History.new(),
 	}, Settings)
 	self:load()
 	return self
@@ -187,6 +196,7 @@ function Settings.load(self: Settings)
 	self.plan = readPlan(unpackTable(read(self.planKey).plan))
 	self.game = unpackTable(read(self.gameKey).game) or {}
 	self:loadPlaytests()
+	self:loadHistory()
 end
 
 -- The window that is open can be older than the last playtest.
@@ -294,6 +304,30 @@ end
 function Settings.forgetPlaytests(self: Settings)
 	self.playtests = {}
 	write(self, self.playtestsKey, {})
+end
+
+-- Another window with this game can have written to it since.
+function Settings.loadHistory(self: Settings)
+	local ok, saved = pcall(function()
+		return self.plugin:GetSetting(self.historyKey)
+	end)
+	self.history = History.read(if ok and type(saved) == "table" then unpackTable(saved.history) else nil)
+end
+
+function Settings.keepHistory(self: Settings)
+	local text = packTable(self.history)
+	while #text > LONGEST_HISTORY and #self.history.days > 1 do
+		table.remove(self.history.days, 1)
+		text = packTable(self.history)
+	end
+	write(self, self.historyKey, { history = text })
+end
+
+-- Forgets everything that is kept about how this game develops, playtests too.
+function Settings.forgetHistory(self: Settings)
+	self.history = History.new()
+	write(self, self.historyKey, {})
+	self:forgetPlaytests()
 end
 
 function Settings.isOff(self: Settings, rule: string): boolean

@@ -7,6 +7,7 @@ local ScriptEditorService = game:GetService("ScriptEditorService")
 local Selection = game:GetService("Selection")
 
 local Cleaner = require("./Cleaner")
+local History = require("./History")
 local Paths = require("./Paths")
 local Playtest = require("./Playtest")
 local Program = require("./Program")
@@ -28,6 +29,8 @@ local LOOK_EVERY, LOOK_SHARE = 3, 10
 -- What makes a model that was just added worth a warning.
 local MODEL_LABELS = { ["Hidden code"] = true, ["Hackable"] = true }
 local MOST_MODELS = 5
+-- How often the summary of the day is written while the person works. Each check that they ask for writes it too.
+local SECONDS_PER_SUMMARY = 300
 
 -- A plugin that isn't from the store can only show pictures that come with Studio.
 local ICON = "rbxasset://textures/ui/LegacyRbxGui/popup_greenCheckCircle.png"
@@ -168,6 +171,23 @@ local function patience(): number
 	return wait
 end
 
+local nextSummary = 0
+-- Writes the summary of today, if the person wants one.
+local function summarize()
+	if not settingsStore:get("history") or session:isEmpty() or isQuiet and os.clock() < nextSummary then
+		return
+	end
+	nextSummary = os.clock() + SECONDS_PER_SUMMARY
+	settingsStore:loadHistory()
+	local wishes = session.wishes
+	-- The settings of a game can be long, and only have to be told apart.
+	local ways = Settings.code(`{VERSION} {wishes.interpreter} {wishes.ways} {wishes.settings}`)
+	History.add(settingsStore.history, os.date("%Y-%m-%d") :: string, session.findings, session.scripts, function(finding)
+		return settingsStore:isOff(finding.rule) or isIgnored(finding)
+	end, ways, Settings.code)
+	settingsStore:keepHistory()
+end
+
 -- Shows the list as it is now. `text` is the answer to what the person clicked, and `offer` something to do about it.
 -- An update that nobody asked for has only a note, so that it doesn't wipe an answer.
 local function show(text: string?, kind: string?, offer: any?, note: string?)
@@ -190,7 +210,8 @@ local function show(text: string?, kind: string?, offer: any?, note: string?)
 	for _, finding in if session.changes then session.changes.solved else {} do
 		solved += if settingsStore:isOff(finding.rule) or isIgnored(finding) then 0 else 1
 	end
-	window.show({ shown = shown, solved = solved, gaps = Report.gaps(session.gaps, session.findings), calls = session.calls, ignored = ignored, undo = #session.done, redo = #session.undone, off = off, views = settingsStore.views, scripts = session.scripts, unread = session.unread, own = session.own, hidden = hidden, note = note, tellsNew = isQuiet })
+	summarize()
+	window.show({ revision = session.revision, shown = shown, solved = solved, gaps = Report.gaps(session.gaps, session.findings), calls = session.calls, ignored = ignored, undo = #session.done, redo = #session.undone, off = off, views = settingsStore.views, scripts = session.scripts, unread = session.unread, own = session.own, hidden = hidden, note = note, tellsNew = isQuiet })
 	if text then
 		window.say(text, kind, offer)
 	elseif not isQuiet then
@@ -561,6 +582,86 @@ window = Window.new(widget, cleaner, {
 	end,
 	forgetPlaytests = function()
 		settingsStore:forgetPlaytests()
+	end,
+	ask = function(path, question)
+		local answer = nil
+		run(function()
+			if isPlaying() then
+				return
+			end
+			local new, updated = session:ask(path, question, newBreather(SECONDS_PER_STEP))
+			answer = new
+			if updated then
+				show(nil, nil, nil, "Updated.")
+			end
+		end)
+		return answer
+	end,
+	atCursor = function()
+		local target, line, column = nil, 0, 0
+		pcall(function()
+			local StudioService = game:GetService("StudioService")
+			target = StudioService.ActiveScript
+			line, column = ScriptEditorService:FindScriptDocument(target):GetSelectionStart()
+		end)
+		local id = if target then session:numberOf(target) else nil
+		if not id then
+			window.say(if session:isEmpty() then "Check your game first, and try again." else "Open a script and click on a name in it. Then press this again.", "warning")
+			return nil
+		end
+		return { kind = "at", script = id, line = line, column = column }
+	end,
+	selectedPlace = function()
+		local target = Selection:Get()[1]
+		if not target or not target:IsDescendantOf(game) then
+			window.say("Select the new place in the Explorer first, and press this again.", "warning")
+			return nil
+		end
+		local names, at = {}, target
+		while at and at ~= game do
+			table.insert(names, 1, Paths.clean(at.Name))
+			at = at.Parent
+		end
+		return { names = names, id = session:numberOf(target) }
+	end,
+	readSource = Scanner.read,
+	rename = function(plan, thing, to)
+		local isDone = false
+		run(function()
+			if isPlaying() then
+				return
+			end
+			local scripts, problem = session:rename(plan.edits, thing, to)
+			if not scripts then
+				window.say(`Nothing was changed. {problem}`, "warning")
+				return
+			end
+			isDone = true
+			show(if problem then `Renamed. The list of problems is older. {problem}` else `Renamed in {scripts} {if scripts == 1 then "script" else "scripts"}. Playtest your game to make sure it works.`, if problem then "warning" else "success", { text = "Undo", onClick = function()
+				move(true)
+			end })
+		end)
+		return isDone
+	end,
+	callWrong = function(finding)
+		settingsStore:loadHistory()
+		History.addWrong(settingsStore.history, finding, VERSION)
+		settingsStore:keepHistory()
+		local key = Report.exactKey(finding)
+		settingsStore:ignore({ key })
+		show("Hidden and remembered. The page Project can copy it as text.", "success", { text = "Undo", onClick = function()
+			settingsStore:stopIgnoring({ key })
+			settingsStore:loadHistory()
+			table.remove(settingsStore.history.wrong)
+			settingsStore:keepHistory()
+			show()
+		end })
+	end,
+	getHistory = function()
+		return settingsStore.history
+	end,
+	forgetHistory = function()
+		settingsStore:forgetHistory()
 	end,
 })
 cleaner:listen(Selection.SelectionChanged, function()

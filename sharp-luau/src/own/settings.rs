@@ -43,7 +43,7 @@ const PROFILES: [(&str, &str); 3] = [
 ];
 
 /// What a value in "values" can be. The same as in src/Settings.luau.
-pub const VALUES: [(&str, &[&str]); 12] = [
+pub const VALUES: [(&str, &[&str]); 14] = [
     ("watch", &[]),
     ("models", &[]),
     ("playtest", &[]),
@@ -56,6 +56,8 @@ pub const VALUES: [(&str, &[&str]); 12] = [
     ("depth", &["Fast", "Balanced", "Deep"]),
     ("measure", &[]),
     ("hints", &[]),
+    ("rename", &[]),
+    ("history", &[]),
 ];
 
 /// Who set something.

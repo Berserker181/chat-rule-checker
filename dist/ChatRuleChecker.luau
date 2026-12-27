@@ -93,428 +93,6 @@ end
 return Paths
 end)()
 
-local SettingsModule = (function()
--- What the plugin remembers after Studio is closed. Everything that is read is checked first, because the file can be damaged, and other versions of the plugin write to it too.
-
-local HttpService = game:GetService("HttpService")
-
-local Settings = {}
-Settings.__index = Settings
-
-local KEY = "ChatRuleChecker_Settings"
-local OFF_KEY, VIEWS_KEY = "ChatRuleChecker_Off", "ChatRuleChecker_Views"
-local MOST_VIEWS, LONGEST_TEXT = 20, 200
--- Playtests to compare with, of one game. The oldest one makes room.
-local MOST_PLAYTESTS, LONGEST_PLAYTEST = 8, 20000
--- Goes up when older versions could no longer read what `export` makes. The first one had nothing about the game itself.
-local FORMAT = 2
-local OLDEST_FORMAT = 1
-local DEFAULTS = {
-	watch = true, -- Check again by itself when a script changes.
-	models = true, -- Look at models as they are added.
-	playtest = true, -- Collect errors and wrong spawns during a playtest.
-	textSize = "Normal", -- One of CHOICES.
-	tips = true, -- Explain buttons when the mouse rests on them.
-	motion = true, -- Let things on the page move.
-	filters = false, -- Show all ways to filter.
-	evaluate = true, -- Let the checker program work out safe calculations.
-	names = false, -- Look for names in scripts that lead nowhere in the game.
-	depth = "Balanced", -- How much of that. One of CHOICES.
-	measure = false, -- Measure memory, objects and speed during a playtest.
-	hints = false, -- Also show what could be tidied up.
-}
--- What a setting that isn't yes or no can be.
-local CHOICES: { [string]: { string } } = { textSize = { "Normal", "Large", "Extra large" }, depth = { "Fast", "Balanced", "Deep" } }
-
--- A saved search.
-type View = { name: string, text: string, labels: { string }, new: boolean, fixable: boolean }
--- What the person set for measuring a game: numbers that shouldn't be passed, and an attribute of the workspace. Each
--- change of that is a mark.
-type Plan = { limits: { [string]: number }, markOn: string }
--- What is set for one game: a profile, rules, limits and so on. Only the checker program knows what can be in it, see
--- sharp-luau/src/own/settings.rs. The limits for playtests are in the plan instead.
-type Game = { [string]: any }
-type Settings = typeof(setmetatable({} :: {
-	plugin: any,
-	values: { [string]: any },
-	off: { [string]: boolean }, -- Names of the rules that the person turned off, in every game.
-	views: { View },
-	ignoredKey: string,
-	ignored: { [string]: boolean },
-	planKey: string,
-	plan: Plan,
-	gameKey: string,
-	game: Game,
-	playtestsKey: string,
-	playtests: { any }, -- The newest one is at the end.
-}, Settings))
-
--- Studio's settings file can be damaged by keys with dots, quotes, line ends or backslashes, and code is full of those. So only a short code made from the text is kept.
-function Settings.code(text: string): string
-	local first, second = 7, 11
-	for index = 1, #text do
-		local byte = string.byte(text, index)
-		first = (first * 31 + byte) % 4294967296
-		second = (second * 131 + byte) % 4294967296
-	end
-	return string.format("%08x%08x", first, second)
-end
-
--- Quotes and backslashes in values damage the file too, so everything unusual is written as its number.
-local function pack(text: string): string
-	return (string.gsub(text, "[^%w _-]", function(letter)
-		return string.format("%%%02x", string.byte(letter))
-	end))
-end
-local function unpack(text: string): string
-	return (string.gsub(text, "%%(%x%x)", function(number)
-		return string.char(tonumber(number, 16) :: number)
-	end))
-end
-
--- Tables with any names in them, as one text that can't damage the file.
-local function packTable(value: any): string
-	return pack(HttpService:JSONEncode(value))
-end
-local function unpackTable(text: any): { [any]: any }?
-	local ok, value = pcall(function()
-		return HttpService:JSONDecode(unpack(text))
-	end)
-	return if ok and type(value) == "table" then value else nil
-end
-local function copy(value: any): any
-	if type(value) ~= "table" then
-		return value
-	end
-	local new = {}
-	for key, inner in value do
-		new[key] = copy(inner)
-	end
-	return new
-end
-
-local function readPlan(value: any): Plan
-	local plan: Plan = { limits = {}, markOn = "" }
-	if type(value) == "table" then
-		for name, limit in if type(value.limits) == "table" then value.limits else {} do
-			if type(name) == "string" and type(limit) == "number" and limit > 0 then
-				plan.limits[name] = limit
-			end
-		end
-		plan.markOn = if type(value.markOn) == "string" then string.sub(value.markOn, 1, LONGEST_TEXT) else ""
-	end
-	return plan
-end
-
-local function fits(name: string, value: any): boolean
-	local choices = CHOICES[name]
-	if choices then
-		return table.find(choices, value) ~= nil
-	end
-	return DEFAULTS[name] ~= nil and type(value) == "boolean"
-end
-local function isRule(name: any): boolean
-	return type(name) == "string" and string.find(name, "^[%w-]+$") ~= nil
-end
-local function isCode(key: any): boolean
-	return type(key) == "string" and #key == 16 and not string.find(key, "%X")
-end
--- Turns something that was saved or pasted into a saved search, or nil if it isn't one.
-local function readView(value: any, read: (string) -> string): View?
-	if type(value) ~= "table" or type(value.name) ~= "string" or type(value.text) ~= "string" or type(value.labels) ~= "table" then
-		return nil
-	end
-	local labels = {}
-	for _, label in value.labels do
-		if type(label) == "string" then
-			table.insert(labels, read(label))
-		end
-	end
-	table.sort(labels)
-	return { name = string.sub(read(value.name), 1, LONGEST_TEXT), text = string.sub(read(value.text), 1, LONGEST_TEXT), labels = labels, new = value.new == true, fixable = value.fixable == true }
-end
-
--- `place` names the game, so that each game has its own list of ignored problems.
-function Settings.new(plugin: any, place: string): Settings
-	local self = setmetatable({
-		plugin = plugin, values = {}, off = {}, views = {},
-		ignoredKey = "ChatRuleChecker_Ignored_" .. place, ignored = {},
-		planKey = "ChatRuleChecker_Plan_" .. place, plan = { limits = {}, markOn = "" },
-		gameKey = "ChatRuleChecker_Game_" .. place, game = {},
-		playtestsKey = "ChatRuleChecker_Playtests_" .. place, playtests = {},
-	}, Settings)
-	self:load()
-	return self
-end
-
-function Settings.load(self: Settings)
-	local function read(key: string): { [any]: any }
-		local ok, value = pcall(function()
-			return self.plugin:GetSetting(key)
-		end)
-		return if ok and type(value) == "table" then value else {}
-	end
-	local values = read(KEY)
-	for name, default in DEFAULTS do
-		self.values[name] = if fits(name, values[name]) then values[name] else default
-	end
-	self.off = {}
-	for rule, value in read(OFF_KEY) do
-		if isRule(rule) and value == true then
-			self.off[rule] = true
-		end
-	end
-	-- Studio gives lists back as maps, with numbers written as text.
-	local saved, views = read(VIEWS_KEY), {}
-	for index = 1, MOST_VIEWS do
-		local view = readView(saved[tostring(index)] or saved[index], unpack)
-		if view then
-			table.insert(views, view)
-		end
-	end
-	self.views = views
-	self.ignored = {}
-	for key, value in read(self.ignoredKey) do
-		if type(key) == "string" and value == true then
-			-- Versions before 2026-12-25 kept the text itself.
-			self.ignored[if isCode(key) then key else Settings.code(key)] = true
-		end
-	end
-	self.plan = readPlan(unpackTable(read(self.planKey).plan))
-	self.game = unpackTable(read(self.gameKey).game) or {}
-	self:loadPlaytests()
-end
-
--- The window that is open can be older than the last playtest.
-function Settings.loadPlaytests(self: Settings)
-	local ok, saved = pcall(function()
-		return self.plugin:GetSetting(self.playtestsKey)
-	end)
-	self.playtests = {}
-	for index = 1, if ok and type(saved) == "table" then MOST_PLAYTESTS else 0 do
-		local playtest = unpackTable(saved[tostring(index)] or saved[index])
-		if playtest then
-			table.insert(self.playtests, playtest)
-		end
-	end
-end
-
-local function write(self: Settings, key: string, value: any)
-	-- Remembering is a convenience. If it fails, checking still works.
-	pcall(function()
-		self.plugin:SetSetting(key, value)
-	end)
-end
-
-function Settings.get(self: Settings, name: string): any
-	return self.values[name]
-end
-
-function Settings.set(self: Settings, name: string, value: any)
-	assert(fits(name, value), "unknown setting")
-	self.values[name] = value
-	write(self, KEY, self.values)
-end
-
--- The keys are those of Report. Versions before 2.2.0 didn't tell equal lines in one script apart, so a list from then has
--- the key for all of them.
-function Settings.isIgnored(self: Settings, key: string): boolean
-	-- Mostly nothing is ignored, and a list can have thousands of problems.
-	return next(self.ignored) ~= nil and self.ignored[Settings.code(key)] == true
-end
-
-function Settings.ignore(self: Settings, keys: string | { string })
-	for _, key in if type(keys) == "table" then keys else { keys } do
-		self.ignored[Settings.code(key)] = true
-	end
-	write(self, self.ignoredKey, self.ignored)
-end
-
--- Takes back what `ignore` did with the same keys.
-function Settings.stopIgnoring(self: Settings, keys: { string })
-	for _, key in keys do
-		self.ignored[Settings.code(key)] = nil
-	end
-	write(self, self.ignoredKey, self.ignored)
-end
-
-function Settings.showIgnored(self: Settings)
-	self.ignored = {}
-	write(self, self.ignoredKey, self.ignored)
-end
-
-function Settings.setPlan(self: Settings, plan: any)
-	self.plan = readPlan(plan)
-	write(self, self.planKey, { plan = packTable(self.plan) })
-end
-
--- The checker program checks the game's settings each time that it uses them, so a damaged text does no harm.
-function Settings.setGame(self: Settings, game: Game)
-	self.game = game
-	write(self, self.gameKey, if next(game) then { game = packTable(game) } else {})
-end
-
--- What the checker program is told, or nil if nothing is set for this game.
-function Settings.gameText(self: Settings): string?
-	return if next(self.game) then HttpService:JSONEncode({ chatRuleChecker = FORMAT, game = self.game }) else nil
-end
-
--- A copy of the game's settings with one of the parts in it that are lists, such as "rules", ready to be changed.
-function Settings.gameWith(self: Settings, part: string): (Game, { any })
-	local game = copy(self.game)
-	game[part] = if type(game[part]) == "table" then game[part] else {}
-	return game, game[part]
-end
-
--- Everything that an import or a new rule can change, to bring it back with `restore`.
-function Settings.keep(self: Settings): any
-	return copy({ values = self.values, off = self.off, views = self.views, ignored = self.ignored, plan = self.plan, game = self.game })
-end
-
--- Keeps what the checker program made of a playtest, to compare the next one with it.
-function Settings.keepPlaytest(self: Settings, playtest: any)
-	if #packTable(playtest) > LONGEST_PLAYTEST then
-		return
-	end
-	table.insert(self.playtests, playtest)
-	if #self.playtests > MOST_PLAYTESTS then
-		table.remove(self.playtests, 1)
-	end
-	local list = {}
-	for index, one in self.playtests do
-		list[tostring(index)] = packTable(one)
-	end
-	write(self, self.playtestsKey, list)
-end
-
-function Settings.forgetPlaytests(self: Settings)
-	self.playtests = {}
-	write(self, self.playtestsKey, {})
-end
-
-function Settings.isOff(self: Settings, rule: string): boolean
-	return self.off[rule] == true
-end
-
-function Settings.turnOff(self: Settings, rule: string, off: boolean)
-	assert(isRule(rule), "not the name of a rule")
-	self.off[rule] = if off then true else nil
-	write(self, OFF_KEY, self.off)
-end
-
-local function writeViews(self: Settings)
-	local list = {}
-	for index, view in self.views do
-		local labels = {}
-		for place, label in view.labels do
-			labels[tostring(place)] = pack(label)
-		end
-		list[tostring(index)] = { name = pack(view.name), text = pack(view.text), labels = labels, new = view.new, fixable = view.fixable }
-	end
-	write(self, VIEWS_KEY, list)
-end
-
--- A search with the same name is replaced. The oldest one makes room.
-function Settings.saveView(self: Settings, view: View)
-	self:removeView(view.name)
-	table.insert(self.views, view)
-	if #self.views > MOST_VIEWS then
-		table.remove(self.views, 1)
-	end
-	writeViews(self)
-end
-
-function Settings.removeView(self: Settings, name: string)
-	for index, view in self.views do
-		if view.name == name then
-			table.remove(self.views, index)
-			break
-		end
-	end
-	writeViews(self)
-end
-
--- `kept` is what `keep` gave.
-function Settings.restore(self: Settings, kept: any)
-	self.values, self.off, self.views, self.ignored = kept.values, kept.off, kept.views, kept.ignored
-	write(self, KEY, self.values)
-	write(self, OFF_KEY, self.off)
-	writeViews(self)
-	write(self, self.ignoredKey, self.ignored)
-	self:setPlan(kept.plan)
-	self:setGame(kept.game)
-end
-
-local function names(set: { [string]: boolean }): { string }
-	local list = {}
-	for name in set do
-		table.insert(list, name)
-	end
-	table.sort(list)
-	return list
-end
-
--- Everything as text, to use on another computer or to give to the rest of the team.
-function Settings.export(self: Settings): string
-	local game = copy(self.game)
-	if next(self.plan.limits) then
-		game.limits = if type(game.limits) == "table" then game.limits else {}
-		game.limits.playtest = self.plan.limits
-	end
-	return HttpService:JSONEncode({ chatRuleChecker = FORMAT, values = self.values, off = names(self.off), views = self.views, ignored = names(self.ignored), game = if next(game) then game else nil })
-end
-
--- Takes over what `export` made, or what somebody wrote. The checker program has to agree with the text first. What was
--- ignored and saved here stays, but what is set for the game becomes what the text says. Returns false if it isn't such
--- a text.
-function Settings.import(self: Settings, text: string): boolean
-	local ok, data = pcall(function()
-		return HttpService:JSONDecode(text)
-	end)
-	if not ok or type(data) ~= "table" or type(data.chatRuleChecker) ~= "number" or data.chatRuleChecker < OLDEST_FORMAT or data.chatRuleChecker > FORMAT then
-		return false
-	end
-	local function part(name: string): { [any]: any }
-		return if type(data[name]) == "table" then data[name] else {}
-	end
-	for name in DEFAULTS do
-		if fits(name, part("values")[name]) then
-			self:set(name, part("values")[name])
-		end
-	end
-	for _, rule in part("off") do
-		if isRule(rule) then
-			self:turnOff(rule, true)
-		end
-	end
-	for _, value in part("views") do
-		local view = readView(value, function(same)
-			return same
-		end)
-		if view then
-			self:saveView(view)
-		end
-	end
-	for _, code in part("ignored") do
-		if isCode(code) then
-			self.ignored[code] = true
-		end
-	end
-	write(self, self.ignoredKey, self.ignored)
-	if data.chatRuleChecker > OLDEST_FORMAT then
-		local game = part("game")
-		local limits = if type(game.limits) == "table" then game.limits else {}
-		self:setPlan({ limits = limits.playtest, markOn = self.plan.markOn })
-		limits.playtest = nil
-		game.limits = if next(limits) then limits else nil
-		self:setGame(game)
-	end
-	return true
-end
-
-return Settings
-end)()
-
 local ProgramModule = (function()
 -- Talks to the checker program (sharp-luau), which runs next to Studio on the same computer.
 -- It says what it needs and what it answers in sharp-luau/src/server.rs.
@@ -691,6 +269,14 @@ end
 -- Settings with a first description of what a module gives and takes, as a text.
 function Program.describe(check: string, revision: number, script: number): string
 	return ask("/describe", HttpService:JSONEncode({ check = check, revision = revision, script = script })).text
+end
+
+-- One of the questions about the whole game that was checked: "/find", "/around", "/uses", "/impact", "/rename" or "/tidy".
+-- sharp-luau/src/server/questions.rs says what each one takes and answers.
+function Program.question(check: string, revision: number, count: number, path: string, question: { [string]: any }): any
+	local body = table.clone(question)
+	body.check, body.revision, body.count = check, revision, count
+	return ask(path, HttpService:JSONEncode(body))
 end
 
 -- Forgets a whole check. The program only has room for a few.
@@ -1704,6 +1290,735 @@ end
 return Changes
 end)()
 
+local HistoryModule = (function()
+-- How the problems of a game develop: a short summary of each day. It only makes and reads the summaries, and Settings
+-- keeps them on this computer. It uses Report.exactKey, like the list of problems and the one of ignored ones.
+
+local Report = ReportModule
+
+local History = {}
+
+-- The oldest days make room.
+local MOST_DAYS = 40
+-- Of what came and went on one day, and of the problems to compare the next check with.
+local MOST_NAMED, MOST_LAST = 40, 600
+-- Of what the person called wrong.
+local MOST_WRONG = 50
+-- From when on a difference between two days gets a sentence: this many, and this part of all.
+local MANY, PART = 5, 0.25
+local MANY_SCRIPTS = 5
+
+-- One problem. `code` is its name as a short code.
+type Named = { code: string, rule: string, where: string, back: boolean? }
+-- `kinds` counts the problems by label, and `rules` counts them for each label by rule. `left` says how many were too
+-- many to be named. `isOther` means that settings or the checker changed on that day.
+type Day = {
+	day: string,
+	scripts: number,
+	kinds: { [string]: { [string]: number } },
+	came: { Named },
+	went: { Named },
+	left: { came: number, went: number },
+	isOther: boolean?,
+}
+type Wrong = { title: string, rule: string, label: string, code: string, version: string }
+-- `last` is what the newest check found, and `ways` says with which settings.
+type History = { days: { Day }, titles: { [string]: string }, last: { Named }?, ways: string, wrong: { Wrong } }
+
+function History.new(): History
+	return { days = {}, titles = {}, last = nil, ways = "", wrong = {} }
+end
+
+local function listOf(value: any, read: (any) -> any?): { any }
+	local list = {}
+	for _, one in if type(value) == "table" then value else {} do
+		table.insert(list, read(one)) -- Nothing is inserted for nil.
+	end
+	return list
+end
+local function readNamed(value: any): Named?
+	if type(value) ~= "table" or type(value.code) ~= "string" or type(value.rule) ~= "string" or type(value.where) ~= "string" then
+		return nil
+	end
+	return { code = value.code, rule = value.rule, where = value.where, back = if value.back == true then true else nil }
+end
+local function readDay(value: any): Day?
+	if type(value) ~= "table" or type(value.day) ~= "string" or not string.find(value.day, "^%d%d%d%d%-%d%d%-%d%d$") then
+		return nil
+	end
+	local kinds = {}
+	for label, rules in if type(value.kinds) == "table" then value.kinds else {} do
+		kinds[label] = {}
+		for rule, count in if type(rules) == "table" then rules else {} do
+			kinds[label][rule] = tonumber(count)
+		end
+	end
+	local left = if type(value.left) == "table" then value.left else {}
+	return {
+		day = value.day, scripts = tonumber(value.scripts) or 0, kinds = kinds, came = listOf(value.came, readNamed), went = listOf(value.went, readNamed),
+		left = { came = tonumber(left.came) or 0, went = tonumber(left.went) or 0 }, isOther = if value.isOther == true then true else nil,
+	}
+end
+-- Makes a history of what was saved. What is damaged is left out.
+function History.read(value: any): History
+	local new = History.new()
+	if type(value) ~= "table" then
+		return new
+	end
+	new.days = listOf(value.days, readDay)
+	table.sort(new.days, function(one, other)
+		return one.day < other.day
+	end)
+	for rule, title in if type(value.titles) == "table" then value.titles else {} do
+		if type(rule) == "string" and type(title) == "string" then
+			new.titles[rule] = title
+		end
+	end
+	new.last = if type(value.last) == "table" then listOf(value.last, readNamed) else nil
+	new.ways = if type(value.ways) == "string" then value.ways else ""
+	new.wrong = listOf(value.wrong, function(one)
+		if type(one) ~= "table" then
+			return nil
+		end
+		local function text(name: string): string
+			return if type(one[name]) == "string" then one[name] else ""
+		end
+		return { title = text("title"), rule = text("rule"), label = text("label"), code = text("code"), version = text("version") }
+	end)
+	return new
+end
+
+-- The summary of this day. If the clock was set back, the days still are in the right order.
+local function dayOf(history: History, day: string): Day
+	local at = 1
+	for index, one in history.days do
+		if one.day == day then
+			return one
+		elseif one.day < day then
+			at = index + 1
+		end
+	end
+	local new: Day = { day = day, scripts = 0, kinds = {}, came = {}, went = {}, left = { came = 0, went = 0 } }
+	table.insert(history.days, at, new)
+	if #history.days > MOST_DAYS then
+		-- Not the new one, even if it is the oldest.
+		table.remove(history.days, if at == 1 then 2 else 1)
+	end
+	return new
+end
+
+local function indexOf(list: { Named }, code: string): number?
+	for index, one in list do
+		if one.code == code then
+			return index
+		end
+	end
+	return nil
+end
+
+-- Notes something as come or gone. What came and went on the same day is neither.
+local function note(day: Day, came: boolean, one: Named)
+	local list, other = if came then day.came else day.went, if came then day.went else day.came
+	local index = indexOf(other, one.code)
+	if index then
+		table.remove(other, index)
+	elseif #list < MOST_NAMED then
+		table.insert(list, one)
+	elseif came then
+		day.left.came += 1
+	else
+		day.left.went += 1
+	end
+end
+
+-- Takes over what a check found. `isHidden` says what the person doesn't want to see, and `ways` stands for the settings
+-- and the version: with others, what comes and goes says nothing about the game.
+function History.add(history: History, day: string, findings: { any }, scripts: number, isHidden: (any) -> boolean, ways: string, codeOf: (string) -> string)
+	local today = dayOf(history, day)
+	today.scripts, today.kinds = scripts, {}
+	local last: { Named }, isThere, broken = {}, {}, {}
+	local hidden: { [string]: boolean } = {}
+	for _, finding in findings do
+		history.titles[finding.rule] = finding.title
+		local isOut = isHidden(finding)
+		if not isOut then
+			local rules = today.kinds[finding.label] or {}
+			today.kinds[finding.label] = rules
+			rules[finding.rule] = (rules[finding.rule] or 0) + 1
+		end
+		if finding.label ~= "Tidy up" then
+			local where = Report.placeText(finding)
+			local code = codeOf(Report.exactKey(finding))
+			hidden[code], isThere[code] = isOut, true
+			table.insert(last, { code = code, rule = finding.rule, where = where })
+			if finding.rule == "broken-script" then
+				broken[finding.where] = true
+			end
+		end
+	end
+	local before = history.last
+	-- Nobody knows what became of a problem in a script that can't be read right now.
+	for _, one in before or {} do
+		if not isThere[one.code] and broken[string.match(one.where, "^(.*), line %d+$") or one.where] then
+			isThere[one.code] = true
+			table.insert(last, one)
+		end
+	end
+	if before and history.ways ~= ways then
+		today.isOther = true
+	elseif before and #before < MOST_LAST and #last < MOST_LAST then
+		local wasThere = {}
+		for _, one in before do
+			wasThere[one.code] = true
+			if not isThere[one.code] then
+				note(today, false, one)
+			end
+		end
+		for _, one in last do
+			if not wasThere[one.code] and not hidden[one.code] then
+				local isBack = false
+				for _, other in history.days do
+					isBack = isBack or (other ~= today and indexOf(other.went, one.code) ~= nil)
+				end
+				note(today, true, { code = one.code, rule = one.rule, where = one.where, back = if isBack then true else nil })
+			end
+		end
+	end
+	history.last, history.ways = table.move(last, 1, math.min(#last, MOST_LAST), 1, {}), ways
+end
+
+-- The person says that this problem is none.
+function History.addWrong(history: History, finding: any, version: string)
+	table.insert(history.wrong, { title = finding.title, rule = finding.rule, label = finding.label, code = finding.code or "", version = version })
+	if #history.wrong > MOST_WRONG then
+		table.remove(history.wrong, 1)
+	end
+end
+
+-- What was called wrong, as text for whoever makes the checker.
+function History.wrongText(history: History): string
+	local lines = {}
+	for index, one in history.wrong do
+		table.insert(lines, `{index}. {one.label}: {one.title} ({one.rule}, {one.version})`)
+		if one.code ~= "" then
+			table.insert(lines, "   " .. one.code)
+		end
+	end
+	return table.concat(lines, "\n")
+end
+
+function History.count(day: Day): number
+	local count = 0
+	for label, rules in day.kinds do
+		for _, one in if label == "Tidy up" then {} else rules do
+			count += one
+		end
+	end
+	return count
+end
+
+local function moreOrFewer(by: number): string
+	return `{math.abs(by)} {if by > 0 then "more" else "fewer"}`
+end
+
+-- What is behind a large difference to the day before, or nil if there is none.
+function History.reason(history: History, index: number): string?
+	local day, before = history.days[index], history.days[index - 1]
+	if not before then
+		return nil
+	end
+	local by = History.count(day) - History.count(before)
+	if math.abs(by) < math.max(MANY, PART * History.count(before)) then
+		return nil
+	end
+	local change: { [string]: number } = {}
+	for sign, one in { [1] = day, [-1] = before } :: { [number]: Day } do
+		for label, rules in one.kinds do
+			for rule, count in if label == "Tidy up" then {} else rules do
+				change[rule] = (change[rule] or 0) + sign * count
+			end
+		end
+	end
+	local most: string? = nil
+	for rule, count in change do
+		local other = if most then change[most] else 0
+		if count * by > 0 and (math.abs(count) > math.abs(other) or (count == other and rule < (most :: string))) then
+			most = rule
+		end
+	end
+	local parts = { `{moreOrFewer(by)} than on {before.day}.` }
+	if most then
+		table.insert(parts, `Most of it is "{history.titles[most] or most}": {moreOrFewer(change[most])}.`)
+	end
+	local scripts = day.scripts - before.scripts
+	if math.abs(scripts) >= math.max(MANY_SCRIPTS, PART * before.scripts) then
+		table.insert(parts, `The game has {moreOrFewer(scripts)} scripts.`)
+	end
+	if day.isOther then
+		table.insert(parts, "Other settings or a newer checker can be the reason too.")
+	end
+	return table.concat(parts, " ")
+end
+
+return History
+end)()
+
+local SettingsModule = (function()
+-- What the plugin remembers after Studio is closed. Everything that is read is checked first, because the file can be damaged, and other versions of the plugin write to it too.
+
+local HttpService = game:GetService("HttpService")
+
+local History = HistoryModule
+
+local Settings = {}
+Settings.__index = Settings
+
+local KEY = "ChatRuleChecker_Settings"
+local OFF_KEY, VIEWS_KEY = "ChatRuleChecker_Off", "ChatRuleChecker_Views"
+local MOST_VIEWS, LONGEST_TEXT = 20, 200
+-- Playtests to compare with, of one game. The oldest one makes room.
+local MOST_PLAYTESTS, LONGEST_PLAYTEST = 8, 20000
+-- Of the summaries of all days. Usually it is far less.
+local LONGEST_HISTORY = 400000
+-- Goes up when older versions could no longer read what `export` makes. The first one had nothing about the game itself.
+local FORMAT = 2
+local OLDEST_FORMAT = 1
+local DEFAULTS = {
+	watch = true, -- Check again by itself when a script changes.
+	models = true, -- Look at models as they are added.
+	playtest = true, -- Collect errors and wrong spawns during a playtest.
+	textSize = "Normal", -- One of CHOICES.
+	tips = true, -- Explain buttons when the mouse rests on them.
+	motion = true, -- Let things on the page move.
+	filters = false, -- Show all ways to filter.
+	evaluate = true, -- Let the checker program work out safe calculations.
+	names = false, -- Look for names in scripts that lead nowhere in the game.
+	depth = "Balanced", -- How much of that. One of CHOICES.
+	measure = false, -- Measure memory, objects and speed during a playtest.
+	hints = false, -- Also show what could be tidied up.
+	rename = false, -- Offer to write a new name into all scripts.
+	history = false, -- Keep a short summary of each day.
+}
+-- What a setting that isn't yes or no can be.
+local CHOICES: { [string]: { string } } = { textSize = { "Normal", "Large", "Extra large" }, depth = { "Fast", "Balanced", "Deep" } }
+
+-- A saved search.
+type View = { name: string, text: string, labels: { string }, new: boolean, fixable: boolean }
+-- What the person set for measuring a game: numbers that shouldn't be passed, and an attribute of the workspace. Each
+-- change of that is a mark.
+type Plan = { limits: { [string]: number }, markOn: string }
+-- What is set for one game: a profile, rules, limits and so on. Only the checker program knows what can be in it, see
+-- sharp-luau/src/own/settings.rs. The limits for playtests are in the plan instead.
+type Game = { [string]: any }
+type Settings = typeof(setmetatable({} :: {
+	plugin: any,
+	values: { [string]: any },
+	off: { [string]: boolean }, -- Names of the rules that the person turned off, in every game.
+	views: { View },
+	ignoredKey: string,
+	ignored: { [string]: boolean },
+	planKey: string,
+	plan: Plan,
+	gameKey: string,
+	game: Game,
+	playtestsKey: string,
+	playtests: { any }, -- The newest one is at the end.
+	historyKey: string,
+	history: any, -- See History.
+}, Settings))
+
+-- Studio's settings file can be damaged by keys with dots, quotes, line ends or backslashes, and code is full of those. So only a short code made from the text is kept.
+function Settings.code(text: string): string
+	local first, second = 7, 11
+	for index = 1, #text do
+		local byte = string.byte(text, index)
+		first = (first * 31 + byte) % 4294967296
+		second = (second * 131 + byte) % 4294967296
+	end
+	return string.format("%08x%08x", first, second)
+end
+
+-- Quotes and backslashes in values damage the file too, so everything unusual is written as its number.
+local function pack(text: string): string
+	return (string.gsub(text, "[^%w _-]", function(letter)
+		return string.format("%%%02x", string.byte(letter))
+	end))
+end
+local function unpack(text: string): string
+	return (string.gsub(text, "%%(%x%x)", function(number)
+		return string.char(tonumber(number, 16) :: number)
+	end))
+end
+
+-- Tables with any names in them, as one text that can't damage the file.
+local function packTable(value: any): string
+	return pack(HttpService:JSONEncode(value))
+end
+local function unpackTable(text: any): { [any]: any }?
+	local ok, value = pcall(function()
+		return HttpService:JSONDecode(unpack(text))
+	end)
+	return if ok and type(value) == "table" then value else nil
+end
+local function copy(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local new = {}
+	for key, inner in value do
+		new[key] = copy(inner)
+	end
+	return new
+end
+
+local function readPlan(value: any): Plan
+	local plan: Plan = { limits = {}, markOn = "" }
+	if type(value) == "table" then
+		for name, limit in if type(value.limits) == "table" then value.limits else {} do
+			if type(name) == "string" and type(limit) == "number" and limit > 0 then
+				plan.limits[name] = limit
+			end
+		end
+		plan.markOn = if type(value.markOn) == "string" then string.sub(value.markOn, 1, LONGEST_TEXT) else ""
+	end
+	return plan
+end
+
+local function fits(name: string, value: any): boolean
+	local choices = CHOICES[name]
+	if choices then
+		return table.find(choices, value) ~= nil
+	end
+	return DEFAULTS[name] ~= nil and type(value) == "boolean"
+end
+local function isRule(name: any): boolean
+	return type(name) == "string" and string.find(name, "^[%w-]+$") ~= nil
+end
+local function isCode(key: any): boolean
+	return type(key) == "string" and #key == 16 and not string.find(key, "%X")
+end
+-- Turns something that was saved or pasted into a saved search, or nil if it isn't one.
+local function readView(value: any, read: (string) -> string): View?
+	if type(value) ~= "table" or type(value.name) ~= "string" or type(value.text) ~= "string" or type(value.labels) ~= "table" then
+		return nil
+	end
+	local labels = {}
+	for _, label in value.labels do
+		if type(label) == "string" then
+			table.insert(labels, read(label))
+		end
+	end
+	table.sort(labels)
+	return { name = string.sub(read(value.name), 1, LONGEST_TEXT), text = string.sub(read(value.text), 1, LONGEST_TEXT), labels = labels, new = value.new == true, fixable = value.fixable == true }
+end
+
+-- `place` names the game, so that each game has its own list of ignored problems.
+function Settings.new(plugin: any, place: string): Settings
+	local self = setmetatable({
+		plugin = plugin, values = {}, off = {}, views = {},
+		ignoredKey = "ChatRuleChecker_Ignored_" .. place, ignored = {},
+		planKey = "ChatRuleChecker_Plan_" .. place, plan = { limits = {}, markOn = "" },
+		gameKey = "ChatRuleChecker_Game_" .. place, game = {},
+		playtestsKey = "ChatRuleChecker_Playtests_" .. place, playtests = {},
+		historyKey = "ChatRuleChecker_History_" .. place, history = History.new(),
+	}, Settings)
+	self:load()
+	return self
+end
+
+function Settings.load(self: Settings)
+	local function read(key: string): { [any]: any }
+		local ok, value = pcall(function()
+			return self.plugin:GetSetting(key)
+		end)
+		return if ok and type(value) == "table" then value else {}
+	end
+	local values = read(KEY)
+	for name, default in DEFAULTS do
+		self.values[name] = if fits(name, values[name]) then values[name] else default
+	end
+	self.off = {}
+	for rule, value in read(OFF_KEY) do
+		if isRule(rule) and value == true then
+			self.off[rule] = true
+		end
+	end
+	-- Studio gives lists back as maps, with numbers written as text.
+	local saved, views = read(VIEWS_KEY), {}
+	for index = 1, MOST_VIEWS do
+		local view = readView(saved[tostring(index)] or saved[index], unpack)
+		if view then
+			table.insert(views, view)
+		end
+	end
+	self.views = views
+	self.ignored = {}
+	for key, value in read(self.ignoredKey) do
+		if type(key) == "string" and value == true then
+			-- Versions before 2026-12-25 kept the text itself.
+			self.ignored[if isCode(key) then key else Settings.code(key)] = true
+		end
+	end
+	self.plan = readPlan(unpackTable(read(self.planKey).plan))
+	self.game = unpackTable(read(self.gameKey).game) or {}
+	self:loadPlaytests()
+	self:loadHistory()
+end
+
+-- The window that is open can be older than the last playtest.
+function Settings.loadPlaytests(self: Settings)
+	local ok, saved = pcall(function()
+		return self.plugin:GetSetting(self.playtestsKey)
+	end)
+	self.playtests = {}
+	for index = 1, if ok and type(saved) == "table" then MOST_PLAYTESTS else 0 do
+		local playtest = unpackTable(saved[tostring(index)] or saved[index])
+		if playtest then
+			table.insert(self.playtests, playtest)
+		end
+	end
+end
+
+local function write(self: Settings, key: string, value: any)
+	-- Remembering is a convenience. If it fails, checking still works.
+	pcall(function()
+		self.plugin:SetSetting(key, value)
+	end)
+end
+
+function Settings.get(self: Settings, name: string): any
+	return self.values[name]
+end
+
+function Settings.set(self: Settings, name: string, value: any)
+	assert(fits(name, value), "unknown setting")
+	self.values[name] = value
+	write(self, KEY, self.values)
+end
+
+-- The keys are those of Report. Versions before 2.2.0 didn't tell equal lines in one script apart, so a list from then has
+-- the key for all of them.
+function Settings.isIgnored(self: Settings, key: string): boolean
+	-- Mostly nothing is ignored, and a list can have thousands of problems.
+	return next(self.ignored) ~= nil and self.ignored[Settings.code(key)] == true
+end
+
+function Settings.ignore(self: Settings, keys: string | { string })
+	for _, key in if type(keys) == "table" then keys else { keys } do
+		self.ignored[Settings.code(key)] = true
+	end
+	write(self, self.ignoredKey, self.ignored)
+end
+
+-- Takes back what `ignore` did with the same keys.
+function Settings.stopIgnoring(self: Settings, keys: { string })
+	for _, key in keys do
+		self.ignored[Settings.code(key)] = nil
+	end
+	write(self, self.ignoredKey, self.ignored)
+end
+
+function Settings.showIgnored(self: Settings)
+	self.ignored = {}
+	write(self, self.ignoredKey, self.ignored)
+end
+
+function Settings.setPlan(self: Settings, plan: any)
+	self.plan = readPlan(plan)
+	write(self, self.planKey, { plan = packTable(self.plan) })
+end
+
+-- The checker program checks the game's settings each time that it uses them, so a damaged text does no harm.
+function Settings.setGame(self: Settings, game: Game)
+	self.game = game
+	write(self, self.gameKey, if next(game) then { game = packTable(game) } else {})
+end
+
+-- What the checker program is told, or nil if nothing is set for this game.
+function Settings.gameText(self: Settings): string?
+	return if next(self.game) then HttpService:JSONEncode({ chatRuleChecker = FORMAT, game = self.game }) else nil
+end
+
+-- A copy of the game's settings with one of the parts in it that are lists, such as "rules", ready to be changed.
+function Settings.gameWith(self: Settings, part: string): (Game, { any })
+	local game = copy(self.game)
+	game[part] = if type(game[part]) == "table" then game[part] else {}
+	return game, game[part]
+end
+
+-- Everything that an import or a new rule can change, to bring it back with `restore`.
+function Settings.keep(self: Settings): any
+	return copy({ values = self.values, off = self.off, views = self.views, ignored = self.ignored, plan = self.plan, game = self.game })
+end
+
+-- Keeps what the checker program made of a playtest, to compare the next one with it.
+function Settings.keepPlaytest(self: Settings, playtest: any)
+	if #packTable(playtest) > LONGEST_PLAYTEST then
+		return
+	end
+	table.insert(self.playtests, playtest)
+	if #self.playtests > MOST_PLAYTESTS then
+		table.remove(self.playtests, 1)
+	end
+	local list = {}
+	for index, one in self.playtests do
+		list[tostring(index)] = packTable(one)
+	end
+	write(self, self.playtestsKey, list)
+end
+
+function Settings.forgetPlaytests(self: Settings)
+	self.playtests = {}
+	write(self, self.playtestsKey, {})
+end
+
+-- Another window with this game can have written to it since.
+function Settings.loadHistory(self: Settings)
+	local ok, saved = pcall(function()
+		return self.plugin:GetSetting(self.historyKey)
+	end)
+	self.history = History.read(if ok and type(saved) == "table" then unpackTable(saved.history) else nil)
+end
+
+function Settings.keepHistory(self: Settings)
+	local text = packTable(self.history)
+	while #text > LONGEST_HISTORY and #self.history.days > 1 do
+		table.remove(self.history.days, 1)
+		text = packTable(self.history)
+	end
+	write(self, self.historyKey, { history = text })
+end
+
+-- Forgets everything that is kept about how this game develops, playtests too.
+function Settings.forgetHistory(self: Settings)
+	self.history = History.new()
+	write(self, self.historyKey, {})
+	self:forgetPlaytests()
+end
+
+function Settings.isOff(self: Settings, rule: string): boolean
+	return self.off[rule] == true
+end
+
+function Settings.turnOff(self: Settings, rule: string, off: boolean)
+	assert(isRule(rule), "not the name of a rule")
+	self.off[rule] = if off then true else nil
+	write(self, OFF_KEY, self.off)
+end
+
+local function writeViews(self: Settings)
+	local list = {}
+	for index, view in self.views do
+		local labels = {}
+		for place, label in view.labels do
+			labels[tostring(place)] = pack(label)
+		end
+		list[tostring(index)] = { name = pack(view.name), text = pack(view.text), labels = labels, new = view.new, fixable = view.fixable }
+	end
+	write(self, VIEWS_KEY, list)
+end
+
+-- A search with the same name is replaced. The oldest one makes room.
+function Settings.saveView(self: Settings, view: View)
+	self:removeView(view.name)
+	table.insert(self.views, view)
+	if #self.views > MOST_VIEWS then
+		table.remove(self.views, 1)
+	end
+	writeViews(self)
+end
+
+function Settings.removeView(self: Settings, name: string)
+	for index, view in self.views do
+		if view.name == name then
+			table.remove(self.views, index)
+			break
+		end
+	end
+	writeViews(self)
+end
+
+-- `kept` is what `keep` gave.
+function Settings.restore(self: Settings, kept: any)
+	self.values, self.off, self.views, self.ignored = kept.values, kept.off, kept.views, kept.ignored
+	write(self, KEY, self.values)
+	write(self, OFF_KEY, self.off)
+	writeViews(self)
+	write(self, self.ignoredKey, self.ignored)
+	self:setPlan(kept.plan)
+	self:setGame(kept.game)
+end
+
+local function names(set: { [string]: boolean }): { string }
+	local list = {}
+	for name in set do
+		table.insert(list, name)
+	end
+	table.sort(list)
+	return list
+end
+
+-- Everything as text, to use on another computer or to give to the rest of the team.
+function Settings.export(self: Settings): string
+	local game = copy(self.game)
+	if next(self.plan.limits) then
+		game.limits = if type(game.limits) == "table" then game.limits else {}
+		game.limits.playtest = self.plan.limits
+	end
+	return HttpService:JSONEncode({ chatRuleChecker = FORMAT, values = self.values, off = names(self.off), views = self.views, ignored = names(self.ignored), game = if next(game) then game else nil })
+end
+
+-- Takes over what `export` made, or what somebody wrote. The checker program has to agree with the text first. What was
+-- ignored and saved here stays, but what is set for the game becomes what the text says. Returns false if it isn't such
+-- a text.
+function Settings.import(self: Settings, text: string): boolean
+	local ok, data = pcall(function()
+		return HttpService:JSONDecode(text)
+	end)
+	if not ok or type(data) ~= "table" or type(data.chatRuleChecker) ~= "number" or data.chatRuleChecker < OLDEST_FORMAT or data.chatRuleChecker > FORMAT then
+		return false
+	end
+	local function part(name: string): { [any]: any }
+		return if type(data[name]) == "table" then data[name] else {}
+	end
+	for name in DEFAULTS do
+		if fits(name, part("values")[name]) then
+			self:set(name, part("values")[name])
+		end
+	end
+	for _, rule in part("off") do
+		if isRule(rule) then
+			self:turnOff(rule, true)
+		end
+	end
+	for _, value in part("views") do
+		local view = readView(value, function(same)
+			return same
+		end)
+		if view then
+			self:saveView(view)
+		end
+	end
+	for _, code in part("ignored") do
+		if isCode(code) then
+			self.ignored[code] = true
+		end
+	end
+	write(self, self.ignoredKey, self.ignored)
+	if data.chatRuleChecker > OLDEST_FORMAT then
+		local game = part("game")
+		local limits = if type(game.limits) == "table" then game.limits else {}
+		self:setPlan({ limits = limits.playtest, markOn = self.plan.markOn })
+		limits.playtest = nil
+		game.limits = if next(limits) then limits else nil
+		self:setGame(game)
+	end
+	return true
+end
+
+return Settings
+end)()
+
 local ObjectsModule = (function()
 -- Problems with things that aren't scripts: spawns, tools, and scripts in places where they never run.
 -- Only what is almost certainly wrong is reported, because a long list of doubts helps nobody.
@@ -2443,7 +2758,8 @@ local MOST_GONE = 500
 -- Of what the rules of a person want to know about, besides scripts. A big game has far more parts than anybody needs.
 local MOST_OBJECTS = 20000
 
-type Change = { target: any, before: string, after: string }
+-- `isName` means that the thing itself got another name. Otherwise it is about the text of a script.
+type Change = { target: any, before: string, after: string, isName: boolean? }
 -- What was changed together. `name` is what Studio's own history calls the step.
 type Batch = { name: string, changes: { Change } }
 -- One script, as the checker program knows it. It is never changed, only replaced. `text` is the number of this version
@@ -3000,6 +3316,49 @@ function Session.update(self: Session, changed: { [Instance]: boolean }, step: (
 	return updated
 end
 
+-- Gives everything in an answer that is about a script or a thing its `target`, to open it.
+local function findTargets(self: Session, value: any)
+	if type(value) ~= "table" then
+		return
+	end
+	for _, inner in value do
+		findTargets(self, inner)
+	end
+	local item, entry = self.known[value.script], self.tree[value.id]
+	if item then
+		value.target, value.twin = item.target, item.twin
+	elseif entry then
+		value.target = entry.target
+	end
+end
+
+-- Asks the program about the game as it is right now: see Program.question. Returns the answer, and whether the list of
+-- findings changed on the way.
+function Session.ask(self: Session, path: string, question: { [string]: any }, step: (() -> ())?): (any, boolean)
+	if self.check == "" then
+		error("Check your game first, and try again.", 0)
+	end
+	local pause = step or doNothing
+	local updated = self:update({}, pause)
+	local answer
+	withProgram(self, function()
+		if self.isStale then -- The program was opened again.
+			sendChanges(self)
+			recheck(self, pause)
+			updated = true
+		end
+		answer = Program.question(self.check, self.revision, self.count, path, question)
+	end)
+	findTargets(self, answer)
+	return answer, updated
+end
+
+-- What the program calls something in the game, or nil if it wasn't told about it.
+function Session.numberOf(self: Session, object: Instance): number?
+	local id = self.idOf[object]
+	return if id and self.tree[id] then id else nil
+end
+
 -- Adds what happened in a playtest to the list. Each playtest replaces the one before.
 function Session.setEvents(self: Session, events: { any }, step: (() -> ())?)
 	-- The first script with each path, and how many there are.
@@ -3226,6 +3585,66 @@ function Session.fix(self: Session, findings: { any }, step: ((number) -> ())?):
 	return #batch, if ok then nil else problem, reason
 end
 
+-- What is there now of what was changed.
+local function readNow(change: Change): string?
+	return if change.isName then change.target.Name else Scanner.read(change.target)
+end
+local function replace(change: Change, expected: string, text: string): boolean
+	if not change.isName then
+		return replaceSource(change.target, expected, text)
+	elseif change.target.Name ~= expected then
+		return false
+	end
+	return (pcall(function()
+		change.target.Name = text
+	end))
+end
+
+-- Writes a new name into all scripts that have the old one. `edits` is what the program answered to "/rename", and
+-- `thing` is what gets the name itself, if it is something in the game. Either all of it is done or nothing.
+-- Returns how many scripts were changed, or nil and the reason. Then come problems of the check afterwards.
+function Session.rename(self: Session, edits: { any }, thing: Instance?, to: string): (number?, any)
+	local changes: { Change } = {}
+	for _, one in edits do
+		local item = self.known[one.script]
+		local after = if item and item.text == one.text and Scanner.read(item.target) == item.source and Paths.clean(item.source) == item.source then Fixes.apply(item.source, one.edits) else nil
+		if not after then
+			return nil, `{one.where} changed since. Look at the new name again.`
+		end
+		table.insert(changes, { target = item.target, before = item.source, after = after })
+	end
+	if thing then
+		if not thing:IsDescendantOf(game) then
+			return nil, "It isn't in the game any more."
+		end
+		table.insert(changes, { target = thing, before = thing.Name, after = to, isName = true })
+	end
+	local name = nextStep(self)
+	local refused: Change? = nil
+	Session.record("Rename", function()
+		for index, change in changes do
+			if not replace(change, change.before, change.after) then
+				refused = change
+				for back = index - 1, 1, -1 do
+					replace(changes[back], changes[back].after, changes[back].before)
+				end
+				return false
+			end
+		end
+		return true
+	end, name)
+	if refused then
+		return nil, `{Paths.of(refused.target)} can't be changed. Somebody else may be editing it.`
+	end
+	remember(self, { name = name, changes = changes })
+	local targets = {}
+	for _, change in changes do
+		targets[change.target] = true
+	end
+	local ok, problem = pcall(self.update, self, targets)
+	return #edits, if ok then nil else problem
+end
+
 -- Moves one batch of changes back (or forward again). Scripts that were edited since keep their edits, and can be
 -- tried again later. `step` is the name of the new step in Studio's history, if there should be one.
 -- Returns how many changes were moved, how many there were, and what went wrong afterwards.
@@ -3254,8 +3673,8 @@ local function move(self: Session, back: boolean, name: string?, step: string?):
 				expected, text = change.before, change.after
 			end
 			-- The person may have been faster, with Undo in the script itself.
-			local now = Scanner.read(change.target)
-			local isMoved = now == text or replaceSource(change.target, expected, text)
+			local now = readNow(change)
+			local isMoved = now == text or replace(change, expected, text)
 			isEdited = isEdited or (not isMoved and now ~= expected)
 			local list = if isMoved then moved else left
 			table.insert(list, if back then 1 else #list + 1, change)
@@ -5311,6 +5730,11 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		controls.quiet("Ignore", buttons, 3, function()
 			actions.ignore({ finding })
 		end, "Hides this problem in this game. You can get it back.")
+		if finding.script and not finding.measured then
+			controls.quiet("This is wrong", buttons, 4, function()
+				actions.callWrong(finding)
+			end, "Hides it too, and remembers it on this computer. On the page Project you can copy all of these as text, to tell the makers of this plugin.")
+		end
 	end
 
 	local function askToIgnore(findings: { any }, title: string)
@@ -5978,6 +6402,700 @@ end
 return ProblemsPage
 end)()
 
+local ProjectPageModule = (function()
+-- The page to look around the game: search for something, see where it is used and what a change would do. Everything it
+-- says comes from the checker program, one question for each step.
+
+local History = HistoryModule
+local Report = ReportModule
+
+local ProjectPage = {}
+
+-- Of any list. The rest is only built when somebody asks for it.
+local ROWS_SHOWN = 20
+local DAYS_SHOWN = 5
+local STEPS_BACK = 50
+-- The words that the program uses for how sure it is.
+local SURE = {
+	{ name = "exact", title = "Uses it" },
+	{ name = "worked out", title = "Uses it, worked out from other lines" },
+	{ name = "possible", title = "May use it" },
+	{ name = "can't be followed", title = "Can't be followed" },
+}
+local DOES = {
+	["defines"] = "It is made here",
+	["loads"] = "Loads it",
+	["reads"] = "Reads it",
+	["writes"] = "Changes it",
+	["calls"] = "Calls it",
+	["listens"] = "Waits for it",
+	["goes through"] = "Goes through it",
+}
+local FILTERS = {
+	{ name = "Scripts", fits = function(one: any): boolean
+		return one.script ~= nil and one.kind == "thing"
+	end },
+	{ name = "In modules", fits = function(one: any): boolean
+		return one.kind == "field"
+	end },
+	{ name = "Other things", fits = function(one: any): boolean
+		return one.script == nil and one.kind == "thing"
+	end },
+	{ name = "Attributes and tags", fits = function(one: any): boolean
+		return one.kind == "attribute" or one.kind == "tag" or one.kind == "shared"
+	end },
+}
+-- What can be asked about each kind of thing. The names are those of sharp-luau/src/server/questions.rs.
+local CHANGES: { [string]: { string } } = {
+	thing = { "rename", "move", "delete" },
+	field = { "rename", "parameters", "remove", "value" },
+	attribute = { "rename" },
+	shared = { "value" },
+	at = { "rename" },
+}
+local CHANGE_WORDS = { rename = "Another name", move = "Another place", delete = "Delete it", parameters = "Other parameters", remove = "Take it out", value = "Another value" }
+
+local function trim(text: string): string
+	return (string.gsub(text, "^%s*(.-)%s*$", "%1"))
+end
+local function several(count: number, one: string, many: string): string
+	return `{count} {if count == 1 then one else many}`
+end
+
+-- `actions` is Window.Actions, and `say` shows a message at the top of the window.
+function ProjectPage.new(page: any, look: any, controls: any, actions: any, say: (text: string, kind: string?) -> ())
+	local self = {}
+	local view: any = nil
+	-- What the person looks at: something in the game, with the program's name for it, or nil for the search.
+	local here: any = nil
+	local before: { any } = {}
+	local limit: { [string]: number } = {} -- How many rows of each list are shown.
+	local asked, isOutdated = 0, false
+	local notice: any = nil
+	local render, go
+
+	local start = controls.area(page, 1, 12)
+	local detail = controls.area(page, 2, 12)
+
+	-- Asks the program, and calls `use` with the answer, unless the person went on to something else.
+	local function ask(path: string, question: any, use: (any) -> ())
+		asked += 1
+		local this = asked
+		local wasOutdated = isOutdated
+		local answer = actions.ask(path, question)
+		-- These two say everything that the page shows at first. Others were asked about a page that is there already.
+		isOutdated = if path == "/uses" or path == "/around" then false else isOutdated or wasOutdated
+		if notice then
+			notice.Visible = isOutdated
+		end
+		if this == asked and answer then
+			use(answer)
+		end
+	end
+
+	-- Shows the first rows of a list, and a button for more. `key` is the name of the list.
+	local function rows(key: string, list: { any }, parent: any, order: number, add: (one: any, area: any) -> ())
+		local area = controls.area(parent, order, 6)
+		local function fill(from: number)
+			local most = limit[key] or ROWS_SHOWN
+			for index = from, math.min(#list, most) do
+				local row = controls.area(area, index, 2)
+				add(list[index], row)
+			end
+			if #list > most then
+				local more
+				more = controls.button(`Show more ({#list - most} left)`, "button", area, most + 1, function()
+					look.remove(more)
+					limit[key] = most + ROWS_SHOWN
+					fill(most + 1)
+					controls.redraw(area)
+				end)
+			end
+		end
+		fill(1)
+	end
+	local function openLink(one: any, parent: any, order: number)
+		controls.link(Report.placeText(one), parent, order, function()
+			actions.open(one)
+		end, if one.line then "Open the script at this line" else "Select it in the Explorer")
+	end
+	local function addLink(one: any, row: any)
+		openLink(one, row, 1)
+	end
+	-- One place in a script, with its line and what is said about it.
+	local function addPlace(one: any, row: any)
+		openLink(one, row, 1)
+		if one.code then
+			controls.code(one.code, row, 2)
+		end
+		for index, text in { one.says or DOES[one.does] or "", one.why or "" } do
+			if text ~= "" then
+				controls.small(text, row, 2 + index)
+			end
+		end
+	end
+	local function addList(title: string, list: { any }, parent: any, order: number, add: ((any, any) -> ())?)
+		if #list == 0 then
+			return
+		end
+		local area = controls.area(parent, order, 6)
+		controls.title(`{title} ({#list})`, area, 1, "text")
+		rows(title, list, area, 2, add or addPlace)
+	end
+	-- A script that leads on to its own page.
+	local function addScript(one: any, row: any)
+		controls.link(one.where, row, 1, function()
+			go({ about = { kind = "thing", id = one.script }, script = one.script, name = string.match(one.where, "[^.]+$") or one.where, where = one.where, target = one.target })
+		end, "Look at this script")
+		if one.sure == "possible" then
+			controls.small("Only maybe", row, 2)
+		end
+	end
+	local function addUnread(answer: any, parent: any, order: number)
+		addList("These scripts can't be read, so nobody knows what they use", answer.unread, parent, order, addLink)
+	end
+
+	-- The search ------------------------------------------------------------------------
+
+	local intro = controls.card(start, 1, 8)
+	controls.title("Look around your game", intro, 1)
+	controls.text("Search for a script, a function in a module, a folder, an attribute or a tag. Then you see where it is used, and what a change would break.", intro, 2)
+	local searchBox = controls.input(intro, 3, "Shop.buy, for example")
+	local tools = controls.area(intro, 4, 8, true)
+	controls.button("What my cursor is on", "button", tools, 1, function()
+		local about = actions.atCursor()
+		if about then
+			go({ about = about, isAt = true })
+		end
+	end, "Click on a name in a script first, then press this")
+	local chips = controls.area(intro, 5, 6, true)
+	local results = controls.area(intro, 6, 6)
+	local found: any, filter: any = nil, nil
+	local function showFound()
+		look.clear(chips)
+		look.clear(results)
+		chips.Visible = found ~= nil
+		if not found then
+			return
+		end
+		local function chip(name: string, order: number, one: any)
+			controls.chip(name, chips, order, filter == one, nil, function()
+				filter = one
+				showFound()
+			end)
+		end
+		chip("All", 1, nil)
+		for index, one in FILTERS do
+			chip(one.name, 1 + index, one)
+		end
+		local list = {}
+		for _, one in found.found do
+			if not filter or filter.fits(one) then
+				table.insert(list, one)
+			end
+		end
+		if #list == 0 then
+			controls.text("Nothing like that is in your game.", results, 1, "dim")
+		end
+		rows("found", list, results, 2, function(one, row)
+			controls.link(one.name, row, 1, function()
+				local about = { kind = one.kind, id = one.id, script = one.script, path = one.path }
+				if one.kind ~= "thing" and one.kind ~= "field" then
+					about.name = one.name
+				end
+				go({ about = about, script = if one.kind == "thing" then one.script else nil, name = one.name, where = one.where, target = one.target, isFunction = one.class == "function", parameters = one.parameters })
+			end)
+			controls.small(if one.where == "" or one.where == one.name then one.class else `{one.class} in {one.where}`, row, 2)
+		end)
+		if found.more > 0 then
+			controls.small(`And {found.more} more. A longer word finds less.`, results, 3)
+		end
+		controls.redraw(results)
+	end
+	local lastTyped = 0
+	local function search()
+		limit.found = nil
+		ask("/find", { text = searchBox.Text }, function(answer)
+			found = answer
+			showFound()
+		end)
+	end
+	searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+		lastTyped += 1
+		local this = lastTyped
+		-- Not for each letter of a word.
+		task.delay(0.3, function()
+			if this == lastTyped and view then
+				search()
+			end
+		end)
+	end)
+	controls.button("Show all scripts", "button", tools, 2, function()
+		lastTyped += 1
+		searchBox.Text = ""
+		lastTyped += 1
+		search()
+	end)
+
+	-- Tidying up ------------------------------------------------------------------------
+
+	local tidy = controls.card(start, 2, 8)
+	controls.title("What nobody needs any more", tidy, 1)
+	controls.text("Scripts without code, and modules that nothing we can see uses. Nothing is taken away by itself.", tidy, 2)
+	local leftovers
+	controls.button("Look for it", "button", tidy, 3, function()
+		ask("/tidy", {}, function(answer)
+			look.clear(leftovers)
+			addList("Scripts without code", answer.empty, leftovers, 1, addLink)
+			addList("Modules that nothing we can see uses", answer.unused, leftovers, 2, addScript)
+			addList("Scripts that still have their first name", answer.plain, leftovers, 3, addLink)
+			if answer.picks > 0 then
+				controls.text(`Your scripts load modules by names that are only known while the game runs ({several(answer.picks, "place", "places")}). So nobody can say which modules aren't used.`, leftovers, 4)
+			elseif #answer.empty + #answer.unused + #answer.plain == 0 then
+				controls.text("There is nothing to tidy up.", leftovers, 4)
+			elseif #answer.unused > 0 then
+				controls.small("A module can still be used by something outside of this game, such as a plugin or another place.", leftovers, 4)
+			end
+			addUnread(answer, leftovers, 5)
+			controls.redraw(leftovers)
+		end)
+	end)
+	leftovers = controls.area(tidy, 4, 12)
+
+	-- How the game develops ----------------------------------------------------------------
+
+	local story = controls.card(start, 3, 8)
+	local isOpen: { [string]: boolean } = {}
+	local daysShown = DAYS_SHOWN
+	local wrongBox: any = nil
+	local renderStory
+	local function toggle(text: string, key: string, parent: any, order: number)
+		controls.quiet(`{if isOpen[key] then "▼" else "▶"} {text}`, parent, order, function()
+			isOpen[key] = not isOpen[key]
+			renderStory()
+		end)
+	end
+	local function addNamed(list: { any }, left: number, titles: any, parent: any, order: number)
+		local area = controls.area(parent, order, 4)
+		for index, one in list do
+			controls.small(`{if one.back then "Came back: " else ""}{titles[one.rule] or one.rule}. {one.where}`, area, index)
+		end
+		if left > 0 then
+			controls.small(`And {left} more, whose names weren't kept.`, area, #list + 1)
+		end
+	end
+	local function addDay(history: any, index: number, parent: any, order: number)
+		local day = history.days[index]
+		local area = controls.area(parent, order, 4)
+		controls.divider(area, 0)
+		controls.title(day.day, area, 1, "text")
+		local count = History.count(day)
+		toggle(`{several(count, "problem", "problems")} in {several(day.scripts, "script", "scripts")}`, day.day .. " all", area, 2)
+		if isOpen[day.day .. " all"] then
+			local list = controls.area(area, 3, 4)
+			for place, label in Report.LABELS do
+				local names = {}
+				for rule in day.kinds[label.name] or {} do
+					table.insert(names, rule)
+				end
+				table.sort(names)
+				for at, rule in names do
+					controls.small(`{label.name}: {history.titles[rule] or rule} ({day.kinds[label.name][rule]})`, list, place * 1000 + at)
+				end
+			end
+			if index == #history.days then
+				controls.quiet("Show the list", list, 100_000, function()
+					actions.goTo("Problems")
+				end)
+			end
+		end
+		for place, part in { { "came", "new" }, { "went", "gone" } } do
+			local list, left = day[part[1]], day.left[part[1]]
+			if #list + left > 0 then
+				toggle(`{#list + left} {part[2]}`, `{day.day} {part[1]}`, area, 2 + place * 2)
+				if isOpen[`{day.day} {part[1]}`] then
+					addNamed(list, left, history.titles, area, 3 + place * 2)
+				end
+			end
+		end
+		local reason = History.reason(history, index)
+		if reason then
+			controls.text(reason, area, 10)
+		end
+	end
+	function renderStory()
+		look.clear(story)
+		wrongBox = nil
+		controls.title("How your game develops", story, 1)
+		local history, isOn = actions.getHistory(), actions.getSetting("history")
+		if not isOn then
+			controls.text("The plugin can keep a short summary of each day: how many problems there were, and which came and went. It stays on this computer.", story, 2)
+			controls.button("Keep a summary of each day (new)", "button", story, 3, function()
+				actions.setSetting("history", true)
+				renderStory()
+				say("The next check writes the first one.", "success")
+			end)
+		elseif #history.days == 0 then
+			controls.text("The next check writes the first summary.", story, 2, "dim")
+		end
+		local first = math.max(1, #history.days - daysShown + 1)
+		for index = #history.days, first, -1 do
+			addDay(history, index, story, 10 + #history.days - index)
+		end
+		if first > 1 then
+			controls.button(`Show more ({first - 1} left)`, "button", story, 1000, function()
+				daysShown += DAYS_SHOWN
+				renderStory()
+			end)
+		end
+		local row = controls.area(story, 1001, 14, true)
+		if #history.wrong > 0 then
+			controls.quiet(`Copy what I called wrong ({#history.wrong})`, row, 1, function()
+				wrongBox = wrongBox or controls.box(story, 1002)
+				controls.selectAll(wrongBox, History.wrongText(history))
+				say("Press Ctrl+C (Cmd+C on Mac). It has one line of code for each of them, so look at it before you send it to somebody.")
+			end, "To tell the makers of this plugin. Nothing is sent by itself.")
+		end
+		if #history.days > 0 or #history.wrong > 0 then
+			controls.quiet("Delete all of it", row, 2, function()
+				controls.ask("Delete how this game developed?", "All summaries, what you called wrong, and the numbers of your playtests are deleted from this computer. This can't be undone.", "Yes, delete it", function()
+					actions.forgetHistory()
+					renderStory()
+				end)
+			end)
+		end
+		row.Visible = #history.days > 0 or #history.wrong > 0
+	end
+
+	-- One thing ------------------------------------------------------------------------------
+
+	local function addEffect(answer: any, parent: any)
+		local breaks, others = {}, {}
+		for _, hit in answer.hits do
+			table.insert(if hit.fails then breaks else others, hit)
+		end
+		local unknown = #answer.unclear + #answer.unread + answer.elsewhere
+		if #answer.hits == 0 then
+			controls.text(if unknown > 0 then "Nothing breaks that we can see, but some places can't be followed." else "Nothing breaks that we can see.", parent, 1)
+		end
+		addList("This would fail", breaks, parent, 2)
+		addList("This would get something else", others, parent, 3)
+		addList("These lines use what the ones above get", answer.follows, parent, 4)
+		addList("Nobody can say what happens here", answer.unclear, parent, 5)
+		if answer.elsewhere > 0 then
+			controls.text(`{several(answer.elsewhere, "place looks", "places look")} something up by a name that is only known while the game runs.`, parent, 6)
+		end
+		if answer.effect and #answer.effect.new > 0 then
+			addList("New problems that a check would find", answer.effect.new, parent, 7, function(one, row)
+				openLink(one, row, 1)
+				controls.small(`{one.label}: {one.title}`, row, 2)
+			end)
+		end
+		addList("These scripts need one of the scripts above", answer.behind, parent, 8, addScript)
+		addUnread(answer, parent, 9)
+		controls.small("This was tried on a copy. Nothing in your game changed.", parent, 10)
+	end
+	-- Shows what a new name would change, and does it if the person wants that.
+	local function addRename(to: string, plan: any, parent: any)
+		if plan.why then
+			controls.text(`It can't be renamed safely. {plan.why}`, parent, 1)
+			addList("In the way", plan.unclear or {}, parent, 2)
+			return
+		end
+		local count, places = 0, {}
+		for _, one in plan.edits do
+			local lines = string.split(actions.readSource(one.target) or "", "\n")
+			local isShown: { [number]: boolean } = {}
+			for _, edit in one.edits do
+				count += 1
+				if not isShown[edit.line] then
+					isShown[edit.line] = true
+					table.insert(places, { target = one.target, where = one.where, twin = one.twin, line = edit.line, code = trim(lines[edit.line] or "") })
+				end
+			end
+		end
+		controls.text(`{several(count, "place", "places")} in {several(#plan.edits, "script", "scripts")} would get the name "{to}".`, parent, 1)
+		rows("rename", places, parent, 2, addPlace)
+		if plan.elsewhere > 0 then
+			controls.text(`{several(plan.elsewhere, "place looks", "places look")} something up by a name that is only known while the game runs. No script has the old name as text, so these most likely mean something else.`, parent, 3)
+		end
+		if actions.getSetting("rename") then
+			controls.button("Rename it everywhere", "main", parent, 4, function()
+				local about, target = here.about, here.target
+				if actions.rename(plan, if about.kind == "thing" then target else nil, to) then
+					-- The old name leads nowhere now.
+					before = {}
+					go(nil)
+				end
+			end, "Changes all of these at once. You can undo it.")
+		else
+			controls.small('The plugin can do this for you: turn on "Offer to rename things in all scripts" in Settings.', parent, 4)
+		end
+	end
+
+	local function renderChanges(card: any)
+		local about = here.about
+		local names = CHANGES[about.kind]
+		if not names then
+			return
+		end
+		controls.title("What would a change do?", card, 1)
+		local choices, form, outcome = controls.area(card, 2, 6, true), controls.area(card, 3, 6), controls.area(card, 4, 12)
+		local chosen: string? = nil
+		local function tryOut(change: any)
+			change.about = about
+			ask("/impact", { change = change }, function(answer)
+				look.clear(outcome)
+				addEffect(answer, outcome)
+				controls.redraw(outcome)
+			end)
+		end
+		local function tryName(to: string)
+			if to == "" then
+				say("Write the new name first.")
+				return
+			end
+			look.clear(outcome)
+			-- An attribute is changed in the Properties window, but what that would do can be said.
+			if about.kind == "attribute" then
+				tryOut({ kind = "rename", to = to })
+				return
+			end
+			ask("/rename", { about = about, to = to }, function(plan)
+				local first = controls.area(outcome, 1, 8)
+				addRename(to, plan, first)
+				controls.redraw(outcome)
+				if about.kind ~= "thing" then
+					return
+				end
+				ask("/impact", { change = { kind = "rename", about = about, to = to } }, function(answer)
+					local second = controls.area(outcome, 2, 12)
+					controls.title("If only the thing itself gets the new name", second, 0, "text")
+					addEffect(answer, second)
+				end)
+			end)
+		end
+		local renderChoices
+		local function choose(kind: string)
+			chosen = kind
+			renderChoices()
+			look.clear(form)
+			look.clear(outcome)
+			if kind == "rename" or kind == "parameters" then
+				local box = controls.input(form, 1, if kind == "rename" then "The new name" else "All parameters, like: player, item, count")
+				local isMethod = false
+				if kind == "parameters" and here.parameters then
+					local parameters = table.clone(here.parameters)
+					-- The one that nobody writes.
+					if parameters[1] == "self" then
+						isMethod = true
+						table.remove(parameters, 1)
+					end
+					box.Text = table.concat(parameters, ", ")
+				end
+				controls.button("See what it does", "main", form, 2, function()
+					if kind == "rename" then
+						tryName(trim(box.Text))
+						return
+					end
+					local parameters = {}
+					for part in string.gmatch(box.Text, "[^,%s]+") do
+						table.insert(parameters, part)
+					end
+					tryOut({ kind = kind, parameters = parameters, method = isMethod })
+				end)
+				box:CaptureFocus()
+			elseif kind == "move" then
+				controls.text("Select the new place in the Explorer, then press the button.", form, 1)
+				controls.button("See what it does", "main", form, 2, function()
+					local place = actions.selectedPlace()
+					if place then
+						tryOut({ kind = kind, into = place.names, id = place.id })
+					end
+				end)
+			else
+				tryOut({ kind = kind })
+			end
+		end
+		function renderChoices()
+			look.clear(choices)
+			for index, name in names do
+				if name ~= "parameters" or here.isFunction then
+					controls.chip(CHANGE_WORDS[name], choices, index, chosen == name, nil, function()
+						choose(name)
+					end)
+				end
+			end
+		end
+		renderChoices()
+	end
+
+	local function renderAround(answer: any, needs: any, gives: any)
+		addList("Needs", answer.needs, needs, 1, addScript)
+		addList("Is needed by", answer.neededBy, needs, 2, addScript)
+		if #answer.needs + #answer.neededBy == 0 then
+			controls.text("No other script that we can see needs it, and it needs none.", needs, 1, "dim")
+		end
+		if answer.picks > 0 then
+			controls.small(`Your scripts also load modules by names that are only known while the game runs ({several(answer.picks, "place", "places")}). These can need it too.`, needs, 3)
+		end
+		gives.Visible = #answer.gives > 0
+		addList("What it gives to others", answer.gives, gives, 1, function(one, row)
+			local parameters = if one.parameters then `({table.concat(one.parameters, ", ")})` else ""
+			local module = here
+			controls.link(one.name .. parameters, row, 1, function()
+				go({ about = { kind = "field", script = module.script, path = { one.name } }, name = `{module.name}.{one.name}`, where = module.where, target = module.target, line = one.line, isFunction = one["function"], parameters = one.parameters })
+			end)
+		end)
+	end
+
+	local function renderUses(answer: any, card: any)
+		controls.title("Where it is used", card, 1)
+		local count = 0
+		for index, sure in SURE do
+			local list = {}
+			for _, place in answer.places do
+				if place.sure == sure.name then
+					table.insert(list, place)
+				end
+			end
+			count += #list
+			addList(sure.title, list, card, 1 + index)
+		end
+		if count == 0 then
+			controls.text("Nothing that we can see uses it.", card, 2, "dim")
+		end
+		if answer.elsewhere > 0 then
+			controls.text(`{several(answer.elsewhere, "place looks", "places look")} something up by a name that is only known while the game runs. These may use it too.`, card, 10)
+		end
+		addUnread(answer, card, 11)
+	end
+
+	function render()
+		start.Visible, detail.Visible = here == nil, here ~= nil
+		look.clear(detail)
+		notice = nil
+		if not here then
+			renderStory()
+			return
+		end
+		local this = here
+		local top = controls.area(detail, 1, 6)
+		local row = controls.area(top, 1, 14, true)
+		controls.quiet("Back", row, 1, function()
+			here = table.remove(before)
+			render()
+		end)
+		if #before > 0 then
+			controls.quiet("New search", row, 2, function()
+				before = {}
+				go(nil)
+			end)
+		end
+		isOutdated = false
+		notice = controls.quiet("Your game changed since. Look again", row, 3, render)
+		notice.Visible = false
+		local title = controls.title(this.name or "Looking...", top, 2, "head")
+		local where = controls.area(top, 3, 0)
+		local function showWhere()
+			look.clear(where)
+			if this.target and this.where and this.where ~= "" then
+				openLink(this, where, 1)
+			end
+		end
+		showWhere()
+		local needs, gives = controls.card(detail, 2, 12), controls.card(detail, 3, 8)
+		needs.Visible, gives.Visible = false, false
+		local uses, changes = controls.card(detail, 4, 12), controls.card(detail, 5, 8)
+		uses.Visible, changes.Visible = false, CHANGES[this.about.kind] ~= nil and not this.isAt
+		if changes.Visible then
+			renderChanges(changes)
+		end
+		local function askUses()
+			ask("/uses", { about = this.about }, function(answer)
+				if this.isAt then
+					-- Now it is known what the cursor was on.
+					this.about, this.name, this.isAt = answer.about, answer.name, nil
+					this.where, this.target = answer.name, answer.about.target
+					this.script = if answer.about.kind == "thing" and answer.about.target and answer.about.target:IsA("LuaSourceContainer") then answer.about.id else nil
+					for _, place in answer.places do
+						if place.does == "defines" and this.about.kind ~= "thing" then
+							this.where, this.target, this.line = place.where, place.target, place.line
+							break
+						end
+					end
+					showWhere()
+					title.Text = answer.name
+					if CHANGES[this.about.kind] then
+						changes.Visible = true
+						renderChanges(changes)
+					end
+					if this.about.kind == "field" and #this.about.path == 1 then
+						-- Only the module knows the parameters.
+						task.spawn(ask, "/around", { script = this.about.script }, function(module)
+							for _, one in module.gives do
+								if one.name == this.about.path[1] and one["function"] then
+									this.isFunction, this.parameters = true, one.parameters
+									look.clear(changes)
+									renderChanges(changes)
+								end
+							end
+						end)
+					end
+				end
+				uses.Visible = true
+				renderUses(answer, uses)
+				controls.redraw(detail)
+			end)
+		end
+		if this.script then
+			ask("/around", { script = this.script }, function(answer)
+				needs.Visible = true
+				renderAround(answer, needs, gives)
+				askUses()
+			end)
+		else
+			askUses()
+		end
+	end
+
+	-- Shows something, or the search. Back leads to where the person was.
+	function go(new: any)
+		if here and new then
+			table.insert(before, here)
+			if #before > STEPS_BACK then
+				table.remove(before, 1)
+			end
+		end
+		here = new
+		limit = { found = limit.found }
+		page.Parent.Parent.CanvasPosition = Vector2.zero
+		render()
+	end
+
+	-- A new list of problems. What this page shows was asked before, so it says that it is older.
+	local revision = nil
+	function self.show(new: any)
+		view = new
+		if new.revision ~= revision then
+			revision = new.revision
+			isOutdated = here ~= nil
+			if notice and here then
+				notice.Visible = true
+			end
+		end
+		if not here then
+			renderStory()
+		end
+	end
+	render()
+
+	return self
+end
+
+return ProjectPage
+end)()
+
 local SettingsPageModule = (function()
 -- The page with the settings, in groups of things that belong together.
 
@@ -6107,7 +7225,14 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	controls.text("Code that nothing uses or reaches, old functions, lines that look like a small mistake, and code that can be written in a simpler way. They come last on the list, and don't count as problems.", tidy, 2)
 	addSwitches({ { name = "hints", text = "Also show what I could tidy up" } }, tidy)
 
-	local own = section("Rules for this game", 5)
+	local project = section("Project", 5)
+	controls.text("For the page Project, where you see what is used where.", project, 2)
+	addSwitches({
+		{ name = "rename", text = "Offer to rename things in all scripts (new)" },
+		{ name = "history", text = "Keep a short summary of each day (new)" },
+	}, project)
+
+	local own = section("Rules for this game", 6)
 	controls.text("What you set here counts only in this game, and comes after everything else. A problem always keeps its own label.", own, 2)
 	local profiles = controls.area(own, 3, 6, true)
 	local profileSays = controls.small("", own, 4)
@@ -6169,7 +7294,7 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	end
 	table.insert(refreshers, showOwn)
 
-	local window = section("This window", 6)
+	local window = section("This window", 7)
 	controls.text("Text size", window, 2)
 	local sizes = controls.area(window, 3, 6, true)
 	local function showSizes()
@@ -6186,10 +7311,10 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	addSwitches(WINDOW, window)
 	controls.small("The colours follow the theme that you chose for Studio.", window, 20)
 
-	local hidden = section("Hidden problems", 7)
+	local hidden = section("Hidden problems", 8)
 	local hiddenList = controls.area(hidden, 2, 6)
 
-	local move = section("On another computer", 8)
+	local move = section("On another computer", 9)
 	controls.text("Settings, the rules for this game, saved searches and what you ignored in it, as text.", move, 2)
 	local settingsBox, pasteArea, pasteBox
 	local row = controls.area(move, 3, 8, true)
@@ -6275,6 +7400,7 @@ local TROUBLE = {
 	{ "It says the checker program isn't running", "Open ChatRuleChecker.exe on your computer and leave it open while you use Studio. Then check again." },
 	{ "A script couldn't be read", "It is locked, or too large to send. Everything else was checked." },
 	{ "A problem isn't really a problem", "Press Ignore under it. If it's the whole check that doesn't fit your game, press Turn this check off." },
+	{ "You want to know what a change breaks", "Open the page Project and search for the script or the function. It shows where it is used, and tries the change on a copy." },
 	{ "A fix did something wrong", "Press Undo last fix on the page with the problems. What you typed yourself after the fix is never overwritten." },
 }
 local SEARCHES = {
@@ -6339,13 +7465,14 @@ local Report = ReportModule
 local HelpPage = HelpPageModule
 local Look = LookModule
 local ProblemsPage = ProblemsPageModule
+local ProjectPage = ProjectPageModule
 local SettingsPage = SettingsPageModule
 
 local Window = {}
 
 -- From this width on, the main button stands next to the pages. Lines of text don't get longer than PAGE_WIDTH.
 -- Under TIGHT the names of the pages come closer together, to stay on one line.
-local WIDE, PAGE_WIDTH, TIGHT = 460, 680, 250
+local WIDE, PAGE_WIDTH, TIGHT = 520, 680, 320
 local EDGE = 12
 
 -- What the window asks the plugin to do.
@@ -6381,6 +7508,14 @@ type Actions = {
 	getPlan: () -> any,
 	setPlan: (plan: any) -> (),
 	forgetPlaytests: () -> (),
+	ask: (path: string, question: any) -> any, -- What the checker program answers, or nil if it couldn't. See Program.question.
+	atCursor: () -> any, -- What the cursor in the script is on, for such a question.
+	selectedPlace: () -> any, -- The same about what is selected in the Explorer, with its names.
+	readSource: (target: any) -> string?,
+	rename: (plan: any, thing: any, to: string) -> boolean, -- Whether it was done.
+	callWrong: (finding: any) -> (),
+	getHistory: () -> any, -- See History.
+	forgetHistory: () -> (),
 }
 -- `off` has the checks that are turned off, `views` the saved searches, and `note` a few words about this update.
 type View = {
@@ -6395,6 +7530,7 @@ type View = {
 	note: string?,
 	own: any, -- What the settings of the game did, if there are some.
 	hidden: { { what: string, count: number } }, -- What the person hides of what matters most.
+	revision: number, -- Goes up when the game changes.
 	tellsNew: boolean?, -- Whether the note names the problems that weren't there before.
 }
 
@@ -6532,7 +7668,11 @@ function Window.new(widget: any, cleaner: any, given: Actions)
 		controls.ask("Show ignored problems again?", `Everything that you ignored in this game comes back to the list: {count}.`, "Show them", given.showIgnored)
 	end
 
-	local makers = { Problems = ProblemsPage, Settings = SettingsPage, Help = HelpPage }
+	function actions.goTo(name: string)
+		self.go(name)
+	end
+
+	local makers = { Problems = ProblemsPage, Project = ProjectPage, Settings = SettingsPage, Help = HelpPage }
 	local paddings: { any } = {}
 	function placeSides()
 		local width = root.AbsoluteSize.X
@@ -6576,7 +7716,7 @@ function Window.new(widget: any, cleaner: any, given: Actions)
 
 	function renderTabs()
 		look.clear(tabs)
-		for order, name in { "Problems", "Settings", "Help" } do
+		for order, name in { "Problems", "Project", "Settings", "Help" } do
 			local isOn = name == current
 			local problems = if name == "Problems" and view then Report.problems(view.shown) else 0
 			local count = if problems > 0 and not isTight then ` ({problems})` else ""
@@ -6590,7 +7730,7 @@ function Window.new(widget: any, cleaner: any, given: Actions)
 			look.size(tab, if isTight then "small" else "text")
 		end
 	end
-	-- Opens "Problems", "Settings" or "Help".
+	-- Opens "Problems", "Project", "Settings" or "Help".
 	function self.go(name: string)
 		controls.hideTip()
 		current = name
@@ -6691,6 +7831,7 @@ local ScriptEditorService = game:GetService("ScriptEditorService")
 local Selection = game:GetService("Selection")
 
 local Cleaner = CleanerModule
+local History = HistoryModule
 local Paths = PathsModule
 local Playtest = PlaytestModule
 local Program = ProgramModule
@@ -6712,6 +7853,8 @@ local LOOK_EVERY, LOOK_SHARE = 3, 10
 -- What makes a model that was just added worth a warning.
 local MODEL_LABELS = { ["Hidden code"] = true, ["Hackable"] = true }
 local MOST_MODELS = 5
+-- How often the summary of the day is written while the person works. Each check that they ask for writes it too.
+local SECONDS_PER_SUMMARY = 300
 
 -- A plugin that isn't from the store can only show pictures that come with Studio.
 local ICON = "rbxasset://textures/ui/LegacyRbxGui/popup_greenCheckCircle.png"
@@ -6852,6 +7995,23 @@ local function patience(): number
 	return wait
 end
 
+local nextSummary = 0
+-- Writes the summary of today, if the person wants one.
+local function summarize()
+	if not settingsStore:get("history") or session:isEmpty() or isQuiet and os.clock() < nextSummary then
+		return
+	end
+	nextSummary = os.clock() + SECONDS_PER_SUMMARY
+	settingsStore:loadHistory()
+	local wishes = session.wishes
+	-- The settings of a game can be long, and only have to be told apart.
+	local ways = Settings.code(`{VERSION} {wishes.interpreter} {wishes.ways} {wishes.settings}`)
+	History.add(settingsStore.history, os.date("%Y-%m-%d") :: string, session.findings, session.scripts, function(finding)
+		return settingsStore:isOff(finding.rule) or isIgnored(finding)
+	end, ways, Settings.code)
+	settingsStore:keepHistory()
+end
+
 -- Shows the list as it is now. `text` is the answer to what the person clicked, and `offer` something to do about it.
 -- An update that nobody asked for has only a note, so that it doesn't wipe an answer.
 local function show(text: string?, kind: string?, offer: any?, note: string?)
@@ -6874,7 +8034,8 @@ local function show(text: string?, kind: string?, offer: any?, note: string?)
 	for _, finding in if session.changes then session.changes.solved else {} do
 		solved += if settingsStore:isOff(finding.rule) or isIgnored(finding) then 0 else 1
 	end
-	window.show({ shown = shown, solved = solved, gaps = Report.gaps(session.gaps, session.findings), calls = session.calls, ignored = ignored, undo = #session.done, redo = #session.undone, off = off, views = settingsStore.views, scripts = session.scripts, unread = session.unread, own = session.own, hidden = hidden, note = note, tellsNew = isQuiet })
+	summarize()
+	window.show({ revision = session.revision, shown = shown, solved = solved, gaps = Report.gaps(session.gaps, session.findings), calls = session.calls, ignored = ignored, undo = #session.done, redo = #session.undone, off = off, views = settingsStore.views, scripts = session.scripts, unread = session.unread, own = session.own, hidden = hidden, note = note, tellsNew = isQuiet })
 	if text then
 		window.say(text, kind, offer)
 	elseif not isQuiet then
@@ -7245,6 +8406,86 @@ window = Window.new(widget, cleaner, {
 	end,
 	forgetPlaytests = function()
 		settingsStore:forgetPlaytests()
+	end,
+	ask = function(path, question)
+		local answer = nil
+		run(function()
+			if isPlaying() then
+				return
+			end
+			local new, updated = session:ask(path, question, newBreather(SECONDS_PER_STEP))
+			answer = new
+			if updated then
+				show(nil, nil, nil, "Updated.")
+			end
+		end)
+		return answer
+	end,
+	atCursor = function()
+		local target, line, column = nil, 0, 0
+		pcall(function()
+			local StudioService = game:GetService("StudioService")
+			target = StudioService.ActiveScript
+			line, column = ScriptEditorService:FindScriptDocument(target):GetSelectionStart()
+		end)
+		local id = if target then session:numberOf(target) else nil
+		if not id then
+			window.say(if session:isEmpty() then "Check your game first, and try again." else "Open a script and click on a name in it. Then press this again.", "warning")
+			return nil
+		end
+		return { kind = "at", script = id, line = line, column = column }
+	end,
+	selectedPlace = function()
+		local target = Selection:Get()[1]
+		if not target or not target:IsDescendantOf(game) then
+			window.say("Select the new place in the Explorer first, and press this again.", "warning")
+			return nil
+		end
+		local names, at = {}, target
+		while at and at ~= game do
+			table.insert(names, 1, Paths.clean(at.Name))
+			at = at.Parent
+		end
+		return { names = names, id = session:numberOf(target) }
+	end,
+	readSource = Scanner.read,
+	rename = function(plan, thing, to)
+		local isDone = false
+		run(function()
+			if isPlaying() then
+				return
+			end
+			local scripts, problem = session:rename(plan.edits, thing, to)
+			if not scripts then
+				window.say(`Nothing was changed. {problem}`, "warning")
+				return
+			end
+			isDone = true
+			show(if problem then `Renamed. The list of problems is older. {problem}` else `Renamed in {scripts} {if scripts == 1 then "script" else "scripts"}. Playtest your game to make sure it works.`, if problem then "warning" else "success", { text = "Undo", onClick = function()
+				move(true)
+			end })
+		end)
+		return isDone
+	end,
+	callWrong = function(finding)
+		settingsStore:loadHistory()
+		History.addWrong(settingsStore.history, finding, VERSION)
+		settingsStore:keepHistory()
+		local key = Report.exactKey(finding)
+		settingsStore:ignore({ key })
+		show("Hidden and remembered. The page Project can copy it as text.", "success", { text = "Undo", onClick = function()
+			settingsStore:stopIgnoring({ key })
+			settingsStore:loadHistory()
+			table.remove(settingsStore.history.wrong)
+			settingsStore:keepHistory()
+			show()
+		end })
+	end,
+	getHistory = function()
+		return settingsStore.history
+	end,
+	forgetHistory = function()
+		settingsStore:forgetHistory()
 	end,
 })
 cleaner:listen(Selection.SelectionChanged, function()

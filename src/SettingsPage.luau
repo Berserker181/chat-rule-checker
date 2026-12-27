@@ -126,7 +126,14 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	controls.text("Code that nothing uses or reaches, old functions, lines that look like a small mistake, and code that can be written in a simpler way. They come last on the list, and don't count as problems.", tidy, 2)
 	addSwitches({ { name = "hints", text = "Also show what I could tidy up" } }, tidy)
 
-	local own = section("Rules for this game", 5)
+	local project = section("Project", 5)
+	controls.text("For the page Project, where you see what is used where.", project, 2)
+	addSwitches({
+		{ name = "rename", text = "Offer to rename things in all scripts (new)" },
+		{ name = "history", text = "Keep a short summary of each day (new)" },
+	}, project)
+
+	local own = section("Rules for this game", 6)
 	controls.text("What you set here counts only in this game, and comes after everything else. A problem always keeps its own label.", own, 2)
 	local profiles = controls.area(own, 3, 6, true)
 	local profileSays = controls.small("", own, 4)
@@ -188,7 +195,7 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	end
 	table.insert(refreshers, showOwn)
 
-	local window = section("This window", 6)
+	local window = section("This window", 7)
 	controls.text("Text size", window, 2)
 	local sizes = controls.area(window, 3, 6, true)
 	local function showSizes()
@@ -205,10 +212,10 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	addSwitches(WINDOW, window)
 	controls.small("The colours follow the theme that you chose for Studio.", window, 20)
 
-	local hidden = section("Hidden problems", 7)
+	local hidden = section("Hidden problems", 8)
 	local hiddenList = controls.area(hidden, 2, 6)
 
-	local move = section("On another computer", 8)
+	local move = section("On another computer", 9)
 	controls.text("Settings, the rules for this game, saved searches and what you ignored in it, as text.", move, 2)
 	local settingsBox, pasteArea, pasteBox
 	local row = controls.area(move, 3, 8, true)

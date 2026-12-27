@@ -758,7 +758,7 @@ local function newStudio(options: any?): any
 		os = { clock = function()
 			now += studio.clockCost
 			return if studio.realTime then realClock() else elapsed() + process.clock
-		end, time = function() return math.floor(1_800_000_000 + (set.startsAt or 0) + now) end },
+		end, time = function() return math.floor(1_800_000_000 + (set.startsAt or 0) + now) end, date = function(format) return os.date("!" .. format, math.floor(1_800_000_000 + (set.startsAt or 0) + now + (studio.clockSet or 0))) end },
 		elapsedTime = elapsed,
 		DateTime = { now = function() return { UnixTimestampMillis = math.floor((1_800_000_000 + process.start + elapsed()) * 1000) } end },
 		Instance = { new = function(name) return new(name) end },

@@ -8,13 +8,14 @@ local Report = require("./Report")
 local HelpPage = require("./HelpPage")
 local Look = require("./Look")
 local ProblemsPage = require("./ProblemsPage")
+local ProjectPage = require("./ProjectPage")
 local SettingsPage = require("./SettingsPage")
 
 local Window = {}
 
 -- From this width on, the main button stands next to the pages. Lines of text don't get longer than PAGE_WIDTH.
 -- Under TIGHT the names of the pages come closer together, to stay on one line.
-local WIDE, PAGE_WIDTH, TIGHT = 460, 680, 250
+local WIDE, PAGE_WIDTH, TIGHT = 520, 680, 320
 local EDGE = 12
 
 -- What the window asks the plugin to do.
@@ -50,6 +51,14 @@ export type Actions = {
 	getPlan: () -> any,
 	setPlan: (plan: any) -> (),
 	forgetPlaytests: () -> (),
+	ask: (path: string, question: any) -> any, -- What the checker program answers, or nil if it couldn't. See Program.question.
+	atCursor: () -> any, -- What the cursor in the script is on, for such a question.
+	selectedPlace: () -> any, -- The same about what is selected in the Explorer, with its names.
+	readSource: (target: any) -> string?,
+	rename: (plan: any, thing: any, to: string) -> boolean, -- Whether it was done.
+	callWrong: (finding: any) -> (),
+	getHistory: () -> any, -- See History.
+	forgetHistory: () -> (),
 }
 -- `off` has the checks that are turned off, `views` the saved searches, and `note` a few words about this update.
 export type View = {
@@ -64,6 +73,7 @@ export type View = {
 	note: string?,
 	own: any, -- What the settings of the game did, if there are some.
 	hidden: { { what: string, count: number } }, -- What the person hides of what matters most.
+	revision: number, -- Goes up when the game changes.
 	tellsNew: boolean?, -- Whether the note names the problems that weren't there before.
 }
 
@@ -201,7 +211,11 @@ function Window.new(widget: any, cleaner: any, given: Actions)
 		controls.ask("Show ignored problems again?", `Everything that you ignored in this game comes back to the list: {count}.`, "Show them", given.showIgnored)
 	end
 
-	local makers = { Problems = ProblemsPage, Settings = SettingsPage, Help = HelpPage }
+	function actions.goTo(name: string)
+		self.go(name)
+	end
+
+	local makers = { Problems = ProblemsPage, Project = ProjectPage, Settings = SettingsPage, Help = HelpPage }
 	local paddings: { any } = {}
 	function placeSides()
 		local width = root.AbsoluteSize.X
@@ -245,7 +259,7 @@ function Window.new(widget: any, cleaner: any, given: Actions)
 
 	function renderTabs()
 		look.clear(tabs)
-		for order, name in { "Problems", "Settings", "Help" } do
+		for order, name in { "Problems", "Project", "Settings", "Help" } do
 			local isOn = name == current
 			local problems = if name == "Problems" and view then Report.problems(view.shown) else 0
 			local count = if problems > 0 and not isTight then ` ({problems})` else ""
@@ -259,7 +273,7 @@ function Window.new(widget: any, cleaner: any, given: Actions)
 			look.size(tab, if isTight then "small" else "text")
 		end
 	end
-	-- Opens "Problems", "Settings" or "Help".
+	-- Opens "Problems", "Project", "Settings" or "Help".
 	function self.go(name: string)
 		controls.hideTip()
 		current = name

@@ -175,6 +175,14 @@ function Program.describe(check: string, revision: number, script: number): stri
 	return ask("/describe", HttpService:JSONEncode({ check = check, revision = revision, script = script })).text
 end
 
+-- One of the questions about the whole game that was checked: "/find", "/around", "/uses", "/impact", "/rename" or "/tidy".
+-- sharp-luau/src/server/questions.rs says what each one takes and answers.
+function Program.question(check: string, revision: number, count: number, path: string, question: { [string]: any }): any
+	local body = table.clone(question)
+	body.check, body.revision, body.count = check, revision, count
+	return ask(path, HttpService:JSONEncode(body))
+end
+
 -- Forgets a whole check. The program only has room for a few.
 function Program.finish(check: string)
 	ask("/finish", HttpService:JSONEncode({ check = check }))

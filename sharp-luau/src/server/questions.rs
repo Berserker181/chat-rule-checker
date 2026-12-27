@@ -9,7 +9,7 @@
 //! - `{kind: "tag", name}` and `{kind: "shared", name}`, which is `_G.name`
 //! - `{kind: "at", script, line, column}`: whatever stands there. `column` is in bytes, from 1.
 //!
-//! `/find` with `{text}` answers `{found: [about + {name, where, class}], more}`. Without a text these are all scripts.
+//! `/find` with `{text}` answers `{found: [about + {name, where, class, parameters}], more}`. Without a text these are all scripts.
 //! `/around` with `{script}` answers `{needs, neededBy, gives, picks}`. `picks` says how many places in the game load
 //! something that nobody knows before it runs. They can need this script too.
 //! `/uses` with `{about}` answers `{about, name, places, counts: {exact, workedOut, possible, unknown}, elsewhere,
@@ -332,8 +332,7 @@ fn around(check: &mut Check, body: &Json, budget: &Arc<Budget>) -> Answer {
         let mut entry = vec![("name".to_owned(), one.name.as_str().into())];
         entry.extend(one.line.map(|line| ("line".to_owned(), (line as usize).into())));
         entry.push(("function".into(), Json::Bool(one.kinds == FUNCTION)));
-        let params = one.params.as_ref().map(|all| Json::List(all.iter().map(|one| one.as_str().into()).collect()));
-        entry.extend(params.map(|params| ("parameters".to_owned(), params)));
+        entry.extend(parameters(one).map(|all| ("parameters".to_owned(), all)));
         Json::Map(entry)
     };
     Ok(map([
@@ -345,6 +344,10 @@ fn around(check: &mut Check, body: &Json, budget: &Arc<Budget>) -> Answer {
 }
 
 // Searching --------------------------------------------------------------------------------------
+
+fn parameters(one: &Export) -> Option<Json> {
+    one.params.as_ref().map(|all| Json::List(all.iter().map(|one| one.as_str().into()).collect()))
+}
 
 /// The names that stand in quotes after a word such as `SetAttribute(`, or behind `_G.`.
 fn names_after<'s>(source: &'s str, word: &str) -> Vec<&'s str> {
@@ -381,7 +384,9 @@ fn known(check: &mut Check) -> Vec<Known> {
         let mut fields = |table: &Table, path: &[Json]| {
             for field in &table.fields {
                 let path: Vec<Json> = path.iter().cloned().chain([field.name.as_str().into()]).collect();
-                let about = vec![("kind", "field".into()), ("script", one.number.into()), ("path", Json::List(path))];
+                let mut about =
+                    vec![("kind", "field".into()), ("script", one.number.into()), ("path", Json::List(path))];
+                about.extend(parameters(field).map(|all| ("parameters", all)));
                 add(about, &field.name, &place, if field.kinds == FUNCTION { "function" } else { "value" });
             }
         };

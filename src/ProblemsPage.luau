@@ -258,6 +258,11 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		controls.quiet("Ignore", buttons, 3, function()
 			actions.ignore({ finding })
 		end, "Hides this problem in this game. You can get it back.")
+		if finding.script and not finding.measured then
+			controls.quiet("This is wrong", buttons, 4, function()
+				actions.callWrong(finding)
+			end, "Hides it too, and remembers it on this computer. On the page Project you can copy all of these as text, to tell the makers of this plugin.")
+		end
 	end
 
 	local function askToIgnore(findings: { any }, title: string)
