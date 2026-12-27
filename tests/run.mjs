@@ -751,8 +751,10 @@ if (process.env.GITHUB_ACTIONS) {
 	// GitHub shows these on the page of the run, also to people who can't open the log.
 	const escape = (text) => text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
 	for (const { name, status, detail, log } of steps.filter((entry) => entry.status !== "passed")) {
-		const end = log ? readFileSync(resolve(root, log), "utf8").trimEnd().split("\n").slice(-60).join("\n") : "";
-		console.log(`::error title=${status}::${escape(`${name}: ${detail ?? ""}\n${end}`)}`);
+		const lines = log ? readFileSync(resolve(root, log), "utf8").trimEnd().split("\n") : [];
+		// Why a Rust test failed stands where it happened, and that can be far above the end.
+		const why = lines.flatMap((line, index) => (/ panicked at /.test(line) ? lines.slice(index, index + 3) : [])).slice(0, 15);
+		console.log(`::error title=${status}::${escape([`${name}: ${detail ?? ""}`, ...why, ...lines.slice(-60)].join("\n"))}`);
 	}
 }
 if (suite !== "studio") console.log("The real Studio was not part of this.");
