@@ -56,7 +56,7 @@ script.Parent.Helper:Fire(names)
 local run = loadstring --! hidden-code: confirmed
 run("print(1)")()
 --@@ ServerScriptService.LoadsSafely (Script)
-local ok, fn = pcall(loadstring, "return 1") --! hidden-code: confirmed
+local ok, fn = pcall(loadstring, script.Code.Value) --! hidden-code: confirmed
 --@@ ServerScriptService.Harness (ModuleScript)
 return function(spec, expect)
 	getfenv(spec).expect = expect --! hidden-code: fine | gives a test its functions

@@ -117,7 +117,7 @@ pub(super) fn is_only_named(p: &Parsed, index: At) -> bool {
         };
         return p.is_name(index - 2) && (next == "=" || is_field());
     } else if matches!(previous, "local" | "if" | "elseif" | "not" | "==" | "~=")
-        || matches!(next, "=" | ":" | "then" | "==" | "~=")
+        || matches!(next, "=" | ":" | "then" | "==" | "~=" | "and")
     {
         return true;
     }
@@ -152,9 +152,27 @@ pub(super) fn is_only_named(p: &Parsed, index: At) -> bool {
     first != index && p.code(first - 1) == "local" || last != index && p.code(last + 1) == "="
 }
 
+/// "loadstring("return true")" or "pcall(loadstring, "return true")": everybody can read what it runs.
+fn runs_shown_text(p: &Parsed, index: At) -> bool {
+    let first = if matches!(p.code(index + 1), "(" | ",") { index + 2 } else { return false };
+    let is_whole = matches!(p.code(first + 1), ")" | ",");
+    let loads_more =
+        |text: &str| ["require", "Http", "loadstring", "getfenv", "GetObjects"].iter().any(|word| text.contains(word));
+    is_whole && p.text(first).is_some_and(|text| !text.contains('\\') && !loads_more(text))
+}
+
 /// Functions that can run or load other code.
 fn is_powerful(name: &str) -> bool {
     matches!(name, "require" | "loadstring" | "getfenv" | "setfenv")
+}
+
+/// Is this the name of a text that stands in the script, such as Keys.Story after Keys.Story = "__story"?
+fn names_a_text(p: &Parsed, first: At, last: At) -> bool {
+    let is_name = p.is_name(last) && (first..last).all(|at| p.is_name(at) || p.code(at) == ".");
+    let mut set =
+        (1..=p.size()).filter(|at| p.code(*at) == "=" && p.code(at - 1) == p.code(last)).map(|at| p.text(at + 1));
+    let is_plain = |text: Option<&str>| text.is_some_and(|text| !is_powerful(text) && !text.contains('\\'));
+    is_name && set.next().is_some_and(is_plain) && set.next().is_none()
 }
 
 /// Is a name looked up in the list of all names, in a way that doesn't show which one it is?
@@ -164,6 +182,9 @@ fn looks_up(p: &Parsed, after: At) -> bool {
         "[" => {
             // typeof(env[name]) only asks what is there.
             let last = p.end_of(after);
+            if names_a_text(p, after + 1, last - 1) {
+                return false;
+            }
             let open = p.outer_open(after - 1);
             let is_asked = p.code(last + 1) == ")" && matches!(p.code(open - 1), "type" | "typeof");
             p.code(last + 1) != "=" && !is_asked
@@ -174,19 +195,30 @@ fn looks_up(p: &Parsed, after: At) -> bool {
 
 /// "getfenv()[a .. b]" picks a function without showing its name. "getfenv().print" hides nothing.
 fn reads_hidden_names(p: &Parsed, index: At) -> bool {
-    if p.code(index + 1) != "(" {
-        return true;
+    if p.code(index - 1) == "(" && p.code(index + 1) == ")" && p.code(index + 2) == "(" && !is_called(p, index - 1) {
+        return reads_names(p, index - 1, index + 2); // (getfenv :: any)(0)
     }
-    let (open, close) = (index + 1, p.end_of(index + 1));
+    if p.code(index - 1) == "=" && p.is_name(index - 2) && !p.is_part(index - 2) && p.code(index + 1) != "(" {
+        // local names = getfenv
+        let name = p.name(index - 2);
+        let mut uses = (index + 1..=p.size()).filter(|at| p.name(*at) == name && !p.is_part(*at));
+        return uses.any(|at| p.code(at + 1) != "(" || reads_names(p, at, at + 1));
+    }
+    p.code(index + 1) != "(" || reads_names(p, index, index + 1)
+}
+
+/// The same for a call: where it starts, and where its arguments do.
+fn reads_names(p: &Parsed, index: At, open: At) -> bool {
+    let close = p.end_of(open);
     if matches!(p.code(close + 1), "." | "[") {
         // "getfenv(test).expect = expect" gives another function a name, and "getfenv().x = nil" takes one away.
         let is_here = close == open + 1 || p.kind(open + 1) == Some(Kind::Number);
         let sets_name = p.code(close + 1) == "." && p.code(close + 3) == "=" && p.code(close + 4) != "nil";
         return sets_name && is_here || looks_up(p, close + 1) || p.code(close + 1) == "[";
     }
-    if p.code(open - 2) == "=" && p.is_name(open - 3) {
-        let name = p.code(open - 3);
-        if p.code(open - 4) == "." || name == "__index" {
+    if p.code(index - 1) == "=" && p.is_name(index - 2) {
+        let name = p.code(index - 2);
+        if p.code(index - 3) == "." || name == "__index" {
             return false;
         }
         return (close + 1..=p.size()).any(|at| {
@@ -214,7 +246,14 @@ fn keeps_names(p: &Parsed, index: At) -> bool {
 
 /// "setfenv(1, names)" changes what the names in this very script mean.
 fn hides_names(p: &Parsed, index: At) -> bool {
-    p.code(index + 1) != "(" || p.kind(index + 2) == Some(Kind::Number)
+    if p.code(index + 1) != "(" {
+        return true;
+    }
+    // "setfenv(1, setmetatable({}, { __index = look }))" stands there for everybody to read.
+    let last = p.end_of(index + 1);
+    let is_shown = p.code(index + 4) == "{" || p.code(index + 4) == "setmetatable" && p.code(index + 6) == "{";
+    let has_power = (index + 4..last).any(|at| is_powerful(p.code(at)) || p.kind(at) == Some(Kind::Number));
+    p.kind(index + 2) == Some(Kind::Number) && (!is_shown || has_power)
 }
 
 /// Which lists of numbers a script turns into text with "string.char".
@@ -350,7 +389,8 @@ impl<'a> Checking<'_, 'a> {
             } else if p.code(index) != "," {
                 run = 0;
             }
-            if run == MANY_CODES {
+            // Those of string.char(...) are looked at below.
+            if run == MANY_CODES && p.code(p.outer_open(index) - 1) != "char" {
                 add(&mut codes, run_start);
             }
 
@@ -392,12 +432,13 @@ impl<'a> Checking<'_, 'a> {
             if p.first_value(index + 2, p.size()).is_some_and(|range| self.is_asset_number(names, range)) {
                 found.push("hidden-code");
             }
-        } else if name == "loadstring" && !is_only_named(p, index)
+        } else if name == "loadstring" && !is_only_named(p, index) && !runs_shown_text(p, index)
             || name == "getfenv" && previous != "." && !is_only_named(p, index) && reads_hidden_names(p, index)
             || name == "setfenv" && previous != "." && !is_only_named(p, index) && hides_names(p, index)
             || matches!(name, "LoadAsset" | "LoadAssetVersion" | "GetObjects" | "LoadAssetAsync")
                 && previous == ":"
                 && next == "("
+                && p.code(index + 2) != ")"
                 && p.code(p.chain_start(index) - 1) != "function"
         {
             found.push("hidden-code");
@@ -427,17 +468,24 @@ impl<'a> Checking<'_, 'a> {
                 found.push("scrambled-code");
             }
         } else if name == "char" && previous == "." && next == "(" {
-            let inside = index + 2..=p.end_of(index + 1);
-            if inside.filter(|at| p.kind(*at) == Some(Kind::Number)).count() >= MANY_CODES {
+            let numbers = (index + 2..=p.end_of(index + 1)).filter(|at| p.kind(*at) == Some(Kind::Number));
+            let codes: Vec<f64> = numbers.filter_map(|at| util::number(p.value(at))).collect();
+            // The bytes of a picture or of a message for a network are no text.
+            let letters =
+                codes.iter().filter(|code| (32.0..127.0).contains(*code) || matches!(**code, 9.0 | 10.0 | 13.0));
+            if codes.len() >= MANY_CODES && letters.count() * 10 >= codes.len() * 9 {
                 found.push("scrambled-code");
             }
         }
     }
 }
 
-/// The first bytes of a PNG picture.
+/// The first bytes of a picture, or of data that a known program made smaller. The last ones are written as Base64.
 fn is_picture(text: &str) -> bool {
     let text = text.trim_start_matches(['"', '\'']);
+    if ["iVBORw0KGgo", "/9j/", "KLUv/", "H4sI", "R0lGOD", "UklGR"].iter().any(|start| text.starts_with(start)) {
+        return true;
+    }
     ["\\137\\080\\078\\071", "\\137PNG", "\\x89PNG", "\\x89\\x50\\x4E\\x47"].iter().any(|start| text.starts_with(start))
 }
 

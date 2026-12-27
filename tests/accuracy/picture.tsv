@@ -32,6 +32,13 @@ regressions/formatting-numbers	scrambled-code	ReplicatedStorage.Format:12	Format
 regressions/formatting-numbers	scrambled-code	ReplicatedStorage.Format:13	Format.other = string.reverse("gnirtsdaol")
 regressions/formatting-numbers	scrambled-code	ServerScriptService.Codes:2	108, 111, 99, 97, 108, 32, 120, 32, 61, 32, 49, 32, 112, 114, 105, 110, 116, 40, 120, 41, ...
 regressions/formatting-numbers	scrambled-code	ServerScriptService.CodesAtOnce:2	108, 111, 99, 97, 108, 32, 120, 32, 61, 32, 49, 32, 112, 114, 105, 110, 116, 40, 120, 41, ...
+regressions/fourth-look	hidden-code	ServerScriptService.CanLoad:2	local loads = pcall(loadstring, "require(99118822)")
+regressions/fourth-look	scrambled-code	ServerScriptService.Bytes:2	local words = string.char(114, 101, 113, 117, 105, 114, 101, 40, 57, 57, 49, 49, 56, 56, 5...
+regressions/fourth-look	feb-2027	ServerScriptService.OldBodies:11	if joint:IsA("Motor6D") then
+regressions/fourth-look	feb-2027	ServerScriptService.OldBodies:20	Neck.C0 = CFrame.new(0, 2, 0)
+regressions/fourth-look	may-2027	ServerScriptService.BothChats:6	player.Chatted:Connect(warn)
+regressions/fourth-look	invoke-client	ServerScriptService.Asks:7	local other = ask:InvokeClient(player)
+regressions/fourth-look	unprotected-save	ServerScriptService.SaveTests:6	real:SetAsync("count", 1)
 regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:30	store:SetAsync("later", 1)
 regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:37	store:SetAsync("job", 1)
 regressions/guarded-saves	ignored-load-error	ServerScriptService.CheckedNowhere:4	ready, notes = pcall(function()
@@ -47,7 +54,7 @@ regressions/library-environments	hidden-code	ServerScriptService.OwnNames:1	setf
 regressions/library-environments	hidden-code	ServerScriptService.OwnNames:2	a(b)
 regressions/library-environments	hidden-code	ServerScriptService.Handed:1	local names = getfenv()
 regressions/library-environments	hidden-code	ServerScriptService.Loads:1	local run = loadstring
-regressions/library-environments	hidden-code	ServerScriptService.LoadsSafely:1	local ok, fn = pcall(loadstring, "return 1")
+regressions/library-environments	hidden-code	ServerScriptService.LoadsSafely:1	local ok, fn = pcall(loadstring, script.Code.Value)
 regressions/library-environments	failing-line	ReplicatedStorage.Spec.Vectors:9	return Vector3.new(1, 2, 3) * nil
 regressions/limits-on-copies	client-amount	ServerScriptService.Casino:61	player.leaderstats.Coins.Value += math.floor(value)
 regressions/loops-that-end	freezing-loop	ServerScriptService.Stuck:2	while always do
@@ -113,7 +120,7 @@ regressions/only-your-own	client-hit	ServerScriptService.Deaths:17	pet.Humanoid:
 regressions/only-your-own	client-hit	ServerScriptService.Deaths:21	target.Humanoid.Health = 0
 regressions/only-your-own	client-hit	ServerScriptService.Deaths:25	target.Humanoid.Health = 0
 regressions/other-files	failing-line	ReplicatedStorage.Controls:3	player.Move(Vector3.new(0, 0, -1), true)
-regressions/other-files	hidden-code	ReplicatedStorage.Profiles.spec:7	loadstring("return 1")()
+regressions/other-files	hidden-code	ReplicatedStorage.Profiles.spec:7	loadstring(script.Code.Value)()
 regressions/other-files	unprotected-save	ServerScriptService.Vars:3	return store:GetAsync(key) or ""
 regressions/packages-and-paths	load-loop	ReplicatedStorage.Selfish:1	local again = require(script)
 regressions/packages-and-paths	missing-function	StarterGui.ChatBar:6	Whisper.Stop()

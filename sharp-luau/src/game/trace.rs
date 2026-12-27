@@ -273,7 +273,7 @@ fn is_object_field(name: &str) -> bool {
 }
 
 /// Does the name of a place say that it holds text?
-fn names_text(key: &str) -> bool {
+pub fn names_text(key: &str) -> bool {
     has(key, util::TEXT)
 }
 /// Does the name say that it picks one of the things that the game has, such as skinId, slot or weaponName? A hacker can
@@ -324,6 +324,7 @@ const THINGS: &[&str] = &[
     "animation",
     "category",
     "ability",
+    "move",
     "skill",
     "product",
     "remote",

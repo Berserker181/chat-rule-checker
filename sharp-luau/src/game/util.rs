@@ -190,7 +190,22 @@ const LISTS: &[(Words, &[&str])] = &[
         ],
     ),
     (PAYS, &["spend", "afford", "charge", "deduct"]),
-    (ADMIN, &["admin", "rank", "owner", "permission", "allow", "creator", "moderator", "staff", "group", "whitelist"]),
+    (
+        ADMIN,
+        &[
+            "admin",
+            "authorized",
+            "rank",
+            "owner",
+            "permission",
+            "allow",
+            "creator",
+            "moderator",
+            "staff",
+            "group",
+            "whitelist",
+        ],
+    ),
     (
         CLOSE,
         &[

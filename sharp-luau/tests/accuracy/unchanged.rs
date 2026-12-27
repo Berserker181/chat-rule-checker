@@ -9,6 +9,10 @@ use super::lab::{self, Game};
 
 /// Names that say something to the checks, so another name may well give another answer.
 const NAMES_MATTER: &[(&str, &str)] = &[
+    (
+        "AUTHORIZED",
+        "a list of players only lets staff in if its name says so: it could be everybody who bought something",
+    ),
     ("COOLDOWN", "short-limit only knows that a number is a waiting time by its name"),
     ("self", "local self = setmetatable({}, Class) is how an object of this very class is made"),
 ];

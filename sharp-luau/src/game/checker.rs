@@ -45,6 +45,9 @@ impl Problem {
 
 /// Which problem each kind of harm is. "text" and "amount" follow a value, the others an object that the
 /// player picked.
+/// How many places a player's value is followed through at most. In public projects, no warning that went farther was
+/// right: something on the way checks the value or makes another one of it.
+const FARTHEST: usize = 3;
 const HARMS: [Harm; 6] = [Harm::Text, Harm::Amount, Harm::Hit, Harm::Item, Harm::Kick, Harm::Delete];
 fn rule_for(harm: Harm) -> &'static str {
     match harm {
@@ -155,6 +158,13 @@ impl<'a> Checking<'_, 'a> {
 
     /// Each rule is reported once for each line.
     pub fn report(&mut self, problem: Problem) {
+        let follows_a_value = matches!(
+            problem.rule,
+            "client-amount" | "client-delete" | "client-hit" | "client-kick" | "free-item" | "unfiltered-text"
+        );
+        if follows_a_value && problem.trail.len() > FARTHEST {
+            return;
+        }
         if self.seen.insert((problem.rule, problem.line)) {
             self.problems.push(problem);
         }
@@ -407,6 +417,16 @@ impl<'a> Checking<'_, 'a> {
                 if found.exact && found.len() == 1 && world.record(found[0]).own & facts::STAFF != 0 {
                     return true;
                 }
+            }
+            // if not AUTHORIZED[player.UserId] then return end
+            let is_on_list = word == "if"
+                && p.code(at + 1) == "not"
+                && p.has(called, util::ADMIN)
+                && p.code(called + 1) == "["
+                && p.name(called + 2) == func.param_name(1)
+                && (p.code(called + 4), p.code(called + 5), p.code(called + 6)) == ("UserId", "]", "then");
+            if is_on_list && (called..end).any(|at| p.code(at) == "return") {
+                return true;
             }
             let is_block = matches!(word, "if" | "for" | "while" | "do" | "function" | "repeat" | "(" | "{" | "[");
             at = if is_block { end.max(at) + 1 } else { at + 1 };
@@ -798,8 +818,16 @@ impl<'a> Checking<'_, 'a> {
                 "Neck" | "Waist" | "Root" | "RootJoint" | "Shoulder" | "Elbow" | "Wrist" | "Hip" | "Knee" | "Ankle"
             )
         };
-        // joint:IsA("Motor6D") and joint.Name == "SwordJoint"
+        // joint:IsA("Motor6D") and string.sub(joint.Name, 1, 6) == "Joint_"
         let after = joint + 6;
+        if (p.code(after), p.code(after + 1), p.code(after + 3)) == ("and", "string", "sub")
+            && p.name(after + 5) == p.name(joint)
+            && p.code(after + 7) == "Name"
+        {
+            let close = p.end_of(after + 4);
+            return p.code(close + 1) == "==" && p.text(close + 2).is_some_and(is_own);
+        }
+        // joint:IsA("Motor6D") and joint.Name == "SwordJoint"
         let is_compared = p.code(after) == "and"
             && p.name(after + 1) == p.name(joint)
             && (p.code(after + 2), p.code(after + 3), p.code(after + 4)) == (".", "Name", "==");
@@ -814,23 +842,13 @@ impl<'a> Checking<'_, 'a> {
     /// Whose joints this script is about. Only those of R15 avatars change: the ones of doors, pets, statues and R6
     /// avatars stay as they are. The name of a variable says nothing: local RightHip = Torso["Right Hip"].
     fn joints_of(p: &Parsed) -> Joints {
-        let is_r15 = |name: &str| {
-            let part = name.trim_start_matches("Left").trim_start_matches("Right");
-            matches!(name, "R15" | "UpperTorso" | "LowerTorso" | "Waist")
-                || (part != name
-                    && matches!(
-                        part,
-                        "Shoulder" | "Elbow" | "Wrist" | "Hip" | "Knee" | "Ankle" | "UpperArm" | "LowerArm" | "Hand"
-                    ))
-                || matches!(part, "UpperLeg" | "LowerLeg" | "Foot") && part != name
-        };
         let (mut r6, mut avatar) = (false, false);
         for index in 1..=p.size() {
             let Some(word) = p.text(index).or_else(|| p.is_part(index).then(|| p.code(index))) else {
                 avatar = avatar || p.is_name(index) && says_character(p.code(index));
                 continue;
             };
-            if is_r15(word) {
+            if is_r15_part(word) {
                 return Joints::Avatars;
             }
             // A script inside an avatar: script.Parent:WaitForChild("Humanoid")
@@ -881,6 +899,32 @@ impl<'a> Checking<'_, 'a> {
             && (1..=p.size()).filter(|index| p.name(*index) == name && p.code(index + 1) == "=").count() == 1
     }
 
+    /// Is this only for avatars of the old kind? if humanoid.RigType == Enum.HumanoidRigType.R6 then
+    /// Or a function about the part "Torso", which only they have.
+    fn is_for_r6(&self, index: At) -> bool {
+        let p = self.p;
+        for (start, is_true) in p.conditions(index) {
+            let mut words = (start..index).take_while(|at| p.code(*at) != "then");
+            if let Some(at) = words.find(|at| matches!(p.value(*at), "R6" | "R15")) {
+                return (p.value(at) == "R6")
+                    == ((p.code(at - 1) != "~=" && !(start..at).any(|at| p.code(at) == "~=")) == is_true);
+            }
+        }
+        let says = |func: &Func, word: &str| (func.first..=func.last).any(|at| p.value(at) == word);
+        p.enclosing(index).is_some_and(|func| {
+            let is_new = |at: At| is_r15_part(p.value(at)) || p.value(at) == "Humanoid";
+            says(func, "Torso") && !(func.first..=func.last).any(is_new)
+        })
+    }
+
+    /// Does an "if" around this ask which of the two chats the game has?
+    fn asks_for_chat(&self, index: At) -> bool {
+        let p = self.p;
+        let asks =
+            |start: At| (start..index).take_while(|at| p.code(*at) != "then").any(|at| p.code(at) == "ChatVersion");
+        p.conditions(index).into_iter().any(|(start, _)| asks(start))
+    }
+
     fn check_old(&mut self) {
         let _timer = timings::part(Part::Old);
         let p = self.p;
@@ -913,6 +957,7 @@ impl<'a> Checking<'_, 'a> {
                         && (finder == "IsA" || *joints == Joints::Avatars && is_body(p, index - 4))
                         && !(finder == "IsA" && (self.is_own_joint(index - 4) || self.is_r6_by_name(index - 4)))
                         && !(finder == "IsA" && *joints == Joints::R6 && self.goes_by_name(index - 4, &named))
+                        && !self.is_for_r6(index)
                     {
                         self.report(Problem::new("feb-2027", line));
                     }
@@ -938,7 +983,7 @@ impl<'a> Checking<'_, 'a> {
                 ("C0" | "C1", ".") if p.code(index + 1) == "=" => {
                     let is_joint =
                         is_avatar_joint(p.code(index - 2)) || p.name_ending(index - 2).is_some_and(is_avatar_joint);
-                    if is_joint && *joints == Joints::Avatars {
+                    if is_joint && *joints == Joints::Avatars && !self.is_for_r6(index) {
                         self.report(Problem::new("feb-2027", line));
                     }
                 }
@@ -950,6 +995,8 @@ impl<'a> Checking<'_, 'a> {
                 ("Chatted", ".")
                     if (p.code(index + 2).starts_with("On") && p.code(index + 1) == ".")
                         || p.code(index + 2).starts_with("Fire") => {}
+                // if TextChatService.ChatVersion ~= Enum.ChatVersion.TextChatService then
+                ("Chatted", ".") if p.mentions.contains("ChatVersion") && self.asks_for_chat(index) => {}
                 ("Chatted" | "OnIncomingMessage" | "PrefixText", ".") => {
                     self.report(later(value, line));
                 }
@@ -1042,6 +1089,18 @@ fn is_body(p: &Parsed, index: At) -> bool {
 fn says_character(word: &str) -> bool {
     let word = word.to_ascii_lowercase();
     word == "char" || word.contains("character") || word.contains("avatar")
+}
+
+/// The names of parts and joints that only R15 avatars have.
+fn is_r15_part(name: &str) -> bool {
+    let part = name.trim_start_matches("Left").trim_start_matches("Right");
+    matches!(name, "R15" | "UpperTorso" | "LowerTorso" | "Waist")
+        || (part != name
+            && matches!(
+                part,
+                "Shoulder" | "Elbow" | "Wrist" | "Hip" | "Knee" | "Ankle" | "UpperArm" | "LowerArm" | "Hand"
+            ))
+        || matches!(part, "UpperLeg" | "LowerLeg" | "Foot") && part != name
 }
 
 /// The names of joints that only R6 avatars have.

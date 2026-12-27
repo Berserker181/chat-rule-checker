@@ -1099,7 +1099,10 @@ impl<'a> Parsed<'a> {
                 "require" if self.code(index + 1) == "(" && self.code(index - 1) != "." => {
                     self.find_require(index, file);
                 }
-                "GetService" | "GetController" if self.code(index - 2) != "game" && self.code(index + 1) == "(" => {
+                "GetService" | "GetController"
+                    // "Net:GetService(...)" is a function that the game wrote itself.
+                    if self.code(index - 1) == "." && self.code(index + 1) == "(" =>
+                {
                     // Knit.GetService("PetService")
                     if let Some(service) = self.text(index + 2) {
                         let mut start = index;
@@ -1306,11 +1309,14 @@ impl<'a> Parsed<'a> {
         file.requires.add(target);
         // A module that loads another one with its own name, as the links of packages do, isn't a circle.
         let is_itself = self.itself() == Some(target);
+        // Another place could be meant: local packages = script:FindFirstAncestor("include") or script.Parent
+        let is_written = self.code(index + 2) == "script";
         // if lead.Icons ~= script then return require(lead.Icons) end
         let is_other = self.code(index - 1) == "return"
             && (index - 5..index).any(|at| self.code(at) == "~=" && self.code(at + 1) == "script");
         if !self.in_function(index)
             && !is_other
+            && (is_itself && is_written || !is_itself)
             && (is_itself || target.which != Which::ByName || Some(target.name) != self.module)
         {
             let line = self.line(index);
@@ -1682,6 +1688,37 @@ impl<'a> Parsed<'a> {
             }
         }
         start
+    }
+
+    /// The "if" or "elseif" that this place is the first answer to, the one around that, and so on, each with whether
+    /// its condition is true here ("then") or not ("else").
+    pub fn conditions(&self, index: At) -> Vec<(At, bool)> {
+        let (mut found, mut open, mut is_true) = (Vec::new(), 0usize, true);
+        for at in (1..index).rev() {
+            match self.code(at) {
+                "end" | "until" if !self.is_part(at) => open += 1,
+                // The "do" of a "for" or "while" stands for both.
+                "do" | "repeat" | "function" => {
+                    open = open.saturating_sub(1);
+                    is_true = true;
+                }
+                "else" if open == 0 && self.starts_statement(at) => is_true = false,
+                "elseif" if open == 0 => {
+                    found.push((at, is_true));
+                    is_true = false;
+                }
+                // The other kind of "if" stands inside a value, and has no "end".
+                "if" if self.starts_statement(at) => {
+                    if open == 0 {
+                        found.push((at, is_true));
+                    }
+                    open = open.saturating_sub(1);
+                    is_true = true;
+                }
+                _ => {}
+            }
+        }
+        found
     }
 
     pub fn starts_statement(&self, index: At) -> bool {

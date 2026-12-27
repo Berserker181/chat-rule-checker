@@ -35,6 +35,13 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 ### Checks
 
 - **A false alarm is gone:** after `local price, item = make()` and `item.name = "Sword"`, the checker could say that `item.name` is nil.
+- **Fewer false alarms, after another look at 346 public projects:**
+  - A player's value that goes through several functions before it is used is no longer reported: of 23 such warnings, only 1 was right.
+  - `loadstring("return true")` hides nothing, and the bytes of a picture are not called scrambled code.
+  - Joints of R6 avatars, and joints with names of your own, don't change in February 2027. `Chatted` is fine where the script asks for the old chat first.
+  - `InvokeClient` in a thread of its own holds up nobody, also if its answer is used there.
+  - Saves of made-up stores in tests, and saves that a request queue runs, need no `pcall` of their own.
+  - `if not AUTHORIZED[player.UserId] then return end` counts as a check for staff, and `if PRICES[name] == nil then return end` as a list of names, also through a variable.
 - **Remotes in a table with names of their own** (`block = Remotes.get("BlockRequest")`) are no longer called remotes that nobody listens to.
 - **The checker follows more code.** It now knows what a function does to variables around it, to tables it is given, and what it passes on to other functions. So it sees that `count` is nil after `reset()`.
 - **`local ok, data = load()`:** after `if ok then` the checker knows which `data` belongs to it.

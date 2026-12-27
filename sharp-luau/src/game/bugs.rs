@@ -11,7 +11,7 @@ use super::side::Side;
 use super::timings::{self, Part};
 use super::token;
 use super::trace::own;
-use super::util::{is_money, Set};
+use super::util::{has_any, is_money, Set};
 use super::whole::Ask;
 use crate::effects;
 use crate::lint::roblox::api;
@@ -89,7 +89,14 @@ impl<'a> Checking<'_, 'a> {
         if p.module.is_some_and(|name| name.ends_with("Server")) && p.around(index).any(|number| is_command(&number)) {
             return true;
         }
-        p.around(index).any(|number| guards.functions.contains(&number) || world.is_protected(own(number)))
+        // Queue.AddRequest(key, function() return store:SetAsync(key, value) end): the queue runs it.
+        let is_queued = |number: usize| {
+            let open = p.outer_open(p.functions[number].start);
+            let says_queue = |at: At| has_any(p.code(at), &["queue", "addrequest"]);
+            p.code(open) == "(" && open > 1 && (p.chain_start(open - 1)..open).any(says_queue)
+        };
+        p.around(index)
+            .any(|number| guards.functions.contains(&number) || world.is_protected(own(number)) || is_queued(number))
     }
 
     /// A save that stands alone can be wrapped. If its result is used, the owner must decide what to do.
@@ -178,6 +185,17 @@ impl<'a> Checking<'_, 'a> {
         }
     }
 
+    /// "Mock.New():GetDataStore("Coins")": a store that is only made up for a test can't fail.
+    fn is_mock(&self, index: At) -> bool {
+        let p = self.p;
+        let is_made_up = |first: At, last: At| {
+            (first..=last).any(|at| p.is_name(at) && has_any(p.code(at), &["mock", "fakedata", "fakestore"]))
+        };
+        let first = p.chain_start(index);
+        let source = p.assigned.get(p.name(first));
+        is_made_up(first, index) || source.is_some_and(|value| is_made_up(value.first, value.last))
+    }
+
     fn check_saves(&mut self, guards: &Guards<'a>) {
         let _timer = timings::part(Part::Saves);
         let p = self.p;
@@ -188,7 +206,7 @@ impl<'a> Checking<'_, 'a> {
             if p.code(index) == "=" && p.is_name(index - 1) {
                 let Some(range) = p.first_value(index + 1, p.size()) else { continue };
                 let mut inside = (range.first..=range.last).take_while(|at| p.function_at(*at).is_none());
-                if inside.any(|at| makes_store(p.code(at))) {
+                if inside.any(|at| makes_store(p.code(at)) && !self.is_mock(at)) {
                     stores.insert(p.code(index - 1));
                 }
             }
@@ -512,6 +530,11 @@ impl<'a> Checking<'_, 'a> {
     /// nothing? task.spawn(function() pcall(function() ... end) end)
     fn nobody_waits(&self, index: At) -> bool {
         let p = self.p;
+        // task.spawn(function() local answer = remote:InvokeClient(player) ... end): only this thread waits.
+        let handed = p.enclosing(index).filter(|func| p.code(func.start - 1) == "(").map(|func| p.code(func.start - 2));
+        if matches!(handed, Some("spawn" | "defer")) {
+            return true;
+        }
         if !p.starts_statement(p.path_start(index)) {
             return false;
         }
