@@ -1235,7 +1235,7 @@ do
 		edit.press("Show the numbers")
 		edit.find("Memory of scripts: not measured.")
 		edit.find("Parts that touch: not measured.")
-		edit.find("Memory: usually 500 MB")
+		edit.find("Memory of Studio and your game: usually 500 MB")
 		finish(edit)
 	end)
 	test("lifecycle", "nothing of the measuring is left after a playtest", function()
@@ -1416,6 +1416,29 @@ do
 		equal(edit.sees("user_X"), false)
 		finish(edit)
 	end)
+	test("integration", "a script of a player is named by its original, without the player's name", function()
+		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+		check(edit)
+		local parts
+		play(edit, function(studio)
+			studio.held = { Name = "UnparentedInstances", Size = 2, Children = { { Name = "Players.Ann.PlayerScripts.Windows", Size = 2, Children = { { Name = "ScreenGui", Size = 2 } } } } }
+			local look
+			local recorder = studio.modules.Recorder.start(studio.modules.Cleaner.new(), function(sent) if #sent.held > 0 then look = sent end end, nil, "")
+			equal(recorder.snapshot(), nil)
+			parts = look.held[1].parts
+		end)
+		equal(parts, { { script = "StarterPlayer.StarterPlayerScripts.Windows", class = "ScreenGui", count = 2 } })
+		finish(edit)
+	end)
+	test("integration", "memory that Studio tells as 0 is not measured", function()
+		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+		check(edit)
+		play(edit, function() end, function(studio) studio.stats.tags = { LuaHeap = 0, Instances = 0, Signals = 0 } end)
+		edit.press("Show the numbers")
+		edit.find("Memory of scripts: not measured.")
+		equal(edit.sees("Memory of scripts: usually 0"), false)
+		finish(edit)
+	end)
 	test("persistence", "two playtests are compared, and only numbers are kept", function()
 		local edit = start({ files = measuringFiles() }, onlyScript("local secretWords = 1"))
 		check(edit)
@@ -1462,13 +1485,13 @@ do
 		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
 		edit.press("Settings")
 		typeBelow(edit, "Memory in MB", "450")
-		equal(typeBelow(edit, "Objects", "lots").Text, "", "that is no number")
+		equal(typeBelow(edit, "Objects (with Studio's own)", "lots").Text, "", "that is no number")
 		equal(edit.modules.settings.plan.limits, { memory = 450 })
 		edit.press("Problems")
 		check(edit)
 		play(edit, function(studio) pass(studio, 90) end)
 		edit.openAll()
-		edit.find("Memory: up to 500 MB, and your limit is 450 MB.")
+		edit.find("Memory of Studio and your game: up to 500 MB, and your limit is 450 MB.")
 		finish(edit)
 	end)
 	test("integration", "each finding of a measured playtest comes under the name of its check, and not in a calm game", function()
@@ -1501,7 +1524,7 @@ do
 				for second = 1, 120 do
 					local frame = if second > 60 and second <= 80 then slow else 0.02
 					for _ = 1, 1 / frame do client.services.RunService.Heartbeat.fire(frame) end
-					if second < 15 or grows > 0 then server.stats.total += 1 end
+					if second < 15 or grows > 0 then server.stats.tags.LuaHeap = (server.stats.tags.LuaHeap or 500) + 1 end
 					client.wait(1)
 					server.wait(1)
 				end

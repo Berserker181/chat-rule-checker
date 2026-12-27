@@ -281,6 +281,22 @@ Playtests:
   code holds them. So the plugin holds them, and lets go when it removes them. In the stand-in they disappear at once.
 - `Changed` on a script tells about `Enabled`, `RunContext` and `Name`. It also names `Source` when that is the same.
 
+What can be measured in a playtest (2026-12-27, one run in a small place: two normal playtests, one with "Run" and one with
+two players):
+
+- The memory of the process is the same number for the server and the player of a normal playtest. It rose by 60 to 110 MB
+  per minute while nothing happened. In a test with two players each side has its own.
+- `GetMemoryUsageMbForTag` gives a new number about every 4 seconds. At the start it can be 0, and with two players the
+  server's side gave 0 all the time.
+- `InstanceCount` was about 64,000 in a nearly empty place. The server's stood still, and the player's rose by 2 per second.
+- On the server `FrameTime`, draw calls and triangles are 0. With "Run" there is no player, and the server's side has them.
+- What one number costs: 0.0003 ms for the memory, 0.001 ms for one kind of it, 0.0001 ms for a property.
+- `GetUnparentedInstancesAsync` took 3 ms on the server and 8 ms for the player. A script of the player has the player's
+  name in its path.
+- `ScriptProfilerService` works for plugins. The data came while `ServerRequestData` was called, after `ServerStop`.
+  `TotalDuration` of a function has the time of what it calls in it. `Duration` of all nodes adds up to all of it.
+- `GetMemoryUsageMbAllCategories` is refused.
+
 ### Which scripts run where
 
 Measured with one script of each kind in each place, in two windows. A script that is switched off never ran.

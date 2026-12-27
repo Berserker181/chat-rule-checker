@@ -48,6 +48,8 @@ studio.testing.ExecutePlayModeAsync = function()
 		local copy = newStudio({ name = "TestGame", running = true, server = if isServer then nil else playing[1], legacyChat = true, files = studio.files, process = studio.process, startsAt = studio.now() })
 		fill(copy)
 		copy.print = studio.print
+		copy.held = { Name = "UnparentedInstances", Size = 20, Children = { { Name = "ServerScriptService.Playtest.Holds", Size = 20, Children = { { Name = "Part", Size = 20 } } } } }
+		copy.profile = '{"Nodes":[{"TotalDuration":0.9,"Duration":0},{"TotalDuration":0.9,"Duration":0.9},{"TotalDuration":0.1,"Duration":0.1}],"Functions":[{"Source":"ServerScriptService.Playtest.Busy","Line":5,"TotalDuration":0.9},{"Source":"ServerScriptService.Playtest.Busy","Name":"tooSlow","Line":1,"TotalDuration":0.9},{"Source":"user_X.rbxmx.Plugin","Name":"look","Line":3,"TotalDuration":0.1}]}'
 		copy.testing.EndTest = function(_, value) answer = value end
 		local folder = if isServer then copy.services.ServerScriptService:FindFirstChild("Playtest") else copy.services.StarterPlayer:FindFirstChild("StarterPlayerScripts")
 		local path = if isServer then "ServerScriptService.Playtest" else "Players.Ann.PlayerScripts"

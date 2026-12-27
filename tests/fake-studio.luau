@@ -488,10 +488,10 @@ local function newStudio(options: any?): any
 			if studio.profile == "refused" then error("no permission") end
 			studio.profiling += 1
 		end,
-		-- The real one tells what it measured as soon as it stops. (Seen in Studio 0.751.)
-		ServerStop = function()
-			studio.profiling -= 1
-			services.ScriptProfilerService.OnNewData.fire(nil, studio.profile)
+		ServerStop = function() studio.profiling -= 1 end,
+		-- In the real one (0.751) the data came during this call, after measuring had stopped. Nobody tried it before that.
+		ServerRequestData = function()
+			if studio.profiling == 0 then services.ScriptProfilerService.OnNewData.fire(nil, studio.profile) end
 		end,
 		DeserializeJSON = function(_, text) return Json.decode(text) end,
 	}

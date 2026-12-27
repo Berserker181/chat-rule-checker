@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats") :: any
 
 local Cleaner = require("./Cleaner")
+local Paths = require("./Paths")
 
 local Recorder = {}
 
@@ -266,8 +267,10 @@ function Recorder.start(cleaner: Cleaner.Cleaner, send: (look: Look) -> (), isPl
 		end)
 		for name, tag in TAGS do
 			note(name, function()
-				-- Without this the answer is 0, and that isn't true.
-				return if Stats.MemoryTrackingEnabled then Stats:GetMemoryUsageMbForTag((Enum.DeveloperMemoryTag :: any)[tag]) else nil
+				-- 0 means that Studio doesn't know it (yet): each of them always needs some. In tests with several players
+				-- the server's side told 0 all the time.
+				local size = Stats:GetMemoryUsageMbForTag((Enum.DeveloperMemoryTag :: any)[tag])
+				return if size ~= 0 then size else nil
 			end)
 		end
 		note("effects", function()
@@ -349,7 +352,7 @@ function Recorder.start(cleaner: Cleaner.Cleaner, send: (look: Look) -> (), isPl
 		for _, host in (result :: any).Children do
 			for _, class in if type(host) == "table" and type(host.Children) == "table" then host.Children else {} do
 				if #parts < MOST_PARTS and type(class) == "table" and isNumber(class.Size) then
-					table.insert(parts, { script = string.sub(tostring(host.Name), 1, LONGEST_TEXT), class = string.sub(tostring(class.Name), 1, LONGEST_TEXT), count = class.Size })
+					table.insert(parts, { script = string.sub(Paths.original(tostring(host.Name)), 1, LONGEST_TEXT), class = string.sub(tostring(class.Name), 1, LONGEST_TEXT), count = class.Size })
 				end
 			end
 		end
@@ -391,8 +394,9 @@ function Recorder.start(cleaner: Cleaner.Cleaner, send: (look: Look) -> (), isPl
 			profiler:ServerStart(PROFILE_RATE)
 			isOn = true
 			task.wait(PROFILE_SECONDS)
-			-- Studio tells what it measured when it stops.
+			-- In this order the real Studio told it, during the second call.
 			stop()
+			profiler:ServerRequestData()
 			local started = os.clock()
 			while running and not data and os.clock() - started < PATIENCE do
 				task.wait(0.1)

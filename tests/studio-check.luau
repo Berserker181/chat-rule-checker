@@ -6,7 +6,12 @@ local StudioTestService: any = game:GetService("StudioTestService" :: any)
 if marker and RunService:IsRunning() then
 	-- This copy of the plugin is inside the playtest that the one below starts.
 	if RunService:IsServer() then
-		task.delay(8, function() StudioTestService:EndTest("done") end)
+		task.delay(8, function()
+			-- The two buttons for a closer look, in the playtest that is measured.
+			local problem = measuring and (measuring.snapshot() or measuring.profile())
+			task.wait(if measuring then 3 else 0)
+			StudioTestService:EndTest(problem or "done")
+		end)
 	end
 elseif marker then
 	task.spawn(function()
@@ -988,7 +993,7 @@ elseif marker then
 				return show(playtest)
 			end
 			settingsStore:set("measure", true)
-			StudioTestService:ExecutePlayModeAsync("CRC")
+			local result = StudioTestService:ExecutePlayModeAsync("CRC")
 			waitFor("what was measured", function() return shown end, 30)
 			window.showPlaytest = show
 			settingsStore:set("measure", false)
@@ -1006,7 +1011,15 @@ elseif marker then
 			end
 			assert(onScreen("Your last playtest: "), "the panel doesn't show it")
 			settingsStore:forgetPlaytests()
-			return `{count} numbers`
+			assert(result == "done", tostring(result))
+			local share = 0
+			for _, slow in shown.slow do
+				print(`CRC SLOW {math.round(slow.share * 100)}% {slow.name} {slow.script}:{slow.line}`)
+				if slow.name == "tooSlow" and slow.script == "ServerScriptService.Playtest.Busy" then share = slow.share end
+			end
+			-- It is the only one that does much. Other plugins on this computer are measured too.
+			assert(share > 0.5, `the slow function has {math.round(share * 100)}% of the time`)
+			return `{count} numbers, and the slow function has {math.round(share * 100)}% of the time`
 		end)
 		print("CRC LOOK")
 		task.wait(10) -- Time to take a picture of the panel.

@@ -177,12 +177,39 @@ fn what_each_new_character_leaves_is_found() {
 
 #[test]
 fn growth_while_nobody_plays_is_found() {
-    let game = Game { server: |at| vec![("memory", 500.0 + at)], ..Game::default() };
+    let game = Game { server: |at| vec![("memory.scripts", 500.0 + at)], ..Game::default() };
     let found = game.found();
     assert_eq!((found.len(), &*found[0].0), (1, "test-keeps-growing"), "{found:?}");
     assert!(found[0].1.contains("60 MB per minute"), "{found:?}");
     // With somebody at it all the time, nobody can say why it grows.
     assert_eq!(Game { plays: |_| true, ..game }.found(), []);
+}
+
+/// The memory of Studio in a playtest in which nothing happened, every 5 seconds: measured in the real one, version 0.751,
+/// in an empty place. The objects of the player's side went up by 2 per second there.
+fn idle_memory(at: f64) -> f64 {
+    const MEASURED: [f64; 11] =
+        [3183.0, 3190.7, 3201.2, 3205.3, 3222.8, 3224.4, 3238.1, 3247.3, 3251.0, 3259.9, 3271.3];
+    let last = MEASURED.len() - 1;
+    let step = (at / 5.0) % last as f64;
+    let (index, rounds) = (step as usize, (at / 5.0 / last as f64).floor());
+    MEASURED[index] + (MEASURED[index + 1] - MEASURED[index]) * step.fract() + rounds * (MEASURED[last] - MEASURED[0])
+}
+
+#[test]
+fn what_grows_in_studio_by_itself_is_no_finding() {
+    let game = Game {
+        seconds: 1500,
+        server: |at| vec![("memory", idle_memory(at)), ("instances", 64_191.0)],
+        player: |at| vec![("memory", idle_memory(at)), ("instances", 67_251.0 + 2.0 * at.floor())],
+        ..Game::default()
+    };
+    assert_eq!(game.found(), []);
+    let game = Game { characters: every(20), ..game };
+    assert_eq!(game.found(), [], "with new characters");
+    // The objects of the server stood still in the real Studio, so there it does say something.
+    let leaks = Game { server: |at| vec![("instances", 64_191.0 + 30.0 * at.floor())], ..Game::default() };
+    assert_eq!(leaks.found().len(), 1, "{:?}", leaks.found());
 }
 
 /// The start of a playtest says nothing about how it usually is. It may not be kept as 0.
@@ -202,8 +229,8 @@ type Values = fn(f64) -> Vec<(&'static str, f64)>;
 #[test]
 fn memory_that_both_sides_share_is_told_once() {
     let game = Game {
-        server: |at| vec![("memory", 500.0 + at)],
-        player: |at| vec![("memory", 500.0 + at)],
+        server: |at| vec![("memory.scripts", 500.0 + at)],
+        player: |at| vec![("memory.scripts", 500.0 + at)],
         ..Game::default()
     };
     assert_eq!(game.found().len(), 1, "{:?}", game.found());
@@ -270,7 +297,13 @@ fn every_finding_has_all_its_parts() {
     let game = Game {
         characters: vec![30, 50, 70, 90, 110],
         server: |at| vec![("class.Sound", 7.0 + rounds(at.min(119.0)))],
-        player: |at| vec![("frame", if (60.0..75.0).contains(&at) { 60.0 } else { 16.7 }), ("memory", 500.0 + at)],
+        player: |at| {
+            vec![
+                ("frame", if (60.0..75.0).contains(&at) { 60.0 } else { 16.7 }),
+                ("memory", 500.0 + at),
+                ("memory.scripts", 90.0 + at),
+            ]
+        },
         ..Game::default()
     };
     let answer = game.answer(",'limits':{'memory':510}");
@@ -381,19 +414,23 @@ fn words(comparison: &Json, name: &str) -> String {
 fn two_playtests_are_compared() {
     let bad = Game {
         characters: every(20),
-        server: |at| vec![("class.Sound", 7.0 + rounds(at)), ("memory", 900.0 + 5.0 * waves(at))],
+        server: |at| {
+            vec![("class.Sound", 7.0 + rounds(at)), ("memory.scripts", 900.0 + 5.0 * waves(at)), ("memory", 3190.0)]
+        },
         ..Game::default()
     };
     let good = Game {
         characters: every(20),
-        server: |at| vec![("class.Sound", 7.0), ("memory", 600.0 + 5.0 * waves(at))],
+        server: |at| vec![("class.Sound", 7.0), ("memory.scripts", 600.0 + 5.0 * waves(at)), ("memory", 4790.0)],
         ..Game::default()
     };
     let comparison = compared(&good, &[kept(&bad)]);
     assert!(words(&comparison, "solved").contains("Sound"), "{comparison}");
     assert_eq!(words(&comparison, "new"), "");
-    assert!(
-        words(&comparison, "changed").contains("Memory of the server: less, 600 MB instead of 900 MB"),
+    // How much Studio itself needs is different each time it was started.
+    assert_eq!(
+        words(&comparison, "changed"),
+        "Memory of scripts of the server: less, 600 MB instead of 900 MB",
         "{comparison}"
     );
     let comparison = compared(&bad, &[kept(&good)]);
@@ -408,7 +445,7 @@ fn two_playtests_are_compared() {
     // What the last ones were apart says how much is nothing.
     let other = Game {
         characters: every(20),
-        server: |at| vec![("class.Sound", 7.0), ("memory", 720.0 + 5.0 * waves(at))],
+        server: |at| vec![("class.Sound", 7.0), ("memory.scripts", 720.0 + 5.0 * waves(at))],
         ..Game::default()
     };
     let comparison = compared(&good, &[kept(&good), kept(&other), kept(&good), kept(&other)]);

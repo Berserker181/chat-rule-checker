@@ -33,7 +33,10 @@ const scripts = process.argv[3] ? JSON.parse(readFileSync(process.argv[3], "utf8
 const items = Object.entries(scripts).map(([name, source]) => item(/^return [\w{]|\nreturn [\w{]/.test(source) ? "ModuleScript" : /LocalPlayer|:FireServer\(/.test(source) ? "LocalScript" : "Script", name, source));
 // Scripts that fail at the start of a playtest, and so many milliseconds later. Studio starts them before the plugin.
 const fails = (kind) => [0, 10, 50, 100, 500, 1000, 4000].map((time) => item(kind, `Fails${time}`, `${time ? `task.wait(${time / 1000})\n` : ""}local words = script:GetAttribute("Words")\nprint(words.Length)`)).join("\n");
-const server = [items.join("\n"), item("Folder", "Playtest", "", fails("Script") + item("ModuleScript", "FailsInside", "local words = script:GetAttribute('Words')\nreturn words.Length") + item("Script", "Asks", "require(script.Parent.FailsInside)"))];
+// What the two buttons for a closer look have to find: a slow function, and objects that a script holds.
+const busy = "local function tooSlow()\n\tlocal stop = os.clock() + 0.02\n\trepeat until os.clock() > stop\nend\nwhile true do\n\ttask.wait(0.1)\n\ttooSlow()\nend";
+const holds = "local kept = {}\nfor index = 1, 20 do\n\tkept[index] = Instance.new('Part')\nend\ntask.wait(1000)\nprint(#kept)";
+const server = [items.join("\n"), item("Folder", "Playtest", "", item("Script", "Busy", busy) + item("Script", "Holds", holds) + fails("Script") + item("ModuleScript", "FailsInside", "local words = script:GetAttribute('Words')\nreturn words.Length") + item("Script", "Asks", "require(script.Parent.FailsInside)"))];
 const client = item("StarterPlayerScripts", "StarterPlayerScripts", "", fails("LocalScript"));
 writeFileSync(join(out, "TestGame.rbxlx"), file([item("ServerScriptService", "ServerScriptService", "", server.join("\n")), item("StarterPlayer", "StarterPlayer", "", client), item("ServerStorage", "ServerStorage", "", item("Folder", "ChatRuleCheckerTestPlace"))]));
 

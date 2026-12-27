@@ -34,11 +34,15 @@ const fn metric(
     Metric { name, title, unit, can_grow, tool }
 }
 
+/// The memory of the whole process. In the real Studio it rose by 60 to 110 MB per minute while nothing happened in an
+/// empty place, and it is different each time Studio was started. So it is shown, and the person can set a limit for it.
+const STUDIO_MEMORY: &str = "memory";
+
 pub const METRICS: &[Metric] = &[
     metric("frame", "time per frame", "ms", false, FRAME_TOOL),
     metric("frame.worst", "longest frame", "ms", false, FRAME_TOOL),
     metric("heartbeat", "time for scripts and physics per frame", "ms", false, FRAME_TOOL),
-    metric("memory", "memory", "MB", true, MEMORY_TOOL),
+    metric(STUDIO_MEMORY, "memory of Studio and your game", "MB", true, MEMORY_TOOL),
     metric("memory.scripts", "memory of scripts", "MB", true, MEMORY_TOOL),
     metric("memory.instances", "memory of objects", "MB", true, MEMORY_TOOL),
     metric("memory.signals", "memory of events", "MB", true, MEMORY_TOOL),
@@ -307,8 +311,17 @@ fn place(side: &str) -> String {
 }
 
 /// What is left behind each time, and what grows while nobody plays.
+/// Whether it is the game if this number grows, and not Studio. The objects of a player's side rose by 2 per second in
+/// the real Studio while nothing happened, and those of the server stood still.
+fn is_of_the_game(side: &str, name: &str) -> bool {
+    name != STUDIO_MEMORY && (name != "instances" || side == "server")
+}
+
 fn growing(side: &Judged, recording: &Recording, tell: &mut impl FnMut(Finding, &str, &str)) {
-    let grows = side.trends.iter().filter(|(_, (trend, _))| trend.answer == Answer::Suspicious);
+    let grows = side
+        .trends
+        .iter()
+        .filter(|(name, (trend, _))| trend.answer == Answer::Suspicious && is_of_the_game(side.name, name));
     let (mut classes, others): (Vec<_>, Vec<_>) = grows.partition(|(name, _)| name.starts_with(CLASS));
     // The kinds of objects say more than the number of all objects or the memory, which then grow too.
     let mut chosen = if classes.is_empty() { others } else { std::mem::take(&mut classes) };
@@ -667,7 +680,7 @@ fn compare(now: &Kept, past: &[Json]) -> Json {
         past.iter().filter_map(|past| Kept::read(past).ok()).filter(|past| now.differs(past).is_none()).collect();
     let mut changed = Vec::new();
     for (side, values) in &now.sides {
-        for (name, value) in values {
+        for (name, value) in values.iter().filter(|(name, _)| *name != STUDIO_MEMORY) {
             let (Some(metric), Some(old)) = (about(name), last.sides.get(side).and_then(|side| side.get(name))) else {
                 continue;
             };

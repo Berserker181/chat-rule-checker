@@ -148,7 +148,9 @@ fn the_plugin_gets_the_same_fields() {
     ];
     note("/report", &ask("/report", map(report)));
     let past = Json::List(vec![map([("format", 0.into())])]);
-    note("/reports", &ask("/reports", map([("process", process()), ("window", "A".into()), ("past", past)])));
+    let limits = map([("memory", 5.into())]);
+    let body = [("process", process()), ("window", "A".into()), ("past", past), ("limits", limits)];
+    note("/reports", &ask("/reports", map(body)));
     same("fields for the plugin", all);
 }
 

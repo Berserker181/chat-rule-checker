@@ -154,11 +154,13 @@ How the plugin and the program talk. `sharp-luau/src/server.rs` has every reques
 
 ## Measured playtests (2026-12-27)
 
-Off at first (`measure` in the settings). **Nothing of it has run in the real Studio yet**: what each service gives there is known from Roblox's documentation only, and the thresholds were chosen with made-up numbers.
+Off at first (`measure` in the settings). What each service gives was measured once in the real Studio (0.751), in a small place made for it ([testing.md](testing.md)). The thresholds were chosen with made-up numbers, and **how often it is right in real games isn't known**.
 
 - **One way for all news.** `Recorder.luau` looks once per second. Its looks go with the errors through `/report`, and the answer of `/reports` has the findings. Each piece has a number, so what is sent twice counts once and what doesn't fit is counted. Errors go before measurements.
 - **It only looks.** No script goes into the game, and all listeners end with the playtest. It doesn't listen to remotes: a message waits for its first listener, so ours would take it from the game. Counting objects by class stops above 5,000 changes per second.
 - **The plugin measures, the program judges** (`sharp-luau/src/playtest/`). `trend.rs` gives one of six answers: expected, short, steady, suspicious, too little to say, not measured. It leaves out the first 20 seconds, goes by the lowest points, because waste is collected in between, and takes the middle of all slopes (Theil-Sen), which single peaks can't move.
+- **Studio's own growth is no finding.** The memory of the whole process rose by 60 to 110 MB per minute in a place where nothing happened, and the objects of the player's side by 2 per second. So these two are shown, and a limit for them works, but they are never a finding of growth by themselves. The whole memory isn't compared between playtests either.
+- **Studio's share hides small growth.** Even in an empty place Studio has about 64,000 objects and 860 MB of script memory. Growth below 1% of such a number isn't told. The numbers for each class of object don't have this problem, because only the game's own places are counted.
 - **"Suspicious" needs a second reason:** growth that goes on while nobody plays for at least 50 seconds, or after more than 4 repeats of the same thing.
 - **A fixed amount of room.** At most 600 points per series, 120 series and 9 sides. A longer playtest is thinned out.
 - **No threshold of ours says "bad".** Frames are compared with the game's own usual time, and limits are the person's.

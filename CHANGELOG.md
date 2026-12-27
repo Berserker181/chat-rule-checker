@@ -21,7 +21,7 @@ Everything new that changes your scripts or measures your game is off at first. 
 
 ### Playtests (experimental, off at first)
 
-- **Settings > Measure playtests** looks once per second at memory, objects, drawing, physics and traffic while you playtest. Afterwards the panel says what keeps growing, what is left behind and when it was slow, each with how it was measured, possible reasons, what to try and which tool of Roblox shows more.
+- **Settings > Measure playtests** looks once per second at memory, objects, drawing, physics and traffic while you playtest. Afterwards the panel says what keeps growing, what is left behind and when it was slow, each with how it was measured, possible reasons, what to try and which tool of Roblox shows more. Studio's own memory grows by itself, so the memory of Studio and your game together is only shown and never called a problem, unless you set a limit for it.
 - **What each new character, player or round leaves behind** is found by comparing after each of them: "1 more Sound after each new character". For rounds, press **Mark**, or name an attribute of Workspace that changes with each round.
 - **If your code explains it, both are one entry.** A line that connects or creates something again and again is shown together with what the playtest saw.
 - **Your own limits:** time per frame, memory, objects and draw calls. Without them nothing is called too much, because no number fits every game.

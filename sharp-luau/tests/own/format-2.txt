@@ -7,7 +7,7 @@ own: Puts first: "own-services"
 profile: Tells you about functions with more than 40 effort
 profile: Tells you about functions with more than 6 levels
 own: Tells you about functions with more than 150 lines
-own: Tells you in a playtest when this is above 2000: memory
+own: Tells you in a playtest when this is above 2000: memory of Studio and your game
 own: Tells you in a playtest when this is above 500: draw calls
 own: Your rule "A service needs Start": where it is in "ServerScriptService.Services" and its class is "ModuleScript": the module gives "Start" (a function with at most 1 parameter)
 own: Your rule "Your rule everything": where (its place is "A.*" or it is a kind of "BasePart" or its name is like "A*" or "B" or its name is written in PascalCase) and not (its attribute "Old" is true) and it has the attribute "Price" and it has the tag "Shop" and for what it is in: its class is "Folder" and something is right in it for which its name is like "Sign": it is a script for "server" or "module" and the module gives "A" and the module gives "B.C" (yes or no) and everything like "On*" (2 parameters) fits that and it requires a script for which it is in "A" and a script requires it for which it is in "B"

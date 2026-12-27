@@ -18,7 +18,7 @@ local WINDOW = {
 local LIMITS = {
 	{ name = "frame", text = "Time per frame in milliseconds (16.7 is 60 frames per second)" },
 	{ name = "memory", text = "Memory in MB (with Studio's own)" },
-	{ name = "instances", text = "Objects" },
+	{ name = "instances", text = "Objects (with Studio's own)" },
 	{ name = "draw.calls", text = "Draw calls" },
 }
 -- The names are those of sharp-luau/src/own/profiles.

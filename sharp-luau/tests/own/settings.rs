@@ -227,7 +227,7 @@ fn an_import_says_what_it_changes() {
     assert_eq!(
         changes,
         [
-            "New: Tells you in a playtest when this is above 900: memory",
+            "New: Tells you in a playtest when this is above 900: memory of Studio and your game",
             "Gone: Uses the profile \"team\"",
             "Gone: Puts last: everything under \"Tidy up\"",
             "Gone: Tells you about functions with more than 40 effort",
