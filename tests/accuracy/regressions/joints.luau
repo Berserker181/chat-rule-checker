@@ -44,3 +44,11 @@ humanoid.Died:Connect(function()
 		end
 	end
 end)
+--@@ StarterPlayer.StarterCharacterScripts.R6Ragdoll (Script)
+script.Parent:WaitForChild("Humanoid").Died:Connect(function()
+	for _, joint in script.Parent:GetDescendants() do
+		if joint:IsA("Motor6D") then --! feb-2027: fine | the name of the script says that it's for R6 avatars
+			joint:Destroy()
+		end
+	end
+end)
