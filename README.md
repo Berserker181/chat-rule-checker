@@ -1,60 +1,52 @@
-<p align="center">
-  <img src="docs/logo.svg" width="140" alt="Chat Rule Checker logo">
-</p>
-
-<h1 align="center">Chat Rule Checker</h1>
+<h1 align="center"><img src="docs/pictures/hero.webp" width="100%" alt="Chat Rule Checker: find what breaks your Roblox game. Two pictures of its panel in Roblox Studio, with a list of problems"></h1>
 
 <p align="center">
-  Finds bugs, broken scripts, hackable code, hidden code and chat rule problems in your Roblox game,<br>
-  and explains them in plain English. Right inside Roblox Studio, and free.
+  <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest"><img src="https://img.shields.io/github/v/release/Berserker181/chat-rule-checker?style=flat-square&amp;label=version&amp;color=e2441b" alt="Newest version"></a>
+  <a href="https://github.com/Berserker181/chat-rule-checker/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/Berserker181/chat-rule-checker/test.yml?branch=main&amp;style=flat-square&amp;label=tests" alt="Automatic tests"></a>
+  <img src="https://img.shields.io/badge/checks-47-e2441b?style=flat-square" alt="47 checks">
+  <img src="https://img.shields.io/badge/made%20with-Rust%20%2B%20Luau-b7410e?style=flat-square&amp;logo=rust" alt="Made with Rust and Luau">
+  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=flat-square" alt="License: MIT or Apache 2.0"></a>
 </p>
+
+<h3 align="center">
+  <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker.exe">⬇ Download for Windows</a>
+</h3>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/checks-47-e2441b?style=for-the-badge" alt="47 checks">
-  <img src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=for-the-badge&amp;logo=rust" alt="Made with Rust">
-  <img src="https://img.shields.io/badge/plugin-Luau-2563eb?style=for-the-badge&amp;logo=lua" alt="Plugin in Luau">
-  <img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=for-the-badge" alt="License: MIT or Apache 2.0">
+  Free, and one file. <a href="#on-a-mac">On a Mac?</a><br>
+  <a href="#what-it-does">What it does</a> · <a href="#install">Install</a> · <a href="docs/guide.md">Guide</a> · <a href="#how-it-works">How it works</a> · <a href="#coming-next">Coming next</a> · <a href="#help">Help</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest"><img src="https://img.shields.io/github/v/release/Berserker181/chat-rule-checker?style=flat&amp;label=version" alt="Newest version"></a>
-  <a href="https://github.com/Berserker181/chat-rule-checker/actions/workflows/test.yml"><img src="https://github.com/Berserker181/chat-rule-checker/actions/workflows/test.yml/badge.svg?branch=main" alt="Automatic tests"></a>
-  <img src="https://img.shields.io/badge/Windows-one%20download-0078d4?style=flat" alt="Windows: one download">
-  <img src="https://img.shields.io/badge/price-free-16a34a?style=flat" alt="Free">
-  <a href="https://github.com/Berserker181/chat-rule-checker/stargazers"><img src="https://img.shields.io/github/stars/Berserker181/chat-rule-checker?style=flat&amp;logo=github" alt="Stars on GitHub"></a>
-  <a href="https://github.com/Berserker181/chat-rule-checker/commits/main"><img src="https://img.shields.io/github/last-commit/Berserker181/chat-rule-checker?style=flat" alt="Last update"></a>
-</p>
+Chat Rule Checker is a free plugin for Roblox Studio. It reads every script in your game and lists what is hackable, hidden, broken or against Roblox's chat rules. For each problem you see where it is, why it matters and what to do.
 
-<p align="center">
-  <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker.exe"><b>⬇ Download for Windows</b></a><br>
-  <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest">What's new, and all files</a>
-</p>
+- **It checks the whole game,** and follows a value from script to script.
+- **It never changes anything without asking.** You see each fix first, and you can undo it.
+- **Your code stays on your computer.** The checker doesn't use AI.
 
-- **Fast.** A program written in Rust does the checking: 2,000 scripts in about a second.
-- **Safe for your game.** It never changes anything without asking. It shows you each fix first, and you can undo it.
-- **Private.** Your code stays on your computer. The checker doesn't use AI.
-- **It looks at your whole game.** It follows a value from script to script, and shows you the route.
-- **It keeps watching.** After the first check, the list updates by itself while you work, and it warns you when a model you add has hidden code.
+## What it does
 
-<p align="center"><img src="docs/checker-trace.svg" alt="A hacker sends a made-up price through three scripts. Chat Rule Checker finds the whole route and says what to do"></p>
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/route-dark.webp"><img src="docs/pictures/route-light.webp" width="100%" alt="A problem in the panel: the player decides the amount. It shows the line in ShopRemote and then the line in Wallet"></picture>
+<h3>Finds what hackers can abuse</h3>
+Coins, damage or prices that the player decides, free items, and remotes that let anyone delete things. You see the route from the player to the damage, through every script on the way.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/warning-dark.webp"><img src="docs/pictures/warning-light.webp" width="100%" alt="A warning in the panel: Free Car, which you just added, may not be safe. Buttons: Show me, Remove it, Keep it"></picture>
+<h3>Warns about free models</h3>
+When you add a model with hidden code, a warning appears right away. You can look at the code, remove the model or keep it.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/fix-dark.webp"><img src="docs/pictures/fix-light.webp" width="100%" alt="A problem with the button Fix it. Below it are the lines that the fix would add, with the buttons Apply this fix and Cancel"></picture>
+<h3>Shows the fix before it changes anything</h3>
+Simple problems have a <b>Fix it</b> button. For the others, <b>Ask your AI</b> writes a question that you can paste into any AI.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/filters-dark.webp"><img src="docs/pictures/filters-light.webp" width="100%" alt="The search box and filters of the panel, with Security chosen"></picture>
+<h3>Keeps a long list easy to use</h3>
+Search, filter and save your searches. The list updates by itself while you work, and errors from your playtests are added to it.</td>
+</tr>
+</table>
 
-## Contents
+<sub>The pictures show the plugin's real panel with a small test game. They are drawn from its code, outside Studio.</sub>
 
-1. [What it can do](#what-it-can-do)
-2. [See a report](#see-a-report)
-3. [Download](#download)
-4. [Tutorial: check your first game](#tutorial-check-your-first-game)
-5. [Work faster in a big game](#work-faster-in-a-big-game)
-6. [Examples](#examples)
-7. [How it follows a whole game](#how-it-follows-a-whole-game)
-8. [What it can't do](#what-it-cant-do)
-9. [Help](#help)
-10. [For developers](#for-developers)
-11. [License](#license)
-
-## What it can do
-
-<p align="center"><img src="docs/checker-flow.svg" alt="Your scripts, text boxes and chat settings go into Chat Rule Checker, and you get problems in plain English and simple fixes"></p>
+### Everything it looks for
 
 | It finds | For example |
 |---|---|
@@ -68,7 +60,8 @@
 | **Playtests** | errors that stop a script while you test, and players who appear in the wrong place, fall or die right away |
 | **2027 changes** | chat code and avatar code that Roblox says will stop working |
 
-Every problem gets one of these labels:
+<details>
+<summary><b>What the labels mean</b></summary>
 
 | Label | Meaning |
 |---|---|
@@ -80,7 +73,10 @@ Every problem gets one of these labels:
 | **February 2027** | May break when Roblox changes R15 avatars on February 18, 2027 |
 | **May 2027** | Roblox lists it as unsupported in the new chat system |
 
-## See a report
+</details>
+
+<details>
+<summary><b>See a whole report</b></summary>
 
 These are real results for a small example game, shortened to fit. In Studio you get them as a list you can click.
 
@@ -131,143 +127,64 @@ These are real results for a small example game, shortened to fit. In Studio you
 +--------------------------------------------------------------------------+
 ```
 
-## Download
+</details>
 
-1. Click [**Download ChatRuleChecker.exe**](https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker.exe). It is one file, for Windows. On a Mac, [see below](#on-a-mac).
-2. Open the file. It puts the plugin into Roblox Studio for you.
-3. Click **OK** in the message. The checker keeps running in the background, without a window.
+## Install
+
+1. **Download** [ChatRuleChecker.exe](https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker.exe) and open it. It puts the plugin into Roblox Studio for you.
+2. **Click OK** in the message. The checker keeps running in the background, without a window.
+3. **Open your game** in Studio. If Studio was already open, restart it first.
+4. **Click Check game** in the **Plugins** tab, then **Check my game**. If Studio asks whether the plugin may connect to `localhost`, allow it: that is your own computer.
 
 Windows may warn that it doesn't know who made the program, because it isn't signed. [The release page](https://github.com/Berserker181/chat-rule-checker/releases/latest) shows how to see whether your file is the real one. If a warning names a virus or a threat, don't run the file, and [tell us](https://github.com/Berserker181/chat-rule-checker/issues).
 
-## Tutorial: check your first game
+**New to this?** [The guide](docs/guide.md) goes through your first check step by step. It also has tips for big games, and examples with code.
 
-<p align="center"><img src="docs/checker-steps.svg" alt="Seven steps: click, read, send, check, read the list, fix, then playtest and check again"></p>
+## How it works
 
-**1. Open your game.** If Studio was open while you installed, close it and open it again first. The plugin only appears once a game is open, not on Studio's start page.
+In a big game, the mistake is often in a different script from the damage. Each script looks fine when you read it alone. So the checker first learns how all your scripts are connected, then follows what players send until something bad happens.
 
-**2. Click Check game.** It is in the **Plugins** tab, in the row with Home and Model. A panel opens.
-
-**3. Click Check my game.** If Studio asks whether the plugin may connect to `localhost`, allow it. That is your own computer: it's how the plugin reaches the checker.
-
-<p align="center"><img src="docs/panel.png" alt="The plugin's panel with a list of problems in a test game"></p>
-
-**4. Read the list.** Each problem has a label, the reason it matters, and what to do. Click a place to open the script at the right line.
-
-**5. Fix it.** Under each problem you'll find:
-
-- **Fix it:** shows the change, then applies it if you agree. It only appears when the fix is simple enough to make reliably.
-- **Ask your AI:** writes a message about the problem that you can paste into any AI. It includes about 30 lines of your code.
-- **Ignore:** hides something you've looked at and know is fine. You can show ignored items again at any time.
-
-**6. Playtest.** Do this after every fix. When you stop the playtest, errors and wrong spawns from it are added to the list. After you restart your computer, open `ChatRuleChecker.exe` again first.
-
-## Work faster in a big game
-
-| You want to | Do this |
-|---|---|
-| See only some problems | Click **Security**, **Roblox rules** or **Broken things**, a label, **New**, **Can be fixed** or **Open script** |
-| Search | Type words from a problem, a script's name or code. `-shop` leaves out everything with "shop", and `"wait for"` keeps words together |
-| Keep a search | Click **Save this search**. You find it again under **More filters** |
-| Check a part of the game | Select it in the Explorer, then tick **Only what is selected in the Explorer** |
-| Fix many problems at once | Click **Fix all**. You can stop halfway, and undo everything in one step |
-| Take a fix back | Click **Undo last fix**, or press Ctrl+Z in Studio |
-| Stop seeing a kind of problem | Click **Turn this check off** under it. **Settings** has a link to turn it on again |
-| Make the text bigger | **Settings > Text size**. The panel's colours follow Studio's own light or dark theme |
-| Know what a button does | Rest the mouse on it. **Help** explains the labels and the search |
-| Work with keys | Choose your own in **File > Customize Shortcuts**: check, search, next and previous problem, undo and redo |
-| Use the same settings on another computer | **Settings > Copy my settings**, then paste them there |
-
-If the checker program stops, nothing in your game is lost: undo still works, and the list catches up when the program is back.
-
-## Examples
-
-These are real results for small scripts.
-
-### Free money for hackers
-
-```lua
--- ShopRemote
-game.ReplicatedStorage.Reward.OnServerEvent:Connect(function(player, amount)
-	ShopService.reward(player, amount)
-end)
-
--- ShopService
-function ShopService.reward(player, amount)
-	player.leaderstats.Coins.Value += amount
-end
-```
-
-> **Hackable: The player decides the amount**<br>
-> The amount comes from the player's device. A hacker can change it and give themselves any amount they like.<br>
-> **What to do:** Let the server decide the amount. For example, have the player send the item's name, then look up its price on the server.
-
-It also shows the route from the player to the damage, through both scripts.
-
-### A free model with hidden code
-
-```lua
-local handle = script.Parent.Handle
-require(1234567890)()
-```
-
-> **Hidden code: Runs code you can't see here**<br>
-> This line can load or run code that isn't in your game's scripts. Free models use this to hide back doors. Some admin tools also do it on purpose.<br>
-> **What to do:** If you didn't add this yourself, or don't know who made it, remove the script or the model it came with. Then test your game.
-
-### A broken script
-
-```lua
-local door = script.Parent
-if door.Locked.Value then
-	print("locked")
-```
-
-> **Bug: This script is broken**<br>
-> Roblox can't read this script, so none of it runs.<br>
-> Expected 'end' (to close 'if' at line 2)
-
-### Text that breaks Roblox's rules
-
-```lua
-game.ReplicatedStorage.NamePet.OnServerEvent:Connect(function(player, petName)
-	local pet = workspace.Pets[player.Name]
-	pet.Label.Text = petName
-end)
-```
-
-> **Fix this: Player text is shown without a filter**<br>
-> Text a player typed reaches other players here, and this code doesn't filter it first. Roblox's rules require a filter.<br>
-> **Fix it** can add the filter for you.
-
-### A loop that freezes the game
-
-```lua
-while true do
-	script.Parent.CFrame *= CFrame.Angles(0, 1, 0)
-end
-```
-
-> **Bug: Loop that never pauses**<br>
-> This loop runs forever and no pause was found in it, so it can freeze the game or be stopped by Roblox.<br>
-> **Fix it** can add the pause for you.
-
-## How it follows a whole game
-
-In a big game, the mistake is often in a different script from the damage. A remote takes a number, hands it to a service, which stores it, and another script pays it out. Each script looks fine when you read it alone.
-
-So the plugin reads every script first and learns how they're connected. Then it follows what players send, step by step, until something bad happens. The result shows you the whole route:
-
-```text
-ShopRemote:12 > ShopService:40 > Wallet:18
-```
+<p align="center"><img src="docs/checker-trace.svg" alt="A hacker sends a made-up price through three scripts. Chat Rule Checker finds the whole route and says what to do"></p>
 
 It understands many ways of building a game: modules and classes, classes that extend other classes, signals, action tables, Knit, commands, stores with reducers and middleware, tags, components, attributes, value objects, queues and shared tables. When several problems come from the same function, it tells you where they meet, so one fix can solve them all.
 
-It checks a game with 2,000 scripts and 277,000 lines in about a second.
+### What we built
 
-This is how the parts work together:
+The plugin is the part you see. The checking is done by our own program, written in Rust.
 
 <p align="center"><img src="docs/checker-map.svg" alt="The plugin in Roblox Studio, the checker program in Rust, and what it knows about your game and Roblox"></p>
+
+| What | In numbers and facts |
+|---|---|
+| **Speed** | 2,000 scripts with 277,000 lines in about a second |
+| **Our own Luau engine** | It reads and runs Luau, the language of Roblox scripts. A few parts, such as sorting and pattern matching, [follow Luau's open source](sharp-luau/NOTICE) |
+| **Safe Rust** | No `unsafe` code. The compiler refuses any |
+| **Tests** | 196 tests of the plugin in a simulated Studio, and 18,900 damaged scripts that must not crash the checker. The tests run on Windows, Linux and Mac after every change |
+
+The engine also works without Studio. [`sharp-luau`](sharp-luau) finds mistakes in Luau files and runs them from the command line:
+
+<p align="center"><img src="docs/pictures/terminal.webp" width="760" alt="sharp-luau check finds three misspelled names in shop.luau and suggests the right ones. sharp-luau run prints the result of price.luau"></p>
+
+## Coming next
+
+We are testing the next version now. **This isn't in the download yet.** You can follow it in the branch [`better-plugin`](https://github.com/Berserker181/chat-rule-checker/tree/better-plugin).
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/next-causes-dark.webp"><img src="docs/pictures/next-causes-light.webp" width="100%" alt="The panel of the next version: 15 problems from 8 causes"></picture>
+<h3>One cause, one entry</h3>
+If 20 scripts call the same wrong function, the list says so once, with a link to each place.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/next-gaps-dark.webp"><img src="docs/pictures/next-gaps-light.webp" width="100%" alt="The panel of the next version lists what it could not check, such as code that is made while the game runs"></picture>
+<h3>What wasn't checked</h3>
+The checker tells you where it couldn't look, so a quiet list doesn't promise too much.</td>
+</tr>
+</table>
+
+- **After an edit** it checks only the scripts that the change can matter to.
+- **Since your last check:** the list says what is new, what came back and what you solved.
+- **More mistakes and fewer false alarms,** because it works out values and follows every path through the code.
+
+The full list is in [What's new](https://github.com/Berserker181/chat-rule-checker/blob/better-plugin/CHANGELOG.md).
 
 ## What it can't do
 
@@ -319,19 +236,17 @@ node build.mjs         # builds dist/ChatRuleChecker.rbxmx
 node tests/run-all.mjs # builds, then runs every test
 ```
 
-The checks are in `sharp-luau/src/game`, and their wording is in `rules.rs` there. When you report a false alarm, please include the few lines of code that caused it.
-
-[`sharp-luau`](sharp-luau) also works without the plugin: it finds mistakes in Luau files, and runs them outside Studio.
-
 | Folder | What's in it |
 |---|---|
-| [`dist`](dist) | The finished program and plugin |
 | [`src`](src) | The Studio plugin, in Luau |
-| [`sharp-luau`](sharp-luau) | The checker, in Rust |
+| [`sharp-luau`](sharp-luau) | The checker and the Luau engine, in Rust |
 | [`tests`](tests) | Tests of the plugin, also in the real Studio |
-| [`CHANGELOG.md`](CHANGELOG.md) | What's new in each version |
+| [`dist`](dist) | The finished program and plugin |
 | [`docs/design.md`](docs/design.md) | How it works, why, and how to add to it |
-| [`docs/testing.md`](docs/testing.md) | The kinds of tests, and how to run them, also in the real Studio |
+| [`docs/testing.md`](docs/testing.md) | The kinds of tests, and how to run them |
+| [`CHANGELOG.md`](CHANGELOG.md) | What's new in each version |
+
+Found a false alarm, or want to help? [CONTRIBUTING.md](CONTRIBUTING.md) says how.
 
 ## License
 
