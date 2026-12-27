@@ -50,7 +50,7 @@ look()[script.Name](55)
 setfenv(1, { a = require, b = 99118822 }) --! hidden-code #own: confirmed
 a(b) --! hidden-code #own: confirmed
 --@@ ServerScriptService.Handed (Script)
-local names = getfenv() --! hidden-code: confirmed | the names go somewhere else
+local names = getfenv() --! hidden-code: fine; unclear-names: confirmed | the names go somewhere else
 script.Parent.Helper:Fire(names)
 --@@ ServerScriptService.Loads (Script)
 local run = loadstring --! hidden-code: confirmed

@@ -269,7 +269,7 @@ end)
 
 test("flags code loaded from somewhere you can't see", function()
 	expect("require(1234567890)\nrequire(0x4995FF)\nloadstring(code)()\ngetfenv(1).x = 1\ngame:GetService('InsertService'):LoadAsset(5)",
-		"hidden-code@1 hidden-code@2 hidden-code@3 hidden-code@4 hidden-code@5")
+		"hidden-code@1 hidden-code@2 hidden-code@3 hidden-code@5 unclear-names@4")
 end)
 test("accepts normal requires", function()
 	expect("local m = require(script.Parent.Module)\nlocal n = require('./Other')", "")

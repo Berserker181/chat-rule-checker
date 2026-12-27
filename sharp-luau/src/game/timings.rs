@@ -50,7 +50,11 @@ const PARTS: [(Part, &str, &[&str]); 18] = [
         &["unfiltered-text", "client-amount", "client-delete", "client-hit", "client-kick", "free-item"],
     ),
     (Part::Limits, "how often players send", &["no-minute-limit", "short-limit"]),
-    (Part::Hidden, "hidden code", &["hidden-code", "self-copy", "off-screen-code", "scrambled-code", "sends-data"]),
+    (
+        Part::Hidden,
+        "hidden code",
+        &["hidden-code", "unclear-names", "self-copy", "off-screen-code", "scrambled-code", "sends-data"],
+    ),
     (Part::Saves, "saving", &["unprotected-save", "ignored-load-error", "no-shutdown-save"]),
     (Part::Loops, "loops", &["freezing-loop", "stacking-loop"]),
     (Part::Sides, "client and server", &["client-stats", "invoke-client", "wrong-receipt"]),

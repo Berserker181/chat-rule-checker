@@ -10,6 +10,8 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Corrected:** `function DataStore:GetAsync()` is no longer taken for a call that saves something.
 - **Corrected:** a number such as `sound.start` is no longer taken for the script's own function `start`.
 - **Corrected:** an own thing or table entry called `Chatted` is no longer taken for the chat event, a loop variable called `script` no longer for the script itself, and a module in a folder no longer for an asset number that has the same name.
+- **Fewer wrong "Hidden code" warnings:** `getfenv` and `setfenv` only count as hidden code if a script really takes a function out without showing which one, or one that loads code. Unclear uses now say "Maybe": "Unclear which functions this uses". Reading a plain name with a type beside it, as in `(getfenv() :: any).task`, is no longer reported.
+- **Corrected:** scrambled code is also shown in scripts with the name of a test, such as `Vaccine.spec`.
 
 ## 2.3.0 (December 2026)
 

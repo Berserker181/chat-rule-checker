@@ -25,6 +25,23 @@ regressions/command-loader	client-amount	ServerScriptService.Commands.Coins:3	pl
 regressions/dead-branches	failing-line	StarterPlayer.StarterPlayerScripts.Real:2	target:Destroy()
 regressions/dead-branches	failing-line	StarterPlayer.StarterPlayerScripts.Other:3	first.Name = "x"
 regressions/dead-branches	failing-line	StarterPlayer.StarterPlayerScripts.NotReturned:5	call()
+regressions/eighth-look	unclear-names	ReplicatedStorage.Interface.Terminal:2	setfenv(1, env)
+regressions/eighth-look	unclear-names	ServerScriptService.HandsOn:2	Sandbox(print, getfenv())
+regressions/eighth-look	unclear-names	ServerScriptService.Reads:2	return getfenv(0)[name]
+regressions/eighth-look	unclear-names	ServerScriptService.Sets:1	getfenv(1).x = 1
+regressions/eighth-look	unclear-names	ServerScriptService.Asks:1	local ok, names = pcall(getfenv, 0)
+regressions/eighth-look	hidden-code	ServerScriptService.TypedCall:1	(getfenv() :: any)[script.Name](1234567)
+regressions/eighth-look	hidden-code	ServerScriptService.TypedPower:1	local run = (getfenv(0) :: any).loadstring
+regressions/eighth-look	hidden-code	ServerScriptService.Pieces:1	local get = getfenv()["req" .. "uire"]
+regressions/eighth-look	hidden-code	ServerScriptService.OtherName:1	local look = getfenv
+regressions/eighth-look	hidden-code	ServerScriptService.InTwoSteps:1	local names = getfenv()
+regressions/eighth-look	hidden-code	ServerScriptService.GivesPower:1	setfenv(1, { a = require, b = 99118822 })
+regressions/eighth-look	hidden-code	ServerScriptService.GivesPower:2	a(b)
+regressions/eighth-look	hidden-code	ServerScriptService.OnlyGivesTo:1	getfenv().load = loadstring
+regressions/eighth-look	hidden-code	ServerScriptService.OneLine:1	local a, b = {}, {} a[1] = function(c) return c end; a[2] = function(c) return c end; a[3]...
+regressions/eighth-look	hidden-code	ServerScriptService.OneLineToo:1	local a, b = {}, {} a[1] = function(c) return c end; a[2] = function(c) return c end; a[3]...
+regressions/eighth-look	unclear-names	ServerScriptService.Vaccine.spec:1	script.Parent.Helper:Fire(getfenv())
+regressions/eighth-look	scrambled-code	ServerScriptService.Vaccine.spec:2	local word = ("eriuqer"):reverse()
 regressions/fifth-look	missing-function	ReplicatedStorage.Uses:7	Codec.unpack("5")
 regressions/fifth-look	missing-function	ReplicatedStorage.Uses:8	Plain.round(5)
 regressions/fifth-look	missing-function	ServerScriptService.Prompts:5	builder:withName("Door")
@@ -63,7 +80,7 @@ regressions/library-environments	hidden-code	ServerScriptService.OfFunction:2	ge
 regressions/library-environments	hidden-code	ServerScriptService.Renamed:1	local look = getfenv
 regressions/library-environments	hidden-code	ServerScriptService.OwnNames:1	setfenv(1, { a = require, b = 99118822 })
 regressions/library-environments	hidden-code	ServerScriptService.OwnNames:2	a(b)
-regressions/library-environments	hidden-code	ServerScriptService.Handed:1	local names = getfenv()
+regressions/library-environments	unclear-names	ServerScriptService.Handed:1	local names = getfenv()
 regressions/library-environments	hidden-code	ServerScriptService.Loads:1	local run = loadstring
 regressions/library-environments	hidden-code	ServerScriptService.LoadsSafely:1	local ok, fn = pcall(loadstring, script.Code.Value)
 regressions/library-environments	failing-line	ReplicatedStorage.Spec.Vectors:9	return Vector3.new(1, 2, 3) * nil

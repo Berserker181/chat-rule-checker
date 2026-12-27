@@ -483,7 +483,9 @@ fn check_one<'a>(
         found.retain(|finding| finding.rule.name != "feb-2027");
     }
     if scripts[index].is_test() {
-        found.retain(|finding| finding.rule.label == Label::Hidden || finding.rule.name == "broken-script");
+        // A harmful script can have the name of a test.
+        let stays = |rule: &Rule| rules::is_about_hiding(rule.name, rule.label.name()) || rule.name == "broken-script";
+        found.retain(|finding| stays(finding.rule));
     }
     found
 }

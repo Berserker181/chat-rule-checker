@@ -171,3 +171,7 @@ react-lua	dead-branch	*	right		the pcall that set it was taken out
 vesteria	dead-branch	src.ServerScriptService.contents.manager_guild:*	right		the function gives false, and the check asks for nil
 vesteria	dead-branch	*	right		nothing gives it a value, or only a line in a comment does
 trash-rpg	unheard-remote	*	wrong	other	the table says blockEnd = Remotes.get("BlockEnd"), and the server hears BlockEnd
+*	unclear-names	~getfenv(1	unsure		the names in this script come from somewhere else, here openly
+*	unclear-names	~setfenv(1	unsure		the names in this script come from somewhere else, here openly
+*	unclear-names	~getfenv	wrong	library	uses plain names, or gives a function its names
+*	unclear-names	~setfenv	wrong	library	gives another function its names

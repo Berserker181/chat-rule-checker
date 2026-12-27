@@ -93,7 +93,9 @@ fn is_lookalike(name: &str) -> bool {
 
 /// Is the bracket at `open` the start of a call's arguments?
 fn is_called(p: &Parsed, open: At) -> bool {
-    p.is_name(open - 1) && !super::parse::not_operand(p.code(open - 1)) || matches!(p.code(open - 1), ")" | "]")
+    // Nothing can call what ends with "end": the next line starts something new.
+    let is_name = p.is_name(open - 1) && !super::parse::not_operand(p.code(open - 1)) && p.code(open - 1) != "end";
+    is_name || matches!(p.code(open - 1), ")" | "]")
 }
 
 /// "script", or another name for it.
@@ -185,7 +187,9 @@ fn names_a_text(p: &Parsed, first: At, last: At) -> bool {
     let mut set =
         (1..=p.size()).filter(|at| p.code(*at) == "=" && p.code(at - 1) == p.code(last)).map(|at| p.text(at + 1));
     let is_plain = |text: Option<&str>| text.is_some_and(|text| !is_powerful(text) && !text.contains('\\'));
-    is_name && set.next().is_some_and(is_plain) && set.next().is_none()
+    // local word = "" ... word ..= string.char(code)
+    let is_joined = || (1..=p.size()).any(|at| p.code(at) == "..=" && p.code(at - 1) == p.code(last));
+    is_name && set.next().is_some_and(is_plain) && set.next().is_none() && !is_joined()
 }
 
 /// Is a name looked up in the list of all names, in a way that doesn't show which one it is?
@@ -220,12 +224,20 @@ fn reads_hidden_names(p: &Parsed, index: At) -> bool {
     p.code(index + 1) != "(" || reads_names(p, index, index + 1)
 }
 
+/// "(getfenv() :: any).task" is "getfenv().task": what stands from `first` to `last`, with the brackets around it.
+fn without_brackets(p: &Parsed, mut first: At, mut last: At) -> (At, At) {
+    while p.code(first - 1) == "(" && p.code(last + 1) == ")" && !is_called(p, first - 1) {
+        (first, last) = (first - 1, last + 1);
+    }
+    (first, last)
+}
+
 /// The same for a call: where it starts, and where its arguments do.
 fn reads_names(p: &Parsed, index: At, open: At) -> bool {
-    let close = p.end_of(open);
+    let (index, close) = without_brackets(p, index, p.end_of(open));
     if matches!(p.code(close + 1), "." | "[") {
         // "getfenv(test).expect = expect" gives another function a name, and "getfenv().x = nil" takes one away.
-        let is_here = close == open + 1 || p.kind(open + 1) == Some(Kind::Number);
+        let is_here = p.code(open + 1) == ")" || p.kind(open + 1) == Some(Kind::Number);
         // Everybody can read this one: getfenv().warn = function() end
         let is_shown = matches!(p.code(close + 4), "nil" | "function") && !is_powerful(p.code(close + 2));
         let sets_name = p.code(close + 1) == "." && p.code(close + 3) == "=" && !is_shown;
@@ -286,14 +298,65 @@ fn keeps_names(p: &Parsed, index: At) -> bool {
 
 /// "setfenv(1, names)" changes what the names in this very script mean.
 fn hides_names(p: &Parsed, index: At) -> bool {
-    if p.code(index + 1) != "(" {
+    let open = without_brackets(p, index, index).1 + 1; // (setfenv :: any)(run, names)
+    if p.code(open) != "(" {
         return true;
     }
     // "setfenv(1, setmetatable({}, { __index = look }))" stands there for everybody to read.
-    let last = p.end_of(index + 1);
-    let is_shown = p.code(index + 4) == "{" || p.code(index + 4) == "setmetatable" && p.code(index + 6) == "{";
-    let has_power = (index + 4..last).any(|at| is_powerful(p.code(at)) || p.kind(at) == Some(Kind::Number));
-    p.kind(index + 2) == Some(Kind::Number) && (!is_shown || has_power)
+    let is_shown = p.code(open + 3) == "{" || p.code(open + 3) == "setmetatable" && p.code(open + 5) == "{";
+    p.kind(open + 1) == Some(Kind::Number) && (!is_shown || gives_power(p, open))
+}
+
+/// "setfenv(1, { a = require, b = 99118822 })" has another name for a function that loads code.
+fn gives_power(p: &Parsed, open: At) -> bool {
+    (open + 3..p.end_of(open)).any(|at| is_powerful(p.code(at)) || p.kind(at) == Some(Kind::Number))
+}
+
+/// Is this in a line that nobody can read, as in a program squeezed onto one line?
+fn is_in_a_long_line(p: &Parsed, index: At) -> bool {
+    let at = p.token(index).map_or(0, |token| token.start());
+    let (before, after) = p.source.as_bytes().split_at(at);
+    let is_end = |byte: &u8| *byte == b'\n';
+    let from_start = before.iter().rev().position(is_end).unwrap_or(before.len());
+    from_start + after.iter().position(is_end).unwrap_or(after.len()) > 1000
+}
+
+/// Does "getfenv" really take a function here without showing which one, or one that loads code?
+/// Everything else that `reads_hidden_names` finds is only unclear.
+fn takes_hidden_function(p: &Parsed, index: At) -> bool {
+    let (first, last) = without_brackets(p, index, index);
+    let is_name_for = |at: At| p.code(at - 1) == "=" && p.is_name(at - 2) && !p.is_part(at - 2);
+    // The places where the same name is used later on.
+    let uses = |name: At, from: At| {
+        let name = p.name(name);
+        (from..=p.size()).filter(move |at| p.name(*at) == name && !p.is_part(*at))
+    };
+    let from_call = |first: At, open: At| {
+        let (first, close) = without_brackets(p, first, p.end_of(open));
+        takes_function(p, close + 1)
+            || is_name_for(first) && uses(first - 2, close + 1).any(|at| takes_function(p, at + 1))
+    };
+    if p.code(last + 1) == "(" {
+        return from_call(first, last + 1);
+    }
+    // local look = getfenv
+    is_name_for(first) && uses(first - 2, last + 1).any(|at| p.code(at + 1) == "(" && from_call(at, at + 1))
+}
+
+/// The same for what stands behind the list of names: ".loadstring", "["req" .. "uire"]" or "[word](1234567)".
+fn takes_function(p: &Parsed, after: At) -> bool {
+    match p.code(after) {
+        // getfenv().load = loadstring
+        "." => looks_up(p, after) || p.code(after + 2) == "=" && is_powerful(p.code(after + 3)),
+        "[" if looks_up(p, after) => {
+            let last = p.end_of(after);
+            let is_powerful_text =
+                || p.text(after + 1).is_some_and(|text| is_powerful(text) || text.contains('\\')) && last == after + 2;
+            let is_in_pieces = || (after + 1..last).any(|at| p.code(at) == ".." && p.text(at + 1).is_some());
+            p.code(last + 1) == "(" || is_powerful_text() || is_in_pieces()
+        }
+        _ => false,
+    }
 }
 
 /// Which lists of numbers a script turns into text with "string.char".
@@ -496,8 +559,6 @@ impl<'a> Checking<'_, 'a> {
             && !is_only_named(p, index)
             && !runs_shown_text(p, index)
             && !only_compiles(p, index)
-            || name == "getfenv" && previous != "." && !is_only_named(p, index) && reads_hidden_names(p, index)
-            || name == "setfenv" && previous != "." && !is_only_named(p, index) && hides_names(p, index)
             || matches!(name, "LoadAsset" | "LoadAssetVersion" | "GetObjects" | "LoadAssetAsync")
                 && previous == ":"
                 && next == "("
@@ -505,6 +566,19 @@ impl<'a> Checking<'_, 'a> {
                 && p.code(p.chain_start(index) - 1) != "function"
         {
             found.push("hidden-code");
+        } else if name == "getfenv" && previous != "." && !is_only_named(p, index) {
+            let is_plain = || {
+                let open = without_brackets(p, index, index).1 + 1;
+                p.code(open) == "(" && p.code(without_brackets(p, index, p.end_of(open)).1 + 1) == "."
+            };
+            if takes_hidden_function(p, index) || is_in_a_long_line(p, index) && !is_plain() {
+                found.push("hidden-code");
+            } else if reads_hidden_names(p, index) {
+                found.push("unclear-names");
+            }
+        } else if name == "setfenv" && previous != "." && !is_only_named(p, index) && hides_names(p, index) {
+            let is_clear = p.code(index + 1) == "(" && gives_power(p, index + 1) || is_in_a_long_line(p, index);
+            found.push(if is_clear { "hidden-code" } else { "unclear-names" });
         } else if name == "Clone"
             && previous == ":"
             && p.code(index - 3) != "."

@@ -108,6 +108,11 @@ pub fn later_todo(name: &str) -> &'static str {
     }
 }
 
+/// Is this about code that hides? That has two labels, because some of the checks only say "Maybe".
+pub fn is_about_hiding(rule: &str, label: &str) -> bool {
+    label == Label::Hidden.name() || matches!(rule, "scrambled-code" | "unclear-names")
+}
+
 pub const RULES: &[Rule] = &[
     Rule {
         name: "unfiltered-text",
@@ -188,6 +193,16 @@ pub const RULES: &[Rule] = &[
         title: "Scrambled code or text",
         why: "This is written so that people can't read it. Harmful scripts often do this.",
         todo: "If you don't know why it's there, remove the script or the model it came with.",
+    },
+    Rule {
+        name: "unclear-names",
+        sure: Certainty::Look,
+        since: "2.4.0",
+        on: true,
+        label: Label::Maybe,
+        title: "Unclear which functions this uses",
+        why: "getfenv and setfenv can pick or change functions without showing which ones. Test tools and admin tools do this openly, but harmful scripts can hide behind it.",
+        todo: "If you wrote this or trust who did, leave it. If you don't know why it's there, remove the script or the model it came with.",
     },
     Rule {
         name: "odd-name",

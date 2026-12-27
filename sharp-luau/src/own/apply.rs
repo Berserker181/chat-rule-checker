@@ -13,7 +13,7 @@ use super::rules::{self, Found, Rule};
 use super::settings::{self, Order, Origin, Settings, OWN_LABEL, OWN_LIMIT};
 use crate::budget::{self, Budget, Over, Steps};
 use crate::diag::LineMap;
-use crate::game::rules::{Label, RULES};
+use crate::game::rules::{is_about_hiding, Label, RULES};
 use crate::game::{on_all_cores, shorten, STACK};
 use crate::json::{map, Json};
 use crate::lint;
@@ -325,7 +325,7 @@ type IsIt = fn(&str, &str) -> bool;
 /// What a person should never lose sight of by accident.
 const CRITICAL: [(&str, IsIt); 3] = [
     ("Hackable", |_, label| label == "Hackable"),
-    ("Hidden code", |rule, label| label == "Hidden code" || rule == "scrambled-code"),
+    ("Hidden code", is_about_hiding),
     ("Broken scripts", |rule, _| rule == BROKEN),
 ];
 
