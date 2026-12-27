@@ -119,7 +119,8 @@ fn describe<'a>(p: &Parsed<'a>, file: &File<'a>) -> Module<'a> {
     }
     let name = p.code(at + 1);
     info.open = false;
-    let mut made = 0;
+    // Whether something can be in it that nobody finds here.
+    let (mut made, mut is_strange) = (0, false);
     for index in 1..=size {
         if p.code(index) != name || p.is_part(index) {
             continue;
@@ -127,18 +128,25 @@ fn describe<'a>(p: &Parsed<'a>, file: &File<'a>) -> Module<'a> {
         let (before, after) = (p.code(index - 1), p.code(index + 1));
         if after == "=" {
             made += 1;
-            let is_whole = || p.first_value(index + 2, size).is_some_and(|value| value.last == p.end_of(index + 2));
-            if p.code(index + 2) == "{" && is_whole() {
+            let ends_at = |last: At| p.first_value(index + 2, size).is_some_and(|value| value.last == last);
+            if p.code(index + 2) == "{" && ends_at(p.end_of(index + 2)) {
                 keys_of(p, index + 2, &mut info);
-            } else {
+            } else if is_built_on(p, index + 2, &info.extends) && ends_at(p.end_of(index + 3)) {
                 info.open = true;
+                if p.code(index + 4) == "{" {
+                    keys_of(p, index + 4, &mut info);
+                } else {
+                    is_strange = true;
+                }
+            } else {
+                is_strange = true;
             }
         } else if after == "[" {
             let close = p.end_of(index + 1);
             if p.code(close + 1) == "=" {
                 match p.text(index + 2).filter(|_| close == index + 3) {
                     Some(key) => _ = info.defs.insert(key, Def::default()),
-                    None => info.open = true,
+                    None => is_strange = true,
                 }
             }
         } else if matches!(after, "." | ":") && before == "function" {
@@ -156,26 +164,52 @@ fn describe<'a>(p: &Parsed<'a>, file: &File<'a>) -> Module<'a> {
             while open > 0 && p.code(open) != "(" {
                 open = p.open_of(open).unwrap_or(open) - 1;
             }
-            if !(is_class && p.code(open - 1) == "setmetatable") {
+            // "setmetatable(Child, Cart)"
+            if is_built_on(p, open - 1, &info.extends) && open == index - 1 {
                 info.open = true;
+            } else if !(is_class && p.code(open - 1) == "setmetatable") {
+                is_strange = true;
             }
         }
     }
-    info.open |= made != 1;
-    if !info.open && info.extends.is_empty() {
-        info.objects = objects_of(p, name);
+    is_strange |= made != 1;
+    info.open |= is_strange;
+    if !is_strange && info.extends.len() <= 1 {
+        info.objects = objects_of(p, name, &info.extends);
     }
     info
 }
 
+/// Whether "setmetatable" at this place gives something the functions of the one class that it is built on, and nothing
+/// else: `setmetatable({}, Cart)` and `setmetatable(Child, { __index = Cart })`.
+fn is_built_on(p: &Parsed, index: At, bases: &[Target]) -> bool {
+    let is_base = |at: At| !p.is_part(at) && p.aliases.get(p.name(at)).is_some_and(|module| bases == [*module]);
+    if p.code(index) != "setmetatable" || p.code(index + 1) != "(" || p.in_function(index) {
+        return false;
+    }
+    let [_, second] = p.arguments(index + 1)[..] else { return false };
+    if second.first == second.last {
+        return is_base(second.first);
+    }
+    let is_table = p.code(second.first) == "{" && p.end_of(second.first) == second.last;
+    let is_only = second.last == second.first + 4 && p.code(second.first + 2) == "=";
+    is_table && is_only && p.code(second.first + 1) == "__index" && is_base(second.first + 3)
+}
+
 /// The names of everything that the script puts into a table, if its class is a simple one:
-/// `Cart.__index = Cart` and `setmetatable(self, Cart)`, and no name that is only known when it runs.
-fn objects_of<'a>(p: &Parsed<'a>, class: &str) -> Option<Vec<&'a str>> {
+/// `Cart.__index = Cart` and `setmetatable(self, Cart)`, and no name that is only known when it runs. It can be built on
+/// one other class.
+fn objects_of<'a>(p: &Parsed<'a>, class: &str, bases: &[Target]) -> Option<Vec<&'a str>> {
     let (mut fields, mut finds_itself, mut is_made) = (Vec::new(), false, false);
     for index in 1..=p.size() {
         match p.code(index) {
             "setmetatable" => {
                 let given = p.arguments(index + 1);
+                let is_class_itself = p.code(index - 1) == "=" && p.code(index - 2) == class
+                    || given.first().is_some_and(|first| p.single(*first) == class);
+                if is_class_itself && is_built_on(p, index, bases) {
+                    continue;
+                }
                 let is_own = given.len() == 2 && p.single(given[1]) == class;
                 // "setmetatable(self, { __index = ... })" could give it anything.
                 if !is_own {
@@ -192,6 +226,9 @@ fn objects_of<'a>(p: &Parsed<'a>, class: &str) -> Option<Vec<&'a str>> {
             }
             "=" if p.is_name(index - 1) => {
                 let name = p.code(index - 1);
+                if name == "__index" && p.code(index - 2) == "{" && !p.in_function(index) {
+                    continue; // "setmetatable" was asked about it.
+                }
                 if name == "__index" {
                     if p.code(index + 1) != class {
                         return None;
@@ -206,6 +243,28 @@ fn objects_of<'a>(p: &Parsed<'a>, class: &str) -> Option<Vec<&'a str>> {
     fields.sort_unstable();
     fields.dedup();
     (finds_itself && is_made).then_some(fields)
+}
+
+/// A simple class and the one that it is built on: what they are, what they give, and what is put into their objects.
+struct Class<'w, 'a> {
+    parts: Vec<(Target<'a>, &'w Module<'a>, &'w [&'a str])>,
+}
+
+impl<'w, 'a> Class<'w, 'a> {
+    fn def(&self, name: &str) -> Option<&'w Def<'a>> {
+        self.parts.iter().find_map(|(_, info, _)| info.defs.get(name))
+    }
+    fn has_field(&self, name: &str) -> bool {
+        self.parts.iter().any(|(_, _, fields)| fields.binary_search(&name).is_ok())
+    }
+    /// Whether another script puts this into one of them.
+    fn is_patched(&self, game: Ask<'w, 'a>, name: &str) -> bool {
+        self.parts.iter().any(|(module, ..)| game.is_patched(*module, name))
+    }
+    /// The function that somebody probably meant.
+    fn meant(&self, name: &str) -> Option<&'a str> {
+        self.parts.iter().find_map(|(_, info, _)| closest(name, &info.defs))
+    }
 }
 
 /// The remote that a message is sent through at `index`.
@@ -242,7 +301,9 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
             fired.insert(name);
         } else if matches!(value, "OnServerEvent" | "OnServerInvoke") && p.code(index - 1) == "." {
             learn_listener(p, index, &mut all);
-        } else if p.code(index + 1) == "." && (p.code(index + 3) == "=" || p.code(index - 1) == "function") {
+        } else if p.code(index - 1) == "function" && matches!(p.code(index + 1), "." | ":")
+            || p.code(index + 1) == "." && p.code(index + 3) == "="
+        {
             if let Some(patched) = p.aliases.get(p.name(index)) {
                 all.patched.push((patched.itself(), p.code(index + 2)));
             }
@@ -373,6 +434,9 @@ impl<'a> Checking<'_, 'a> {
                     }
                 }
             }
+            if p.code(index) == "self" && p.code(index + 1) == ":" && !p.is_part(index) {
+                self.check_own_call(index);
+            }
             if p.is_name(index) {
                 let is_call = p.is_name(index + 2) && p.code(index + 3) == "(";
                 let separator = p.code(index + 1);
@@ -501,17 +565,57 @@ impl<'a> Checking<'_, 'a> {
         }
     }
 
+    /// A module that is a simple class, together with the one that it is built on, if that is a simple one as well.
+    fn class_of(&self, module: Target<'a>) -> Option<Class<'_, 'a>> {
+        let game = self.game.expect("only called with a game");
+        let look = |module: Target<'a>| {
+            let info = game.only_module(module)?;
+            Some((module, info, info.objects.as_deref()?))
+        };
+        let own = look(module)?;
+        let base = match own.1.extends[..] {
+            [] => None,
+            [base] => Some(look(base).filter(|(_, info, _)| info.extends.is_empty())?),
+            _ => return None,
+        };
+        Some(Class { parts: std::iter::once(own).chain(base).collect() })
+    }
+
+    /// "self:sel()" in a function of a class that has "sell". Only if the names are nearly the same: "self:update()" is
+    /// often there for a class that somebody builds on this one.
+    fn check_own_call(&mut self, index: At) {
+        let (p, game) = (self.p, self.game.expect("only called with a game"));
+        let (Some(own), Some(at), called) = (p.itself(), p.return_at, p.code(index + 2)) else { return };
+        let is_method =
+            p.functions.iter().any(|func| func.method && func.owner == Some(p.code(at + 1)) && func.holds(index));
+        if !is_method {
+            return;
+        }
+        let Some(class) = self.class_of(own) else { return };
+        let is_there = class.def(called).is_some() || class.has_field(called) || class.is_patched(game, called);
+        let is_near = |meant: &&str| difference(called, meant) <= (called.len() / 4).clamp(1, 2);
+        let is_alone = || game.children(own).next().is_none();
+        let Some(meant) = class.meant(called).filter(is_near).filter(|_| !is_there && is_alone()) else {
+            return;
+        };
+        let why =
+            format!("{} has no function called \"{called}\", so this line stops the script with an error.", own.name);
+        let (line, todo) =
+            (p.line(index), format!("Did you mean \"{meant}\"? If not, add \"{called}\" to {}.", own.name));
+        self.report(Problem { why: Some(why), todo: Some(todo), ..Problem::new("missing-function", line) });
+    }
+
     /// "cart:sell()" and "cart.put(thing)" after "local cart = Cart.new()".
     fn check_made_call(&mut self, index: At, object: Target<'a>) {
         let (p, game) = (self.p, self.game.expect("only called with a game"));
         let (separator, called) = (p.code(index + 1), p.code(index + 2));
-        let is_new = object.steps().last().is_some_and(|(way, makes)| {
-            makes && matches!(way.to_ascii_lowercase().as_str(), "new" | "create")
-        });
+        let is_new = object
+            .steps()
+            .last()
+            .is_some_and(|(way, makes)| makes && matches!(way.to_ascii_lowercase().as_str(), "new" | "create"));
         let reached = game.reach(object);
         let (true, None) = (is_new, reached.part) else { return };
-        let Some(info) = game.only_module(reached.module) else { return };
-        let Some(fields) = &info.objects else { return };
+        let Some(class) = self.class_of(reached.module) else { return };
         // This script may build another class on it, or give it more functions.
         let owner = p.name(p.open_of(index).unwrap_or(index + 1) - 1);
         let is_changed = (1..=p.size()).any(|at| {
@@ -522,11 +626,12 @@ impl<'a> Checking<'_, 'a> {
             return;
         }
         let word = reached.module.name;
-        match info.defs.get(called) {
+        match class.def(called) {
             None => {
-                if fields.binary_search(&called).is_err() && !game.is_patched(reached.module, called) {
-                    let meant = closest(called, &info.defs);
-                    let todo = meant.map(|meant| format!("Did you mean \"{meant}\"? If not, add \"{called}\" to {word}."));
+                if !class.has_field(called) && !class.is_patched(game, called) {
+                    let todo = class
+                        .meant(called)
+                        .map(|meant| format!("Did you mean \"{meant}\"? If not, add \"{called}\" to {word}."));
                     let why = format!(
                         "An object of {word} has no function called \"{called}\", so this line stops the script with an error."
                     );
@@ -537,11 +642,7 @@ impl<'a> Checking<'_, 'a> {
             Some(Def { method: true, params: Some(params) }) if separator == "." => {
                 let given = p.arguments(index + 3);
                 let passes_object = given.first().is_some_and(|first| p.name(first.first) == owner);
-                if fields.binary_search(&called).is_err()
-                    && given.len() <= params.len()
-                    && !passes_object
-                    && !is_rest(p, &given)
-                {
+                if !class.has_field(called) && given.len() <= params.len() && !passes_object && !is_rest(p, &given) {
                     self.report(self.wrong_dot(index));
                 }
             }
