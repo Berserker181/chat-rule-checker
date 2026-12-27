@@ -97,7 +97,8 @@ impl Small {
     }
 
     pub fn change(&mut self, change: &Change, copy: Option<Vec<Item>>) -> Outcome {
-        change::change(&mut self.session, &self.findings, change, copy, &self.names, &Arc::default()).expect("an answer")
+        change::change(&mut self.session, &self.findings, change, copy, &self.names, &Arc::default())
+            .expect("an answer")
     }
 
     /// A new name for something in a script.

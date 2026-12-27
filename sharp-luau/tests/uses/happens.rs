@@ -59,8 +59,15 @@ const FUNCTIONS: [(&str, usize, bool); 5] =
     [("buy", 2, false), ("sell", 1, false), ("open", 0, false), ("add", 1, true), ("count", 2, true)];
 const VALUES: [&str; 4] = ["Speed", "Damage", "Stats", "Title"];
 const MODULES: [&str; 6] = ["Shop", "Items", "Config", "Tools", "Store", "buy"];
-const FOLDERS: [&str; 5] = ["ReplicatedStorage", "ReplicatedStorage.Core", "ReplicatedStorage.Core.More", "ServerStorage", "ServerStorage.Core"];
-const PARTS: [&str; 5] = ["Workspace.Map", "Workspace.Map.Door", "Workspace.Map.Window", "Workspace.Door", "Workspace.Map.Door.Lock"];
+const FOLDERS: [&str; 5] = [
+    "ReplicatedStorage",
+    "ReplicatedStorage.Core",
+    "ReplicatedStorage.Core.More",
+    "ServerStorage",
+    "ServerStorage.Core",
+];
+const PARTS: [&str; 5] =
+    ["Workspace.Map", "Workspace.Map.Door", "Workspace.Map.Window", "Workspace.Door", "Workspace.Map.Door.Lock"];
 
 /// Writes one script.
 struct Writer<'r> {
@@ -77,7 +84,11 @@ impl Writer<'_> {
     fn new_name(&mut self, wish: &str) -> String {
         self.next += 1;
         // Often the same as something else, because that is where one goes wrong.
-        if self.random.below(3) == 0 { wish.to_owned() } else { format!("{wish}{}", self.next) }
+        if self.random.below(3) == 0 {
+            wish.to_owned()
+        } else {
+            format!("{wish}{}", self.next)
+        }
     }
 
     fn watched(&self, what: &str) -> String {
@@ -124,8 +135,22 @@ impl Writer<'_> {
         way
     }
 
+    /// `"./Shop"` and `"../Items/Shop"`, if both are in the same service.
+    fn text_way(&self, to: &[String]) -> Option<String> {
+        let around = &self.own[..self.own.len() - 1];
+        let same = to.iter().zip(around).take_while(|(one, other)| one == other).count();
+        if same == 0 || same == to.len() {
+            return None;
+        }
+        let ups = around.len() - same;
+        let start = if ups == 0 { "./".to_owned() } else { "../".repeat(ups) };
+        Some(format!("\"{start}{}\"", to[same..].join("/")))
+    }
+
     fn load(&mut self, nodes: &[Node], module: usize) -> String {
-        let way = self.way(&nodes[module].names.clone());
+        let to = nodes[module].names.clone();
+        let text = if self.random.below(4) == 0 { self.text_way(&to) } else { None };
+        let way = text.unwrap_or_else(|| self.way(&to));
         let name = self.new_name(nodes[module].names.last().expect("a name").as_str());
         self.lines.push(format!("local {name} = require({way})"));
         self.has.push((name.clone(), module));
@@ -142,8 +167,28 @@ impl Writer<'_> {
         if fields.is_empty() {
             return;
         }
+        if fields.iter().any(|field| field.name == "new") && self.random.below(3) == 0 {
+            // An object of the class.
+            let made = self.new_name("made");
+            self.lines.push(format!("local {made} = {variable}.new()"));
+            for field in fields.iter().filter(|field| field.name != "new") {
+                match field.call {
+                    Some((count, true)) => {
+                        let given = self.values(count);
+                        self.watch(&format!("return {made}:{}({given})", field.name));
+                    }
+                    None if field.name != "Stats" => self.watch(&format!("return {made}.{}", field.name)),
+                    _ => {}
+                }
+            }
+            return;
+        }
         let field = &fields[self.random.below(fields.len())];
         let name = field.name;
+        if self.random.below(4) == 0 {
+            self.hands_on(&nodes[module], variable, field);
+            return;
+        }
         let at = match self.random.below(4) {
             0 => format!("{variable}[\"{name}\"]"),
             _ => format!("{variable}.{name}"),
@@ -186,7 +231,11 @@ impl Writer<'_> {
         } else {
             format!("{at}({given})")
         };
-        let direct = if is_method { format!("{variable}{}{given}", if given.is_empty() { "" } else { ", " }) } else { given.clone() };
+        let direct = if is_method {
+            format!("{variable}{}{given}", if given.is_empty() { "" } else { ", " })
+        } else {
+            given.clone()
+        };
         match self.random.below(9) {
             0..=2 => self.watch(&format!("return {call}")),
             3 => {
@@ -197,18 +246,72 @@ impl Writer<'_> {
             4 => {
                 let helper = self.new_name("use");
                 let thing = self.new_name("thing");
-                let line = self.watched(&format!("return {}", call.replacen(variable, &thing, 1).replace(&format!("({variable}"), &format!("({thing}"))));
+                let line = self.watched(&format!(
+                    "return {}",
+                    call.replacen(variable, &thing, 1).replace(&format!("({variable}"), &format!("({thing}"))
+                ));
                 self.lines.push(format!("local function {helper}({thing}) return {line} end"));
                 self.watch(&format!("return {helper}({variable})"));
             }
             5 => self.watch(&format!("if {at} then return {call} end return \"nothing\"")),
-            6 => self.watch(&format!("local {variable} = {{ {name} = function() return 5 end }} return {variable}.{name}()")),
+            6 => self.watch(&format!(
+                "local {variable} = {{ {name} = function() return 5 end }} return {variable}.{name}()"
+            )),
             7 => {
                 let list = self.new_name("list");
                 self.lines.push(format!("local {list} = {{ go = {at} }}"));
                 self.watch(&format!("return {list}.go({direct})"));
             }
-            _ => self.watch(&format!("return \"{variable}.{name}\" .. tostring({call})")),
+            _ => self.watch(&format!("return \"{variable}.{name}\" .. type({call})")),
+        }
+    }
+
+    /// How big games are built: something goes over lists, tables and functions until nobody can follow it.
+    fn hands_on(&mut self, node: &Node, variable: &str, field: &Field) {
+        let name = field.name;
+        let use_of = |one: &str, at: String| match field.call {
+            Some((_, true)) => format!("{at}({one}, 3)"),
+            Some((_, false)) => format!("type({at}(3))"),
+            None if name == "Stats" => format!("{at}.Damage"),
+            None => at,
+        };
+        // A module can't load itself.
+        let ways = if node.names == self.own { 3 } else { 6 };
+        match self.random.below(ways) {
+            0 => {
+                let list = self.new_name("list");
+                self.lines.push(format!("local {list} = {{ {variable} }}"));
+                self.watch(&format!("for _, one in {list} do return {} end", use_of("one", format!("one.{name}"))));
+            }
+            1 => {
+                let made = self.new_name("box");
+                self.lines.push(format!("local {made} = {{ inner = {{ {name}Of = {variable} }} }}"));
+                let one = format!("{made}.inner.{name}Of");
+                self.watch(&format!("return {}", use_of(&one, format!("{one}.{name}"))));
+            }
+            2 => {
+                let go = self.new_name("go");
+                let line = self.watched(&format!("return {}", use_of("one", "one[what]".into())));
+                self.lines.push(format!("local function {go}(one, what) return {line} end"));
+                self.watch(&format!("return {go}({variable}, \"{name}\")"));
+            }
+            // Every module of a folder is loaded.
+            step @ 3..=4 => {
+                let (last, around) = node.names.split_last().expect("a name");
+                let around = self.way(around);
+                let load = if step == 3 { "(require :: any)(module)" } else { "select(2, pcall(require, module))" };
+                self.watch(&format!(
+                    "for _, module in {around}:GetChildren() do if module.Name == \"{last}\" then local one = {load} return {} end end return \"nothing\"",
+                    use_of("one", format!("one.{name}"))
+                ));
+            }
+            _ => {
+                let all = self.new_name("all");
+                let way = self.way(&node.names);
+                self.lines.push(format!("local {all} = {{}}; {all}[\"{name}\" .. 1] = require({way})"));
+                let one = format!("{all}.{name}1");
+                self.watch(&format!("return {}", use_of(&one, format!("{one}.{name}"))));
+            }
         }
     }
 
@@ -230,7 +333,9 @@ impl Writer<'_> {
             4 => self.watch(&format!("{way}:SetAttribute(\"Speed\", 3) return {way}:GetAttribute(\"Speed\")")),
             5 => {
                 let around = self.way(&to[..to.len() - 1]);
-                self.watch(&format!("for _, one in {around}:GetChildren() do if one.Name == \"{last}\" then return 1 end end return 0"));
+                self.watch(&format!(
+                    "for _, one in {around}:GetChildren() do if one.Name == \"{last}\" then return 1 end end return 0"
+                ));
             }
             6 => {
                 let around = self.way(&to[..to.len() - 1]);
@@ -291,7 +396,14 @@ impl World {
             .collect();
         for (at, (own, class)) in names_of.into_iter().enumerate() {
             let is_module = class == "ModuleScript";
-            let mut writer = Writer { random: &mut *random, number: at + 1, own: own.clone(), lines: Vec::new(), has: Vec::new(), next: 0 };
+            let mut writer = Writer {
+                random: &mut *random,
+                number: at + 1,
+                own: own.clone(),
+                lines: Vec::new(),
+                has: Vec::new(),
+                next: 0,
+            };
             // Only those that are there already, so nothing goes round in a circle.
             let modules: Vec<usize> = (0..nodes.len()).filter(|one| nodes[*one].class == "ModuleScript").collect();
             let mut fields: Vec<Field> = Vec::new();
@@ -312,6 +424,17 @@ impl World {
                 }
                 if is_module {
                     writer.lines.push("local Me = {}".into());
+                    if writer.random.below(4) == 0 {
+                        let line = writer.lines.len() + 1;
+                        writer.lines.push("Me.__index = Me".into());
+                        let object = if writer.random.below(2) == 0 {
+                            "return setmetatable({}, Me)"
+                        } else {
+                            "local self = setmetatable({ items = 1 }, Me) return self"
+                        };
+                        writer.lines.push(format!("function Me.new() {object} end"));
+                        fields.push(Field { name: "new", call: Some((0, false)), line });
+                    }
                     for (name, count, is_method) in FUNCTIONS {
                         if writer.random.below(2) == 0 {
                             continue;
@@ -326,11 +449,17 @@ impl World {
                         if !has.is_empty() && writer.random.below(2) == 0 {
                             let (variable, module) = &has[writer.random.below(has.len())];
                             let is_seen = !variable.starts_with("Me") && !["a", "b"].contains(&&**variable);
-                            let call = nodes[*module].fields.iter().find_map(|field| field.call.map(|call| (field.name, call)));
+                            let call = nodes[*module]
+                                .fields
+                                .iter()
+                                .find_map(|field| field.call.map(|call| (field.name, call)));
                             if let (true, Some((other, (count, is_method)))) = (is_seen, call) {
                                 let sign = if is_method { ":" } else { "." };
                                 let given = writer.values(count);
-                                body = format!("return {}", writer.watched(&format!("return {variable}{sign}{other}({given})")));
+                                body = format!(
+                                    "return {}",
+                                    writer.watched(&format!("return {variable}{sign}{other}({given})"))
+                                );
                             }
                         }
                         let sign = if is_method { ":" } else { "." };
@@ -347,12 +476,23 @@ impl World {
                         }
                         let line = writer.lines.len();
                         let value = 1 + writer.random.below(9);
-                        let value = if name == "Stats" { format!("{{ Damage = {value}, Range = 5 }}") } else { value.to_string() };
+                        let value = if name == "Stats" {
+                            format!("{{ Damage = {value}, Range = 5 }}")
+                        } else {
+                            value.to_string()
+                        };
                         writer.lines.push(format!("Me.{name} = {value}"));
                         fields.push(Field { name, call: None, line });
                     }
                     // It uses itself, too.
-                    let me = Node { names: own.clone(), class, lines: Vec::new(), fields: fields.clone(), attributes: Vec::new(), is_plain };
+                    let me = Node {
+                        names: own.clone(),
+                        class,
+                        lines: Vec::new(),
+                        fields: fields.clone(),
+                        attributes: Vec::new(),
+                        is_plain,
+                    };
                     let mut all = nodes.clone();
                     all.push(me);
                     if writer.random.below(2) == 0 {
@@ -366,10 +506,19 @@ impl World {
                         _ if !writer.has.is_empty() => {
                             let (variable, module) = writer.has[writer.random.below(writer.has.len())].clone();
                             // Another variable can have this name by now.
-                            let last = writer.lines.iter().rposition(|line| line.starts_with(&format!("local {variable} =")));
+                            let last =
+                                writer.lines.iter().rposition(|line| line.starts_with(&format!("local {variable} =")));
                             let is_same = last.is_some_and(|at| writer.lines[at].contains("= require("));
-                            let is_last = writer.has.iter().rev().find(|(name, _)| *name == variable).is_some_and(|(_, one)| *one == module);
-                            let is_function = writer.lines.iter().any(|line| line.starts_with(&format!("local function {variable}(")));
+                            let is_last = writer
+                                .has
+                                .iter()
+                                .rev()
+                                .find(|(name, _)| *name == variable)
+                                .is_some_and(|(_, one)| *one == module);
+                            let is_function = writer
+                                .lines
+                                .iter()
+                                .any(|line| line.starts_with(&format!("local function {variable}(")));
                             if is_same && is_last && !is_function {
                                 writer.does(&nodes, &variable, module);
                             }
@@ -391,7 +540,8 @@ impl World {
                 folders.push(names);
             }
         }
-        let folder = |names| Node { names, class: "Folder", lines: vec![], fields: vec![], attributes: vec![], is_plain: true };
+        let folder =
+            |names| Node { names, class: "Folder", lines: vec![], fields: vec![], attributes: vec![], is_plain: true };
         nodes.extend(folders.into_iter().map(folder));
         Self { nodes }
     }
@@ -401,7 +551,9 @@ impl World {
     }
 
     fn items(&self) -> Vec<Item> {
-        self.scripts().map(|(number, node)| item(number, &node.place(), node.class, &(node.lines.join("\n") + "\n"))).collect()
+        self.scripts()
+            .map(|(number, node)| item(number, &node.place(), node.class, &(node.lines.join("\n") + "\n")))
+            .collect()
     }
 
     fn names(&self) -> Names {
@@ -425,8 +577,12 @@ impl World {
             folders.iter().map(|names| (names.clone(), format!("{{ {{ {} }} }}", list(names)))).collect();
         for (at, node) in self.nodes.iter().enumerate() {
             let script = if node.is_script() { (at + 1).to_string() } else { "nil".into() };
-            let attributes: Vec<String> = node.attributes.iter().map(|(name, value)| format!("{name} = {value}")).collect();
-            order.push((node.names.clone(), format!("{{ {{ {} }}, {script}, {{ {} }} }}", list(&node.names), attributes.join(", "))));
+            let attributes: Vec<String> =
+                node.attributes.iter().map(|(name, value)| format!("{name} = {value}")).collect();
+            order.push((
+                node.names.clone(),
+                format!("{{ {{ {} }}, {script}, {{ {} }} }}", list(&node.names), attributes.join(", ")),
+            ));
         }
         order.sort_by_key(|(names, _)| names.len());
         for (_, one) in order {
@@ -452,7 +608,9 @@ impl World {
         let output = Output::default();
         let mut vm = Vm::with_limits(Limits { steps: 5_000_000, memory: 256 << 20, ..Limits::default() });
         vm.set_output(output.clone());
-        let main = vm.load(text.as_bytes(), "main").unwrap_or_else(|errors| panic!("{errors:?}\n{}", text.split("-- A small game").next().unwrap_or_default()));
+        let main = vm.load(text.as_bytes(), "main").unwrap_or_else(|errors| {
+            panic!("{errors:?}\n{}", text.split("-- A small game").next().unwrap_or_default())
+        });
         if let Err(error) = vm.call(main, &[]) {
             let why = String::from_utf8_lossy(&vm.to_bytes(error.value).unwrap_or_default()).into_owned();
             panic!("{why}\n{}", text.split("-- A small game").next().unwrap_or_default());
@@ -477,7 +635,8 @@ impl World {
                 (number.parse().expect("a number"), line.parse().expect("a line"))
             };
             let at = at.expect("a place");
-            let at = at.strip_prefix("main ").map_or_else(|| place(at), |number| (number.parse().expect("a number"), 0));
+            let at =
+                at.strip_prefix("main ").map_or_else(|| place(at), |number| (number.parse().expect("a number"), 0));
             let inner = inner.unwrap_or_default().split_whitespace().map(place).collect();
             ran.0.entry(at).or_default().push((gave, inner));
         }
@@ -552,7 +711,11 @@ fn changes(world: &World, random: &mut Random) -> Vec<Tried> {
         all.push(Tried { kind, change, after, copy, own });
     };
     let modules: Vec<(usize, &Node)> = world.scripts().filter(|(_, node)| node.class == "ModuleScript").collect();
-    let thing = |place: &[String], script| Thing { names: place.iter().map(|name| Arc::from(&**name)).collect(), has_twin: false, script };
+    let thing = |place: &[String], script| Thing {
+        names: place.iter().map(|name| Arc::from(&**name)).collect(),
+        has_twin: false,
+        script,
+    };
     let arcs = |place: &[String]| -> Vec<Arc<str>> { place.iter().map(|name| Arc::from(&**name)).collect() };
     let moved = |from: &[String], to: &[String]| {
         let mut after = world.clone();
@@ -566,12 +729,24 @@ fn changes(world: &World, random: &mut Random) -> Vec<Tried> {
     let (number, module) = modules[random.below(modules.len())];
     let mut to = module.names.clone();
     *to.last_mut().expect("a name") = "Another".into();
-    add("rename a ModuleScript", Change::Move { thing: thing(&module.names, Some(number)), to: arcs(&to) }, moved(&module.names, &to), vec![], true);
+    add(
+        "rename a ModuleScript",
+        Change::Move { thing: thing(&module.names, Some(number)), to: arcs(&to) },
+        moved(&module.names, &to),
+        vec![],
+        true,
+    );
     let folder = module.names[..module.names.len() - 1].to_vec();
     if folder.len() > 1 {
         let to = vec!["ServerStorage".into(), "Elsewhere".into()];
         let script = world.scripts().find(|(_, node)| node.names == folder).map(|(number, _)| number);
-        add("move a folder", Change::Move { thing: thing(&folder, script), to: arcs(&to) }, moved(&folder, &to), vec![], true);
+        add(
+            "move a folder",
+            Change::Move { thing: thing(&folder, script), to: arcs(&to) },
+            moved(&folder, &to),
+            vec![],
+            true,
+        );
     }
     let parts: Vec<&Node> = world.nodes.iter().filter(|node| node.class == "Part").collect();
     let part = parts[random.below(parts.len())];
@@ -594,8 +769,15 @@ fn changes(world: &World, random: &mut Random) -> Vec<Tried> {
     };
     let mut to = part.names.clone();
     *to.last_mut().expect("a name") = "Another".into();
-    add("rename an object", Change::Move { thing: thing(&part.names, None), to: arcs(&to) }, moved(&part.names, &to), vec![], true);
-    let plain: Vec<(usize, &Node)> = modules.iter().copied().filter(|(_, node)| node.is_plain && !node.fields.is_empty()).collect();
+    add(
+        "rename an object",
+        Change::Move { thing: thing(&part.names, None), to: arcs(&to) },
+        moved(&part.names, &to),
+        vec![],
+        true,
+    );
+    let plain: Vec<(usize, &Node)> =
+        modules.iter().copied().filter(|(_, node)| node.is_plain && !node.fields.is_empty()).collect();
     if !plain.is_empty() {
         let (number, module) = plain[random.below(plain.len())];
         let field = &module.fields[random.below(module.fields.len())];
@@ -608,9 +790,18 @@ fn changes(world: &World, random: &mut Random) -> Vec<Tried> {
             *text = text.replacen(from, to, 1);
             after
         };
-        let from = module.lines[field.line].find(field.name).map(|at| &module.lines[field.line][at - 1..at + field.name.len()]).expect("the name");
+        let from = module.lines[field.line]
+            .find(field.name)
+            .map(|at| &module.lines[field.line][at - 1..at + field.name.len()])
+            .expect("the name");
         let gone = with_line(from, &format!("{from}_IsGone"));
-        add("remove what a module gives", Change::Remove { script: number, path: path.clone() }, gone, vec![line], false);
+        add(
+            "remove what a module gives",
+            Change::Remove { script: number, path: path.clone() },
+            gone,
+            vec![line],
+            false,
+        );
         match field.call {
             Some((count, is_method)) => {
                 let new = (count + 1 + random.below(2)) % 3;
@@ -618,22 +809,42 @@ fn changes(world: &World, random: &mut Random) -> Vec<Tried> {
                 let mut after = world.clone();
                 let counts = format!("; Me.{0} = COUNT(Me.{0}, {new}, {is_method}, Me)", field.name);
                 after.nodes[number - 1].lines[field.line] += &counts;
-                add("other parameters", Change::Parameters { script: number, path, params, is_method }, after, vec![], false);
+                add(
+                    "other parameters",
+                    Change::Parameters { script: number, path, params, is_method },
+                    after,
+                    vec![],
+                    false,
+                );
             }
             None => {
                 let value = module.lines[field.line].split_once(" = ").expect("a value").1;
                 let new = if field.name == "Stats" { "{ Damage = 77, Range = 5 }" } else { "77" };
-                add("another value in a table", Change::Value { script: number, path }, with_line(value, new), vec![line], false);
+                add(
+                    "another value in a table",
+                    Change::Value { script: number, path },
+                    with_line(value, new),
+                    vec![line],
+                    false,
+                );
             }
         }
         let mut after = world.clone();
         let lines = &mut after.nodes[number - 1].lines;
         *lines.last_mut().expect("return") = "return function() end".into();
         let last = lines.len();
-        add("a module gives something else", Change::Gives { script: number, kind: Kind::Function }, after, vec![(number, last)], false);
+        add(
+            "a module gives something else",
+            Change::Gives { script: number, kind: Kind::Function },
+            after,
+            vec![(number, last)],
+            false,
+        );
     }
     let sets = |line: &String| line.find("_G.Coins = ").map(|at| at + "_G.Coins = ".len());
-    let setter = world.scripts().find_map(|(number, node)| Some((number, node.lines.iter().position(|line| sets(line).is_some())?)));
+    let setter = world
+        .scripts()
+        .find_map(|(number, node)| Some((number, node.lines.iter().position(|line| sets(line).is_some())?)));
     if let Some((number, line)) = setter {
         let mut after = world.clone();
         let text = &mut after.nodes[number - 1].lines[line];
@@ -676,7 +887,11 @@ fn setting(name: &str, usual: u64) -> u64 {
 }
 
 /// Gives the numbers for each kind of change.
-fn compare(rounds: u64, seed: u64, mut spoil: impl FnMut(&mut Outcome)) -> (BTreeMap<&'static str, Count>, Vec<String>) {
+fn compare(
+    rounds: u64,
+    seed: u64,
+    mut spoil: impl FnMut(&mut Outcome),
+) -> (BTreeMap<&'static str, Count>, Vec<String>) {
     let mut counts: BTreeMap<&'static str, Count> = BTreeMap::new();
     let mut missed = Vec::new();
     for round in 0..rounds {
@@ -694,10 +909,18 @@ fn compare(rounds: u64, seed: u64, mut spoil: impl FnMut(&mut Outcome)) -> (BTre
             different.retain(|line| one.kind == "another shared value" || !sets(line));
             let mut outcome = small.change(&one.change, one.copy.clone());
             spoil(&mut outcome);
-            let (hits, unclear, claims) = lines_of(&outcome);
+            let (hits, mut unclear, claims) = lines_of(&outcome);
+            // These are only counted: "one[what]" can be anything.
+            if outcome.elsewhere > 0 {
+                let is_open = |line: &&Line| world.nodes[line.0 - 1].lines[line.1 - 1].contains("one[what]");
+                unclear.extend(different.iter().filter(is_open).copied());
+            }
             // "see(workspace.Map)" was said to hand over nothing. What then fails in "see" follows from that line.
             let handed = |line: &Line| {
-                after.0.iter().any(|(outer, all)| hits.contains(outer) && all.iter().any(|(_, inner)| inner.contains(line)))
+                after
+                    .0
+                    .iter()
+                    .any(|(outer, all)| hits.contains(outer) && all.iter().any(|(_, inner)| inner.contains(line)))
             };
             different.retain(|line| hits.contains(line) || unclear.contains(line) || !handed(line));
             let count = counts.entry(one.kind).or_default();
@@ -707,7 +930,13 @@ fn compare(rounds: u64, seed: u64, mut spoil: impl FnMut(&mut Outcome)) -> (BTre
             count.unclear += different.iter().filter(|line| !hits.contains(line) && unclear.contains(line)).count();
             for line in different.iter().filter(|line| !hits.contains(line) && !unclear.contains(line)) {
                 count.missed += 1;
-                missed.push(format!("round {}, {}: {line:?} is missing\n{:?}\n{hits:?} {unclear:?}\n{}", seed + round, one.kind, one.change, show(&world)));
+                missed.push(format!(
+                    "round {}, {}: {line:?} is missing\n{:?}\n{hits:?} {unclear:?}\n{}",
+                    seed + round,
+                    one.kind,
+                    one.change,
+                    show(&world)
+                ));
             }
             // Only of lines that ran before, and that are watched. The others can fail without anybody seeing it.
             for line in claims {
@@ -717,7 +946,13 @@ fn compare(rounds: u64, seed: u64, mut spoil: impl FnMut(&mut Outcome)) -> (BTre
                 if old == new {
                     count.wrong += 1;
                     if std::env::var("WRONG").is_ok() {
-                        println!("round {}, {}: {line:?} is wrong\n{:?}\n{}", seed + round, one.kind, one.change, show(&world));
+                        println!(
+                            "round {}, {}: {line:?} is wrong\n{:?}\n{}",
+                            seed + round,
+                            one.kind,
+                            one.change,
+                            show(&world)
+                        );
                     }
                 }
             }
@@ -730,7 +965,10 @@ fn compare(rounds: u64, seed: u64, mut spoil: impl FnMut(&mut Outcome)) -> (BTre
 fn what_is_said_is_what_happens() {
     let (rounds, seed) = (setting("ROUNDS", 300), setting("SEED", 800_000));
     let (counts, missed) = compare(rounds, seed, |_| ());
-    println!("{:32}{:>8}{:>11}{:>8}{:>9}{:>8}{:>8}{:>7}", "change", "tried", "different", "said", "unclear", "missed", "claims", "wrong");
+    println!(
+        "{:32}{:>8}{:>11}{:>8}{:>9}{:>8}{:>8}{:>7}",
+        "change", "tried", "different", "said", "unclear", "missed", "claims", "wrong"
+    );
     for (kind, one) in &counts {
         println!(
             "{kind:32}{:>8}{:>11}{:>8}{:>9}{:>8}{:>8}{:>7}",
@@ -738,7 +976,12 @@ fn what_is_said_is_what_happens() {
         );
     }
     println!("{rounds} made-up games from {seed}: {} lines were different after a change, and {} of them weren't in the answer", counts.values().map(|one| one.different).sum::<usize>(), missed.len());
-    assert!(missed.is_empty(), "{} missed, such as\n{}", missed.len(), missed.iter().take(6).cloned().collect::<String>());
+    assert!(
+        missed.is_empty(),
+        "{} missed, such as\n{}",
+        missed.len(),
+        missed.iter().take(6).cloned().collect::<String>()
+    );
     let wrong: usize = counts.values().map(|one| one.wrong).sum();
     let claims: usize = counts.values().map(|one| one.claims).sum();
     assert!(wrong * 50 <= claims, "{wrong} of {claims} claims were wrong");
@@ -781,10 +1024,20 @@ fn a_new_name_happens_to_change_nothing() {
                 let copy = |items: Vec<Item>| {
                     items.into_iter().map(|item| Item { source: item.source, ..places[&item.number].clone() }).collect()
                 };
-                let plan = change::rename(&mut small.session, &small.findings, &about, "Another", copy, (&now, &later), &Arc::default())
-                    .expect("an answer");
+                let plan = change::rename(
+                    &mut small.session,
+                    &small.findings,
+                    &about,
+                    "Another",
+                    copy,
+                    (&now, &later),
+                    &Arc::default(),
+                )
+                .expect("an answer");
                 if let Some(why) = plan.why_not {
-                    *refused.entry(why.trim_start_matches(|sign: char| sign.is_ascii_digit()).to_owned()).or_default() += 1;
+                    *refused
+                        .entry(why.trim_start_matches(|sign: char| sign.is_ascii_digit()).to_owned())
+                        .or_default() += 1;
                     continue;
                 }
                 done += 1;
@@ -794,7 +1047,13 @@ fn a_new_name_happens_to_change_nothing() {
                     *lines = new.lines().map(str::to_owned).collect();
                 }
                 let after = after.run();
-                assert!(before == after, "round {}: {about:?}\n{:?}\n{}", seed + round, before.different(&after), show(&world));
+                assert!(
+                    before == after,
+                    "round {}: {about:?}\n{:?}\n{}",
+                    seed + round,
+                    before.different(&after),
+                    show(&world)
+                );
             }
         }
     }

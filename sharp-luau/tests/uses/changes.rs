@@ -142,11 +142,16 @@ end
 == ServerScriptService.Behind (Script)
 require(game.ReplicatedStorage.Uses)()
 "#;
-    let outcome = holds(game, |game| Change::Remove { script: game.number("ReplicatedStorage.Shop"), path: names("buy") });
+    let outcome =
+        holds(game, |game| Change::Remove { script: game.number("ReplicatedStorage.Shop"), path: names("buy") });
     assert_eq!(outcome.behind, [(4, 3)]);
     // The copy is checked like the game itself.
     let new = outcome.effect.expect("it can be tried").new;
-    assert!(new.iter().any(|finding| finding.place.script == 2), "{:?}", new.iter().map(|one| one.rule.name).collect::<Vec<_>>());
+    assert!(
+        new.iter().any(|finding| finding.place.script == 2),
+        "{:?}",
+        new.iter().map(|one| one.rule.name).collect::<Vec<_>>()
+    );
 }
 
 #[test]

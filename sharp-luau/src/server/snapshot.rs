@@ -271,7 +271,8 @@ impl Snapshot {
         let names = self.names(id, None)?;
         let (mut now, mut has_twin, mut left) = (id, false, self.things.len());
         while let Some(thing) = self.things.get(&now).filter(|_| left > 0) {
-            has_twin |= self.things.iter().any(|(id, one)| *id != now && one.parent == thing.parent && one.name == thing.name);
+            has_twin |=
+                self.things.iter().any(|(id, one)| *id != now && one.parent == thing.parent && one.name == thing.name);
             let Some(parent) = thing.parent else { break };
             now = parent;
             left -= 1;
@@ -299,6 +300,10 @@ impl Snapshot {
     /// The thing with this name that is right in another one.
     pub fn child(&self, parent: Option<usize>, name: &str) -> Option<usize> {
         self.things.iter().find(|(_, thing)| thing.parent == parent && thing.name == name).map(|(id, _)| *id)
+    }
+
+    pub fn is_called(&self, name: &str) -> bool {
+        self.things.values().any(|thing| thing.name.eq_ignore_ascii_case(name))
     }
 
     /// Everything that is known, for the rules of a person. In the order of their places.

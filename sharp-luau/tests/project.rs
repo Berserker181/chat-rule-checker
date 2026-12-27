@@ -452,3 +452,37 @@ fn a_very_large_project() {
     let checked = check(read(&folder.0).expect("a project"), &Wishes::default()).expect("a check");
     assert_eq!((checked.scripts, checked.findings.len()), (3000, 0));
 }
+
+#[test]
+fn where_something_is_used_on_the_disk() {
+    let project = r#"{ "name": "Game", "tree": { "$className": "DataModel",
+        "ReplicatedStorage": { "$path": "shared" }, "ServerScriptService": { "$path": "server" }, "ServerStorage": {} } }"#;
+    let shop = "local Shop = {}\nfunction Shop.buy(item)\n\treturn item\nend\nreturn Shop\n";
+    let main = "local Shop = require(game.ReplicatedStorage.Shop)\nShop.buy(1)\nfor name in Shop do print(name) end\n";
+    let folder = Folder::new(
+        "uses",
+        &[("default.project.json", project), ("shared/Shop.luau", shop), ("server/Main.server.luau", main)],
+    );
+    let ask = |args: &[&str]| {
+        let (status, out, error) = folder.run(&[&["uses"], args].concat());
+        assert_eq!(status, 0, "{error}");
+        out
+    };
+    let out = ask(&[".", "ReplicatedStorage.Shop:buy"]);
+    assert_eq!(
+        out,
+        "Exact:\n  shared/Shop.luau:2  function Shop.buy(item)\n  server/Main.server.luau:2  Shop.buy(1)\n\
+         Can't be followed:\n  server/Main.server.luau:3  for name in Shop do print(name) end\n\
+         \x20     This goes through everything that is in there.\n"
+    );
+    assert!(ask(&["--rename", "purchase", ".", "ReplicatedStorage.Shop:buy"])
+        .starts_with("It can't be renamed for sure. 1 place"));
+    let out = ask(&["--rename", "Store", ".", "ReplicatedStorage.Shop"]);
+    assert!(out.starts_with("It can be renamed: 1 places in 1 scripts"), "{out}");
+    assert!(out.contains("This would fail:\n  server/Main.server.luau:1 "), "{out}");
+    assert!(ask(&["--move", "ServerStorage", ".", "ReplicatedStorage.Shop"]).contains("then at ServerStorage.Shop"));
+    assert!(ask(&["--parameters", "item, count", ".", "ReplicatedStorage.Shop:buy"]).contains("It hands over 1 value"));
+    assert!(ask(&["--remove", ".", "ReplicatedStorage.Shop:buy"]).contains("stops the script with an error"));
+    let (status, _, error) = folder.run(&["uses", ".", "ReplicatedStorage.Nothing"]);
+    assert_eq!((status, error.trim()), (2, "nothing in this project is ReplicatedStorage.Nothing"));
+}

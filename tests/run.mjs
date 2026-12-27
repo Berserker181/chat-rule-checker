@@ -118,7 +118,7 @@ function cargoTest(name, args, { ignored = [], look, ...more } = {}) {
 
 // These need files or time. They have their own steps, or a program of their own: tests/panel-pictures.mjs for "pictures",
 // and tests/changes.mjs for the public projects.
-const HAVE_THEIR_OWN_STEP = ["the_self_test_passes_in_the_stand_in", "the_look_test_reaches_every_state", "benchmark", "pictures", "random_changes_in_public_projects", "speed::speed"];
+const HAVE_THEIR_OWN_STEP = ["the_self_test_passes_in_the_stand_in", "the_look_test_reaches_every_state", "benchmark", "pictures", "random_changes_in_public_projects", "projects::new_names_in_public_projects", "speed::speed"];
 
 // What the kinds of tests are made of ---------------------------------------------------------------------------------
 
@@ -550,8 +550,8 @@ function sequences(count, seed) {
 }
 
 /** Random scripts and functions that really run: nothing happens that was called impossible. */
-function reality(name, test, rounds, seed) {
-	return cargoTest(`${name}, ${rounds} from ${seed}`, ["--test", test, "--", "--nocapture"], { env: { ROUNDS: `${rounds}`, SEED: `${seed}` }, timeout: 5 * MINUTE + rounds * 10 });
+function reality(name, test, rounds, seed, only = []) {
+	return cargoTest(`${name}, ${rounds} from ${seed}`, ["--test", test, ...only, "--", "--nocapture"], { env: { ROUNDS: `${rounds}`, SEED: `${seed}` }, timeout: 5 * MINUTE + rounds * 10 });
 }
 
 async function random(rounds, seed) {
@@ -559,6 +559,7 @@ async function random(rounds, seed) {
 	await reality("what values can be in random scripts", "values_hold", Math.ceil(rounds / 6), seed);
 	await reality("what random functions can do", "effects", Math.ceil(rounds / 2), seed);
 	await reality("random scripts written in a simpler way", "simpler_hold", Math.ceil(rounds / 30), seed);
+	await reality("what a change does in made-up games", "uses", Math.ceil(rounds / 30), seed, ["happen"]);
 	await cargoTest("made-up settings, own rules and damaged files", ["--test", "own", "many::", "--", "--nocapture"], { env: { ROUNDS: `${Math.ceil(rounds / 3)}`, SEED: `${seed}` } });
 	await clicks(Math.ceil(rounds / 10_000), seed);
 	await cargoTest("random changes in the labelled games", ["--test", "incremental", "random_changes_give"], { env: { ROUNDS: `${Math.ceil(rounds / 1000)}`, SEED: `${seed}` } });

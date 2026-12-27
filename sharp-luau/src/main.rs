@@ -18,6 +18,7 @@ use sharp_luau::parser::parse;
 use sharp_luau::project;
 use sharp_luau::project::check::{Finding, Wishes};
 use sharp_luau::project::report::{self, Form};
+use sharp_luau::project::uses::Wish;
 use sharp_luau::room::Mode;
 use sharp_luau::server::{self, Server};
 use sharp_luau::simpler::Simpler;
@@ -33,6 +34,7 @@ Usage:
   sharp-luau check [--json] [--strict] [--errors] [--tidy] [--interpreter MODE] PATH...
   sharp-luau game [--settings FILE] [--format FORM] [--output FILE] [--fail-on LABEL]
                   [--older REPORT] [--tidy] [--interpreter MODE] PROJECT
+  sharp-luau uses [--rename NAME | --remove | --move PLACE | --parameters NAMES] PROJECT WHAT
   sharp-luau describe PROJECT PLACE
   sharp-luau measure PATH...
   sharp-luau run [--steps N] [--memory MEGABYTES] [--no-optimize] FILE [ARGUMENT...]
@@ -70,6 +72,16 @@ game    Checks a whole game without Roblox Studio, as the plugin does it. PROJEC
           --tidy     also show what can be written in a simpler way
           --interpreter
                      as for check
+uses    Says where something is used in a whole game, and how sure that is. It only
+        reads. WHAT is a place such as ReplicatedStorage.Shop, what a module gives
+        such as ReplicatedStorage.Shop:buy, an attribute such as @Open, a tag such
+        as #Door, or _G.Coins
+          --rename   what another name would take, and what it would break
+          --remove   what breaks without it
+          --move     what breaks if the thing is in PLACE
+          --parameters
+                     what breaks if the function takes these, with a comma between
+                     them. \"self\" at the start makes it a method
 describe
         Writes a first description of a module, for the types in the settings.
         PLACE is where it is in the game, such as ReplicatedStorage.Signal
@@ -96,6 +108,7 @@ fn main() -> ExitCode {
             Some((command, rest)) => match command.as_str() {
                 "check" => check(rest),
                 "game" => check_project(rest),
+                "uses" => uses(rest),
                 "describe" => describe(rest),
                 "measure" => measure(rest),
                 "run" => run(rest),
@@ -328,6 +341,40 @@ fn check_project(args: &[String]) -> Outcome {
 
 fn read_text(path: &str) -> Result<String, String> {
     String::from_utf8(read(Path::new(path))?).map_err(|_| format!("{path} is no text"))
+}
+
+/// Where something is used, and what a change would do.
+fn uses(args: &[String]) -> Outcome {
+    let mut wish = Wish::Uses;
+    let mut paths = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().cloned().ok_or(format!("{arg} needs something after it"));
+        let new = match arg.as_str() {
+            "--rename" => Wish::Rename(value()?),
+            "--remove" => Wish::Remove,
+            "--move" => Wish::Move(value()?),
+            "--parameters" => {
+                let names = value()?;
+                Wish::Parameters(
+                    names.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect(),
+                )
+            }
+            option if option.starts_with("--") => return Err(format!("unknown option '{option}'")),
+            path => {
+                paths.push(path);
+                continue;
+            }
+        };
+        if wish != Wish::Uses {
+            return Err("uses looks at one change at a time".into());
+        }
+        wish = new;
+    }
+    let [path, what] = paths[..] else {
+        return Err("uses needs a project, and what to look for in the game".into());
+    };
+    print(&project::uses::answer(project::read(Path::new(path))?, what, &wish)?)
 }
 
 fn describe(args: &[String]) -> Outcome {

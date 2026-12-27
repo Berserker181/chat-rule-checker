@@ -48,7 +48,10 @@ fn searching() {
     let found = |words: &str| -> Vec<String> {
         let answer = game.ask("/find", vec![("text", words.into())]);
         assert_eq!(answer.get("more").and_then(Json::index), Some(0));
-        list(&answer, "found").iter().map(|one| format!("{} {} {}", text(one, "kind"), text(one, "name"), text(one, "where"))).collect()
+        list(&answer, "found")
+            .iter()
+            .map(|one| format!("{} {} {}", text(one, "kind"), text(one, "name"), text(one, "where")))
+            .collect()
     };
     let scripts = ["Shop", "Other", "Main", "Behind"];
     let all = found("");
@@ -79,7 +82,12 @@ fn where_something_is_used() {
     let game = game();
     let answer = ask(&game, "/uses", "about", BUY);
     assert_eq!(text(&answer, "name"), "Shop.buy");
-    let all = ["ReplicatedStorage.Items.Shop:2", "ReplicatedStorage.Items.Shop:6", "ReplicatedStorage.Items.Other:2", "ServerScriptService.Main:2"];
+    let all = [
+        "ReplicatedStorage.Items.Shop:2",
+        "ReplicatedStorage.Items.Shop:6",
+        "ReplicatedStorage.Items.Other:2",
+        "ServerScriptService.Main:2",
+    ];
     let mut found = places(&answer, "places");
     found.sort();
     let mut sorted = all.map(String::from);
@@ -93,7 +101,14 @@ fn where_something_is_used() {
     let about = again.get("about").expect("it").to_string();
     assert_eq!(ask(&game, "/uses", "about", &about).to_string(), answer.to_string());
     let at = |line: usize, column: usize| {
-        let answer = ask(&game, "/uses", "about", &format!("{{\"kind\": \"at\", \"script\": #ServerScriptService.Main#, \"line\": {line}, \"column\": {column}}}"));
+        let answer = ask(
+            &game,
+            "/uses",
+            "about",
+            &format!(
+                "{{\"kind\": \"at\", \"script\": #ServerScriptService.Main#, \"line\": {line}, \"column\": {column}}}"
+            ),
+        );
         (text(answer.get("about").expect("it"), "kind").to_owned(), text(&answer, "name").to_owned())
     };
     let is = |kind: &str, name: &str| (kind.to_owned(), name.to_owned());
@@ -167,7 +182,8 @@ fn another_name() {
 fn only_about_the_last_check() {
     let mut game = game();
     game.send(&[("ServerScriptService.New", "Script", Some("print(1)\n"), "")]);
-    let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| game.ask("/find", vec![("text", "a".into())])));
+    let answer =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| game.ask("/find", vec![("text", "a".into())])));
     assert!(answer.is_err());
     game.check(None);
     assert!(!list(&game.ask("/find", vec![("text", "New".into())]), "found").is_empty());

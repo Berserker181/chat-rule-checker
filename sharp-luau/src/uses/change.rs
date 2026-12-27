@@ -28,19 +28,42 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     /// The thing gets this place, which can have another name or another parent.
-    Move { thing: Thing, to: Vec<Arc<str>> },
+    Move {
+        thing: Thing,
+        to: Vec<Arc<str>>,
+    },
     Delete(Thing),
     /// The function takes these, without the hidden "self".
-    Parameters { script: usize, path: Vec<Arc<str>>, params: Vec<String>, is_method: bool },
+    Parameters {
+        script: usize,
+        path: Vec<Arc<str>>,
+        params: Vec<String>,
+        is_method: bool,
+    },
     /// The module doesn't give this any more.
-    Remove { script: usize, path: Vec<Arc<str>> },
+    Remove {
+        script: usize,
+        path: Vec<Arc<str>>,
+    },
     /// It is something else than before.
-    Value { script: usize, path: Vec<Arc<str>> },
-    Gives { script: usize, kind: Kind },
+    Value {
+        script: usize,
+        path: Vec<Arc<str>>,
+    },
+    Gives {
+        script: usize,
+        kind: Kind,
+    },
     Shared(Arc<str>),
-    Attribute { name: Arc<str>, of: Option<Thing> },
+    Attribute {
+        name: Arc<str>,
+        of: Option<Thing>,
+    },
     /// The script runs there from now on.
-    Side { script: usize, side: Side },
+    Side {
+        script: usize,
+        side: Side,
+    },
 }
 
 /// A place that notices the change.
@@ -346,11 +369,14 @@ pub struct Plan {
     pub why_not: Option<String>,
     /// The places that stand in the way.
     pub unclear: Vec<Use>,
+    /// How many places take a name that is only known while the game runs. No script has the old name as a text, so
+    /// they can only mean it if it comes from somewhere else.
+    pub elsewhere: usize,
 }
 
 impl Plan {
     fn refused(why: impl Into<String>, unclear: Vec<Use>) -> Self {
-        Self { why_not: Some(why.into()), unclear, edits: Vec::new() }
+        Self { why_not: Some(why.into()), unclear, ..Self::default() }
     }
 }
 
@@ -394,7 +420,12 @@ pub fn rename(
     let (path, is_field) = match about {
         About::Field { path, .. } => (path, true),
         About::Thing(thing) => (&thing.names, false),
-        _ => return Ok(Plan::refused("Only variables, what a module gives, and things in the game get a new name here.", Vec::new())),
+        _ => {
+            return Ok(Plan::refused(
+                "Only variables, what a module gives, and things in the game get a new name here.",
+                Vec::new(),
+            ))
+        }
     };
     let to_name: Arc<str> = to.into();
     let Some(old) = path.last().cloned() else { return Ok(Plan::refused("There is nothing to rename.", Vec::new())) };
@@ -412,13 +443,18 @@ pub fn rename(
     let unclear: Vec<Use> =
         uses.places.iter().filter(|place| !place.sure.is_clear() || place.is_built).cloned().collect();
     if !unclear.is_empty() {
-        let why = format!("{} can't be followed or changed for sure, so nothing is changed.", many(unclear.len(), "place"));
+        let why =
+            format!("{} can't be followed or changed for sure, so nothing is changed.", many(unclear.len(), "place"));
         return Ok(Plan::refused(why, unclear));
     }
-    if !is_field && uses.elsewhere > 0 {
+    let known = uses.places.iter().filter_map(|place| Some((place.script, place.name_at?.start))).collect();
+    let is_open = uses.elsewhere > 0
+        && (!is_field || told!(session, Question::Written(old.clone(), known), names.0, budget, Written));
+    if is_open {
         let why = format!(
-            "{} in the game look something up by a name that is only known while it runs. That can be this one.",
-            many(uses.elsewhere, "place")
+            "{} in the game {} something up by a name that is only known while it runs. That can be this one.",
+            many(uses.elsewhere, "place"),
+            if uses.elsewhere == 1 { "looks" } else { "look" }
         );
         return Ok(Plan::refused(why, Vec::new()));
     }
@@ -436,7 +472,7 @@ pub fn rename(
         };
         return Ok(Plan::refused(why, taken.places));
     }
-    let mut plan = Plan::default();
+    let mut plan = Plan { elsewhere: uses.elsewhere, ..Plan::default() };
     let mut items = session.items().to_vec();
     for script in uses.scripts() {
         let Some(item) = items.iter_mut().find(|item| item.number == script) else { continue };

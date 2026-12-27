@@ -334,7 +334,8 @@ door:SetAttribute(name, true) --! can't be followed writes
 game:GetService("CollectionService"):AddTag(door, "Open")
 "#;
     holds("attribute Open", game);
-    let of_door = game.replace("Window:SetAttribute(\"Open\", true) --! exact writes", "Window:SetAttribute(\"Open\", true)");
+    let of_door =
+        game.replace("Window:SetAttribute(\"Open\", true) --! exact writes", "Window:SetAttribute(\"Open\", true)");
     holds("attribute Open of Workspace.Door", &of_door);
     holds(
         "tag Door",
@@ -385,4 +386,203 @@ end
 return Me
 "#,
     );
+}
+
+const SERVICE: &str = "
+== ServerScriptService.Services.Market
+local Market = {}
+function Market.start() --! exact defines
+end
+return Market
+== ServerScriptService.Services.Other
+return { stop = function() end }
+";
+
+/// How many real games start: every module of a folder is loaded, and then all have the same function called.
+#[test]
+fn all_services_are_loaded_in_a_loop() {
+    holds(
+        "field ServerScriptService.Services.Market start",
+        &(SERVICE.to_owned()
+            + r#"
+== ServerScriptService.Main (Script)
+local Services: { [string]: any } = {}
+local folder = script.Parent:WaitForChild("Services")
+for _, name in { "Market", "Other" } do
+	Services[name] = require(folder:WaitForChild(name) :: ModuleScript)
+end
+for _, name in { "Market", "Other" } do
+	local service = Services[name]
+	if service.start then --! possible reads
+		service.start() --! possible calls
+	end
+end
+Services.Market.start() --! possible calls
+"#),
+    );
+}
+
+#[test]
+fn all_services_are_loaded_from_the_children() {
+    holds(
+        "field ServerScriptService.Services.Market start",
+        &(SERVICE.to_owned()
+            + r#"
+== ServerScriptService.Main (Script)
+for _, module in script.Parent.Services:GetChildren() do
+	local service = require(module)
+	service.start() --! possible calls
+end
+for _, module in script.Parent.Services:GetChildren() do
+	if module:IsA("ModuleScript") then
+		require(module :: any).start() --! possible calls
+	end
+end
+"#),
+    );
+}
+
+#[test]
+fn a_loaded_service_is_handed_to_another_script() {
+    holds(
+        "field ServerScriptService.Services.Market start",
+        &(SERVICE.to_owned()
+            + r#"
+== ServerScriptService.Main (Script)
+local S = {}
+for _, name in { "Market", "Other" } do
+	S[name] = require(script.Parent.Services:WaitForChild(name))
+end
+require(script.Parent.Receipts).init(S)
+== ServerScriptService.Receipts
+local Receipts = { cached = {} :: { [string]: any } }
+local function services()
+	return Receipts.cached
+end
+function Receipts.init(all)
+	Receipts.cached = all
+end
+function Receipts.buy()
+	services().Market.start() --! possible calls
+end
+return Receipts
+"#),
+    );
+}
+
+/// "require" is used in another way than by its name and brackets.
+#[test]
+fn services_are_loaded_with_a_cast() {
+    for load in ["(require :: any)(module)", "load(module)", "others.load(module)"] {
+        holds(
+            "field ServerScriptService.Services.Market start",
+            &(SERVICE.to_owned()
+                + &r#"
+== ServerScriptService.Main (Script)
+local load = require
+local others = { load = require }
+local all: { { name: string, service: any } } = {}
+for _, name in { "Market", "Other" } do
+	local module = script.Parent.Services:WaitForChild(name) :: ModuleScript
+	local service = LOAD :: any
+	table.insert(all, { name = name, service = service })
+end
+for _, entry in all do
+	pcall(entry.service.start) --! possible reads
+end
+"#
+                .replace("LOAD", load)),
+        );
+    }
+}
+
+#[test]
+fn services_are_loaded_with_pcall() {
+    holds(
+        "field ServerScriptService.Services.Market start",
+        &(SERVICE.to_owned()
+            + r#"
+== ServerScriptService.Main (Script)
+local services = {}
+for _, module in script.Parent.Services:GetChildren() do
+	local good, result = pcall(require, module)
+	if good then
+		services[module.Name] = result
+	end
+end
+for _, service in services do
+	service.all = services
+end
+== ServerScriptService.Shops
+local Shops = {}
+function Shops.go()
+	Shops.all.Market.start() --! possible calls
+end
+return Shops
+"#),
+    );
+}
+
+/// The object goes from hand to hand, and nobody can follow it.
+#[test]
+fn an_object_is_handed_to_another_module() {
+    holds(
+        "field ServerScriptService.Squad report",
+        r#"
+== ServerScriptService.Squad
+local Squad = {}
+Squad.__index = Squad
+function Squad.new(size: number): any
+	return setmetatable({ size = size, seen = nil }, Squad) :: any
+end
+function Squad:report(who) --! exact defines
+	self.seen = who
+end
+return Squad
+== ServerScriptService.Bot
+local Bot = {}
+Bot.__index = Bot
+function Bot.new(config)
+	return setmetatable({ squad = config.squad }, Bot)
+end
+function Bot:look(who)
+	self.squad:report(who) --! possible calls
+end
+return Bot
+== ServerScriptService.Main (Script)
+local Squad = require(script.Parent.Squad)
+local Bot = require(script.Parent.Bot)
+Bot.new({ squad = Squad.new(3) }):look(1)
+"#,
+    );
+}
+
+/// `service[phase]()` can call any function of a service.
+#[test]
+fn a_registry_calls_by_name() {
+    let mut game = Small::new(
+        &(SERVICE.replace("return Market", "require(script.Parent.Parent.Registry).add(Market)\nreturn Market")
+            + r#"
+== ServerScriptService.Registry
+local Registry = {}
+local all, by = {}, {}
+function Registry.add(service)
+	by[service.name] = service
+	table.insert(all, service)
+end
+function Registry.go(phase)
+	for _, service in all do
+		service[phase]()
+	end
+	for _, name in { "Market" } do
+		local service = by[name]
+		service[phase](service)
+	end
+end
+return Registry
+"#),
+    );
+    let about = game.about("field ServerScriptService.Services.Market start");
+    let uses = game.ask(&about);
+    assert_eq!(uses.elsewhere, 2);
 }

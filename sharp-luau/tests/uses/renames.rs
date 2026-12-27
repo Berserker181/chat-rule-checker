@@ -21,7 +21,10 @@ fn a_variable() {
 #[test]
 fn a_variable_in_a_type() {
     let source = "local Shop = {}\ntype Shop = typeof(Shop)\nreturn Shop :: Shop\n";
-    assert_eq!(local(source, "Shop", "Store").as_deref(), Ok("local Store = {}\ntype Shop = typeof(Store)\nreturn Store :: Shop\n"));
+    assert_eq!(
+        local(source, "Shop", "Store").as_deref(),
+        Ok("local Store = {}\ntype Shop = typeof(Store)\nreturn Store :: Shop\n")
+    );
 }
 
 #[test]
@@ -93,4 +96,76 @@ fn what_stands_in_the_way() {
     assert!(refused("print(Shop[tostring(1)])\n", "purchase").contains("1 place can't"));
     assert!(refused("local function use(shop) shop.buy() end\nuse(Shop)\n", "purchase").contains("1 place can't"));
     assert!(refused("print(Shop.purchase)\n", "purchase").contains("already"));
+}
+
+/// Nothing in the text says that `service[phase]()` calls "start".
+#[test]
+fn not_if_a_registry_calls_by_name() {
+    let mut game = Small::new(
+        r#"
+== ServerScriptService.Registry
+local Registry = {}
+function Registry.go(services, phase)
+	for _, service in services do
+		service[phase]()
+	end
+end
+return Registry
+== ServerScriptService.Market
+local Market = {}
+function Market.start()
+end
+return Market
+== ServerScriptService.Main (Script)
+require(script.Parent.Registry).go({ require(script.Parent.Market) }, "start")
+"#,
+    );
+    let about = game.about("field ServerScriptService.Market start");
+    let why = game.rename(&about, "begin").why_not.expect("a reason");
+    assert!(why.starts_with("1 place in the game looks something up by a name"), "{why}");
+}
+
+/// `data[key]` could get every name there is. But a name that nobody writes anywhere else can't come from the game.
+#[test]
+fn a_name_that_nobody_can_make() {
+    let game = |more: &str| {
+        Small::new(&format!(
+            r#"
+== ServerScriptService.Registry
+local Registry = {{}}
+function Registry.go(services, phase)
+	for _, service in services do
+		service[phase]()
+	end
+end
+return Registry
+== ServerScriptService.Market
+local Market = {{}}
+-- startMarket is what the registry calls.
+function Market.startMarket()
+end
+return Market
+== ServerScriptService.Main (Script)
+local Market = require(script.Parent.Market)
+Market.startMarket()
+require(script.Parent.Registry).go({{ Market }}, "stop")
+{more}
+"#
+        ))
+    };
+    let is_done = |more: &str| {
+        let mut game = game(more);
+        let about = game.about("field ServerScriptService.Market startMarket");
+        game.rename(&about, "begin").why_not.is_none()
+    };
+    assert!(is_done(""));
+    assert!(is_done("-- startMarket"));
+    assert!(is_done("print(\"start\")"));
+    // Each of these can make the name, or hand it on.
+    assert!(!is_done("print(\"startMarket\")"));
+    assert!(!is_done("print({ startMarket = 1 })"));
+    assert!(!is_done("for _, what in { \"Market\" } do print(\"start\" .. what) end"));
+    assert!(!is_done("for _, what in { \"start\" } do print(what .. \"Market\") end"));
+    assert!(!is_done("for _, what in { \"Market\" } do print(`start{what}`) end"));
+    assert!(!is_done("print((\"start%s\"):format(\"Market\"))"));
 }

@@ -17,9 +17,15 @@ use crate::ways::{self, Base};
 /// Values in values further than this aren't followed.
 const DEEP: usize = 40;
 
+/// Where a field of a table is, and where its name stands if it is written as it reads.
+type Named = (Span, Option<Span>);
+
 /// Nothing of the game is in these.
 const LIBRARIES: [&str; 12] =
     ["table", "math", "coroutine", "debug", "bit32", "buffer", "utf8", "string", "os", "task", "vector", "Enum"];
+
+/// A module, or what it has under this name.
+type Part = (usize, Option<Box<str>>);
 
 /// What other modules say about themselves. The scripts are named by their numbers.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -27,7 +33,7 @@ pub struct Links {
     /// Modules that are only another name for one.
     pub same: HashMap<usize, usize>,
     /// What is in a field of a module, if that is another module or something of one.
-    pub holds: HashMap<(usize, Box<str>), (usize, Option<Box<str>>)>,
+    pub holds: HashMap<(usize, Box<str>), Part>,
     /// What a function gives, if that is an object of a class.
     pub makes: HashMap<(usize, Box<str>), usize>,
     /// The classes that one is built on.
@@ -176,6 +182,8 @@ pub struct Reader<'t> {
     known: RefCell<HashMap<LocalId, Known>>,
     /// Fields of tables in variables that get a value somewhere.
     set: HashSet<(LocalId, &'t str)>,
+    /// Variables that count: `for i = 1, 5 do`.
+    counts: HashSet<LocalId>,
 }
 
 fn key(span: Span) -> (u32, u32) {
@@ -227,12 +235,17 @@ impl<'t> Reader<'t> {
             put: HashMap::new(),
             known: RefCell::default(),
             set: HashSet::new(),
+            counts: HashSet::new(),
         };
-        let set = &mut reader.set;
+        let (set, counts) = (&mut reader.set, &mut reader.counts);
         ast.main.body.each_stat(&mut |stat| {
             let targets = match &stat.kind {
                 StatKind::Assign { targets, .. } => &targets[..],
                 StatKind::Function { target, .. } => std::slice::from_ref(target),
+                StatKind::NumericFor { var, .. } => {
+                    counts.insert(*var);
+                    return;
+                }
                 _ => return,
             };
             for target in targets {
@@ -294,11 +307,12 @@ impl<'t> Reader<'t> {
 
     /// Tells every field of a table that is written down, also of the tables in it: its way, where its name is, and
     /// its value.
+    #[allow(clippy::type_complexity)]
     fn each_field(
         &self,
         table: &'t Expr,
         path: &mut Vec<Arc<str>>,
-        tell: &mut dyn FnMut(&[Arc<str>], (Span, Option<Span>), &'t Expr),
+        tell: &mut dyn FnMut(&[Arc<str>], Named, &'t Expr),
     ) {
         let ExprKind::Table(items) = &unwrapped(table).kind else { return };
         for item in items {
@@ -379,7 +393,9 @@ impl<'t> Reader<'t> {
     fn is_no_name(&self, key: &'t Expr) -> bool {
         match &key.ungrouped().kind {
             ExprKind::Number(_) | ExprKind::Bool(_) | ExprKind::Unary(..) | ExprKind::Table(_) => true,
+            ExprKind::Field(_, name, _) => &**name == "UserId",
             ExprKind::Binary(op, ..) => !matches!(op, BinOp::Concat | BinOp::And | BinOp::Or),
+            ExprKind::Local(id) if self.counts.contains(id) => true,
             ExprKind::Local(id) => match self.values[*id] {
                 Values::One(value) => !matches!(value.kind, ExprKind::Local(_)) && self.is_no_name(value),
                 _ => false,
@@ -469,9 +485,7 @@ impl<'t> Reader<'t> {
                 _ => OTHER,
             };
             return match itself.0 {
-                Stand::Other | Stand::Unknown(_) => {
-                    (Stand::Inside(self.text.number, path.clone()), Sure::WorkedOut)
-                }
+                Stand::Other | Stand::Unknown(_) => (Stand::Inside(self.text.number, path.clone()), Sure::WorkedOut),
                 _ => itself,
             };
         }
@@ -566,9 +580,7 @@ impl<'t> Reader<'t> {
             if let Stand::Way(_) | Stand::Unknown(_) = object.0 {
                 let name = first.and_then(|first| self.name(first));
                 return match (&**method, name) {
-                    ("WaitForChild" | "GetService" | "FindService", Some((name, at))) => {
-                        self.child(object, &name, at)
-                    }
+                    ("WaitForChild" | "GetService" | "FindService", Some((name, at))) => self.child(object, &name, at),
                     ("FindFirstChild", Some((name, at))) if call.args.len() == 1 => self.child(object, &name, at),
                     _ => unknown(Cause::Result),
                 };
@@ -667,7 +679,9 @@ impl<'t> Reader<'t> {
             let StatKind::Assign { targets, values } = &stat.kind else { return };
             for (target, value) in targets.iter().zip(values) {
                 let ExprKind::Field(object, name, _) = &target.kind else { continue };
-                if let (Stand::Module(module), Stand::Module(other)) = (self.stands_for(object).0, self.stands_for(value).0) {
+                if let (Stand::Module(module), Stand::Module(other)) =
+                    (self.stands_for(object).0, self.stands_for(value).0)
+                {
                     if module == own {
                         fields.push(((&**name).into(), other));
                     }
@@ -802,6 +816,12 @@ pub struct Fields {
     pub maybe: Vec<Use>,
     /// The thing, or something that it is in, goes to somebody who isn't followed.
     pub is_loose: bool,
+    /// How often a name that isn't known is taken out of something that nobody knows. That only matters then too.
+    pub picks: usize,
+    /// How many of them can get a function that is called. Nobody looks for something in a function, or counts with it.
+    pub picks_of_functions: usize,
+    /// The script says itself what it is, and that is no function.
+    pub is_data: bool,
 }
 
 /// Stands for every name that a module gives.
@@ -809,6 +829,9 @@ pub const ANY: &str = "*";
 
 const PICKED: &str = "The name is only known while the game runs.";
 const ALL_OF_IT: &str = "This goes through everything that is in there.";
+
+/// These only look at what they get.
+const LOOKERS: [&str; 6] = ["type", "typeof", "assert", "tostring", "print", "warn"];
 
 struct Look<'r, 't> {
     reader: &'r Reader<'t>,
@@ -818,6 +841,12 @@ struct Look<'r, 't> {
     /// Expressions that were a part of something that is understood.
     done: HashSet<(u32, u32)>,
     roles: HashMap<(u32, u32), Role>,
+    /// Expressions that can't be a function here.
+    data: HashSet<(u32, u32)>,
+    /// The variables that some expressions are put into.
+    into: HashMap<(u32, u32), LocalId>,
+    /// Where a name that isn't known is taken out of something that nobody knows.
+    picks: Vec<(u32, u32)>,
     /// Up to here in the text, errors are caught.
     quiet: u32,
     /// The functions around the place where it is now, and others before.
@@ -838,6 +867,9 @@ impl Reader<'_> {
             found: Fields::default(),
             done: HashSet::new(),
             roles: HashMap::new(),
+            data: HashSet::new(),
+            into: HashMap::new(),
+            picks: Vec::new(),
             quiet: 0,
             homes: Vec::new(),
             asked: Vec::new(),
@@ -846,6 +878,8 @@ impl Reader<'_> {
         self.ast.main.body.walk(&mut |stat| look.borrow_mut().stat(stat), &mut |expr| look.borrow_mut().expr(expr));
         let mut look = look.into_inner();
         look.types();
+        look.found.picks = look.picks.len();
+        look.found.picks_of_functions = look.picks.iter().filter(|pick| look.can_be_called(**pick)).count();
         let mut found = look.found;
         for place in found.places.iter_mut().chain(&mut found.maybe) {
             place.is_careful |= look.asked.iter().any(|(from, to)| (*from..*to).contains(&place.at.start));
@@ -869,6 +903,27 @@ impl<'t> Look<'_, 't> {
             _ => false,
         }
     }
+    /// Whether what a place gets is more than looked at, or goes on to somebody else.
+    fn can_be_called(&self, expr: (u32, u32)) -> bool {
+        if self.data.contains(&expr) {
+            return false;
+        }
+        let Some(id) = self.into.get(&expr) else { return true };
+        self.reader.ast.locals[*id].reads.iter().any(|read| !read.in_type && !self.data.contains(&key(read.span)))
+    }
+
+    /// `if handlers[name] and not isBusy then` only looks whether something is there.
+    fn only_asked(&mut self, condition: &'t Expr) {
+        match &condition.kind {
+            ExprKind::Group(inner) | ExprKind::Unary(UnOp::Not, inner) => self.only_asked(inner),
+            ExprKind::Binary(BinOp::And | BinOp::Or, first, second) => {
+                self.only_asked(first);
+                self.only_asked(second);
+            }
+            _ => _ = self.data.insert(key(condition.span)),
+        }
+    }
+
     /// Whether what was asked for is in this. `is_direct` if it is right in it.
     fn has_it(&self, stand: &Stand) -> Option<bool> {
         let below = |path: &[Arc<str>], all: &[Arc<str>]| all.starts_with(path).then_some(path.len() + 1 == all.len());
@@ -917,6 +972,7 @@ impl<'t> Look<'_, 't> {
             }
         });
         for (span, at, value) in found {
+            self.found.is_data |= !matches!(value.kind, ExprKind::Function(_));
             self.done.insert(key(value.span));
             self.put(span, Does::Defines, Sure::Exact, |place| {
                 (place.name_at, place.is_built) = (at, at.is_none());
@@ -939,6 +995,9 @@ impl<'t> Look<'_, 't> {
                         }
                     }
                     self.hands_on(target, value);
+                    if !matches!(value.kind, ExprKind::Function(_)) && self.is_it(&self.reader.stands_for(target).0) {
+                        self.found.is_data = true;
+                    }
                 }
             }
             StatKind::Compound { target, .. } => _ = self.roles.insert(key(target.span), Role::Writes),
@@ -949,6 +1008,7 @@ impl<'t> Look<'_, 't> {
             StatKind::LocalFunction { .. } => self.homes.push(stat.span),
             StatKind::Local { vars, values } => {
                 for (id, value) in vars.iter().zip(values) {
+                    self.into.insert(key(value.ungrouped().span), *id);
                     if matches!(self.reader.values[*id], Values::One(_)) {
                         self.done.insert(key(value.span));
                     }
@@ -972,12 +1032,16 @@ impl<'t> Look<'_, 't> {
             }
             StatKind::If { arms, .. } => {
                 for (condition, body) in arms {
+                    self.only_asked(condition);
                     // "if not Shop.buy then return end" is about everything that follows.
                     let end = if leaves(body) { self.home(condition.span.start) } else { stat.span.end };
                     self.asked(condition, end);
                 }
             }
-            StatKind::While { cond, .. } => self.asked(cond, stat.span.end),
+            StatKind::While { cond, .. } => {
+                self.only_asked(cond);
+                self.asked(cond, stat.span.end);
+            }
             _ => {}
         }
     }
@@ -1050,7 +1114,7 @@ impl<'t> Look<'_, 't> {
             ExprKind::Field(object, name, span) => self.access(expr, object, name, (*span, Some(*span)), None),
             ExprKind::Index(object, name) => match self.reader.name(name) {
                 Some((text, at)) => self.access(expr, object, &text, (name.span, at), None),
-                None => self.picks(object, name),
+                None => self.picks(expr, object, name),
             },
             ExprKind::Call(call) => {
                 self.call(expr, call);
@@ -1069,10 +1133,14 @@ impl<'t> Look<'_, 't> {
                 } else if matches!(op, BinOp::And) {
                     self.asked(first, expr.span.end);
                 }
+                if !matches!(op, BinOp::And | BinOp::Or) {
+                    self.data.extend([first, second].map(|one| key(one.ungrouped().span)));
+                }
                 return;
             }
             ExprKind::Unary(_, inner) => {
                 self.done.insert(key(inner.span));
+                self.only_asked(inner);
                 return;
             }
             ExprKind::Group(inner) => {
@@ -1086,7 +1154,8 @@ impl<'t> Look<'_, 't> {
         if let ExprKind::Local(_) = expr.kind {
             let (stand, _) = self.reader.stands_for(expr);
             let is_called = matches!(self.roles.get(&key(expr.span)), Some(Role::Calls(_)));
-            let is_whole = matches!((&stand, self.wanted), (Stand::Module(one), Wanted::Field(other, _)) if one == other);
+            let is_whole =
+                matches!((&stand, self.wanted), (Stand::Module(one), Wanted::Field(other, _)) if one == other);
             if self.is_it(&stand) || self.last == ANY && is_called && is_whole {
                 let (does, given) = self.role(expr);
                 if !matches!(does, Does::Writes | Does::Defines) {
@@ -1144,6 +1213,7 @@ impl<'t> Look<'_, 't> {
         called: Option<Given>,
     ) {
         self.done.insert(key(object.span));
+        self.data.insert(key(object.ungrouped().span));
         let (does, given) = called.map_or_else(|| self.role(expr), |given| (Does::Calls, Some(given)));
         let from = self.reader.stands_for(object);
         if (name == self.last || self.last == ANY) && self.has_it(&from.0) == Some(true) {
@@ -1190,9 +1260,14 @@ impl<'t> Look<'_, 't> {
                 }
                 "Several modules have this name, and nothing says which one is meant."
             }
+            // What others put into a module or an object can be anything.
+            Stand::Inside(module, _) if !self.is_own(module) => Cause::Inside.says(),
+            Stand::Inside(module, path) if self.is_filled(module, &path) => Cause::Inside.says(),
             _ => return,
         };
-        self.put(at, does, Sure::Possible, |place| (place.why, place.given, place.name_at) = (Some(why), given, name_at));
+        self.put(at, does, Sure::Possible, |place| {
+            (place.why, place.given, place.name_at) = (Some(why), given, name_at)
+        });
     }
 
     /// Everything is asked about, and the module gives something with this name.
@@ -1213,14 +1288,37 @@ impl<'t> Look<'_, 't> {
             })
     }
 
+    fn is_own(&self, module: usize) -> bool {
+        matches!(self.wanted, Wanted::Field(wanted, _) if *wanted == module)
+    }
+
+    /// Whether a module doesn't say itself what is there.
+    fn is_filled(&self, module: usize, path: &[Arc<str>]) -> bool {
+        !self.reader.links.gives.get(&module).is_some_and(|names| names.contains(&*path[0]))
+    }
+
+    fn is_open(&self, stand: &Stand) -> bool {
+        match stand {
+            Stand::Unknown(_) | Stand::OneOf(_) => true,
+            Stand::Inside(module, path) => self.is_filled(*module, path),
+            _ => false,
+        }
+    }
+
     /// A name that isn't known is taken out of something.
-    fn picks(&mut self, object: &'t Expr, name: &'t Expr) {
+    fn picks(&mut self, expr: &'t Expr, object: &'t Expr, name: &'t Expr) {
         self.done.insert(key(object.span));
+        self.data.insert(key(object.ungrouped().span));
         let (stand, _) = self.reader.stands_for(object);
         if self.has_it(&stand) == Some(true) && !self.reader.is_no_name(name) {
             self.put(name.span, Does::Reads, Sure::Unknown, |place| place.why = Some(PICKED));
         } else if self.has_it(&stand) == Some(false) {
             self.found.is_loose = true;
+        } else if self.is_open(&stand)
+            && !self.reader.is_no_name(name)
+            && !matches!(self.roles.get(&key(expr.span)), Some(Role::Writes | Role::Defines))
+        {
+            self.picks.push(key(expr.span));
         }
     }
 
@@ -1235,9 +1333,17 @@ impl<'t> Look<'_, 't> {
         } else {
             self.roles.insert(key(call.func.span), Role::Calls(given));
         }
+        if is_named(&call.func, &["setmetatable"]) {
+            // Whoever gets an object of the class can call what the class has.
+            let class = call.args.get(1).and_then(|class| self.reader.class(class, 0));
+            self.found.is_loose |= class.is_some_and(|class| self.has_it(&Stand::Module(class)).is_some());
+        }
         if is_named(&call.func, &["pcall", "xpcall"]) {
             self.quiet = self.quiet.max(call.args.iter().map(|arg| arg.span.end).max().unwrap_or(0));
-        } else if is_named(&call.func, &["type", "typeof", "assert", "tostring", "print", "warn"]) {
+        } else if is_named(&call.func, &LOOKERS) {
+            if !is_named(&call.func, &["assert"]) {
+                self.data.extend(call.args.iter().map(|arg| key(arg.ungrouped().span)));
+            }
             self.done.extend(call.args.iter().map(|arg| key(arg.span)));
         } else if is_named(&call.func, &["pairs", "ipairs", "next"]) {
             if let Some(first) = call.args.first().filter(|first| !self.done.contains(&key(first.span))) {
@@ -1265,7 +1371,12 @@ impl<'t> Look<'_, 't> {
                             });
                         }
                     }
-                    None => self.picks(object, name),
+                    None => {
+                        if is_named(&call.func, &["rawset"]) {
+                            self.roles.insert(key(expr.span), Role::Writes);
+                        }
+                        self.picks(expr, object, name);
+                    }
                 }
             }
         }
@@ -1311,7 +1422,7 @@ fn leaves(block: &Block) -> bool {
 }
 
 fn is_named(expr: &Expr, names: &[&str]) -> bool {
-    matches!(&expr.kind, ExprKind::Global(name) if names.contains(&&**name))
+    matches!(&expr.ungrouped().kind, ExprKind::Global(name) if names.contains(&&**name))
 }
 
 /// What stands at a place, for somebody who asks about it.
@@ -1411,6 +1522,15 @@ pub struct Marked {
     pub place: Use,
 }
 
+/// A "require" that can load different modules.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Loose {
+    /// All of them are in here: `require(folder:WaitForChild(name))`. Without [`Open`] it is this very thing. Without
+    /// both it can be any module.
+    pub within: Option<(Way, Option<Open>)>,
+    pub place: Use,
+}
+
 /// What a script does with things in the game.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Things {
@@ -1418,8 +1538,7 @@ pub struct Things {
     /// `thing.Name == "Door"`, and `thing.Name = "Door"`.
     pub names: Vec<(Arc<str>, Use)>,
     pub marks: Vec<Marked>,
-    /// Each "require" that can load anything.
-    pub loads: Vec<Use>,
+    pub loads: Vec<Loose>,
     /// How often a name that isn't known is taken out of something that isn't known either.
     pub picks: usize,
 }
@@ -1427,6 +1546,8 @@ pub struct Things {
 struct Walk<'r, 't> {
     reader: &'r Reader<'t>,
     found: Things,
+    /// Variables of loops, with what gives their values: `folder:GetChildren()`.
+    each: HashMap<LocalId, &'t Expr>,
     done: HashSet<(u32, u32)>,
     roles: HashMap<(u32, u32), Role>,
     quiet: u32,
@@ -1437,6 +1558,7 @@ impl Reader<'_> {
         let walk = RefCell::new(Walk {
             reader: self,
             found: Things::default(),
+            each: HashMap::new(),
             done: HashSet::new(),
             roles: HashMap::new(),
             quiet: 0,
@@ -1516,6 +1638,14 @@ impl<'t> Walk<'_, 't> {
             }
             StatKind::Compound { target, .. } => _ = self.roles.insert(key(target.span), Role::Writes),
             StatKind::Function { target, .. } => _ = self.roles.insert(key(target.span), Role::Defines),
+            StatKind::GenericFor { vars, values, .. } => {
+                let [value] = &values[..] else { return };
+                let all = match &value.ungrouped().kind {
+                    ExprKind::Call(call) if is_named(&call.func, &["pairs", "ipairs"]) => call.args.first(),
+                    _ => Some(value),
+                };
+                self.each.extend(vars.get(1).copied().zip(all));
+            }
             _ => {}
         }
     }
@@ -1574,6 +1704,9 @@ impl<'t> Walk<'_, 't> {
                 }
             }
             ExprKind::Global(name) if matches!(&**name, "workspace" | "script") => self.end(expr),
+            ExprKind::Global(name) if &**name == "require" && !self.done.contains(&key(expr.span)) => {
+                self.loads_later(expr.span, None);
+            }
             ExprKind::Call(call) => self.call(expr, call),
             ExprKind::Group(inner) => {
                 if self.done.contains(&key(expr.span)) {
@@ -1647,7 +1780,15 @@ impl<'t> Walk<'_, 't> {
         let Some((method, method_at)) = &call.method else {
             self.roles.insert(key(call.func.span), Role::Calls(given));
             if is_named(&call.func, &["require"]) {
+                self.done.insert(key(call.func.ungrouped().span));
                 self.loads(call);
+            }
+            for (at, arg) in call.args.iter().enumerate() {
+                if is_named(arg, &["require"]) {
+                    self.done.insert(key(arg.ungrouped().span));
+                    let given = if is_named(&call.func, &["pcall"]) && at == 0 { call.args.get(1) } else { None };
+                    self.loads_later(arg.span, given);
+                }
             }
             return;
         };
@@ -1692,6 +1833,46 @@ impl<'t> Walk<'_, 't> {
         }
     }
 
+    /// The thing around what `require` gets here, if that is known.
+    fn within(&self, asked: &'t Expr) -> Option<(Way, Option<Open>)> {
+        if let Stand::Way(way) = self.reader.stands_for(asked).0 {
+            return (way.base != Base::Unknown).then_some((way, None));
+        }
+        let asked = unwrapped(asked);
+        let (object, open) = match &asked.kind {
+            ExprKind::Index(object, _) => (&**object, Open::Picked),
+            ExprKind::Call(call) => match &call.method.as_ref()?.0[..] {
+                "WaitForChild" => (&call.func, Open::Picked),
+                "FindFirstChild" if call.args.len() == 1 => (&call.func, Open::Picked),
+                _ => return None,
+            },
+            ExprKind::Local(id) if self.reader.ast.locals[*id].writes.is_empty() => {
+                let Some(all) = self.each.get(id) else {
+                    let Values::One(value) = self.reader.values[*id] else { return None };
+                    return self.within(value);
+                };
+                let ExprKind::Call(call) = &unwrapped(all).kind else { return None };
+                match &call.method.as_ref()?.0[..] {
+                    "GetChildren" => (&call.func, Open::Children),
+                    "GetDescendants" => (&call.func, Open::All),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        match self.reader.stands_for(object).0 {
+            Stand::Way(way) if way.base != Base::Unknown => Some((way, Some(open))),
+            _ => None,
+        }
+    }
+
+    /// `pcall(require, module)`, or "require" goes to somebody else.
+    fn loads_later(&mut self, at: Span, given: Option<&'t Expr>) {
+        let within = given.and_then(|given| self.within(given));
+        let place = self.reader.place(at, Does::Loads, Sure::Unknown);
+        self.found.loads.push(Loose { within, place: Use { why: Some(Cause::Load.says()), ..place } });
+    }
+
     /// `require(script.Parent.Shop)`
     fn loads(&mut self, call: &'t Call) {
         let Some(first) = call.args.first() else { return };
@@ -1701,7 +1882,8 @@ impl<'t> Walk<'_, 't> {
         if !is_known && !is_number && !matches!(ways::written(first), Some(text) if ways::is_foreign(&text)) {
             let at = Span { start, end: first.span.end };
             let place = self.reader.place(at, Does::Loads, Sure::Unknown);
-            self.found.loads.push(Use { why: Some(Cause::Load.says()), ..place });
+            let place = Use { why: Some(Cause::Load.says()), ..place };
+            self.found.loads.push(Loose { within: self.within(first), place });
         }
         if let Stand::Way(way) = self.reader.stands_for(first).0 {
             let end = first.span.end;

@@ -10,6 +10,7 @@ pub mod change;
 pub mod local;
 pub mod read;
 pub mod sides;
+pub mod written;
 
 use std::sync::Arc;
 
@@ -110,13 +111,22 @@ pub struct Use {
 #[derive(Clone, Debug, PartialEq)]
 pub enum About {
     /// A variable, by any place in the text where it stands.
-    Variable { script: usize, at: u32 },
+    Variable {
+        script: usize,
+        at: u32,
+    },
     /// What a module gives, and what is in there: `["Stats", "Damage"]`.
-    Field { script: usize, path: Vec<Arc<str>> },
+    Field {
+        script: usize,
+        path: Vec<Arc<str>>,
+    },
     /// A thing in the game, by the names on the way. A script is one as well.
     Thing(Thing),
     /// An attribute, of one thing or of any.
-    Attribute { name: Arc<str>, of: Option<Thing> },
+    Attribute {
+        name: Arc<str>,
+        of: Option<Thing>,
+    },
     Tag(Arc<str>),
     /// `_G.name` and `shared.name`
     Shared(Arc<str>),

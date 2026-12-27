@@ -243,7 +243,21 @@ impl Picture {
         budget::between();
         let types = Some(ast.types.as_slice().into());
         let Sorts { variables: sorts, exports, elsewhere } = Sort::all(ast);
-        Self { mentions, roots: all, calls, paths, proofs, types, sorts, elsewhere, exports, needs, ups, remotes, makers }
+        Self {
+            mentions,
+            roots: all,
+            calls,
+            paths,
+            proofs,
+            types,
+            sorts,
+            elsewhere,
+            exports,
+            needs,
+            ups,
+            remotes,
+            makers,
+        }
     }
 }
 

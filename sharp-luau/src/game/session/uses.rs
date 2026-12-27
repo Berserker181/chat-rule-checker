@@ -11,8 +11,8 @@ use super::super::whole::{Asker, USES};
 use super::{Entry, Index, Stopped};
 use crate::budget::{within, Budget};
 use crate::diag::LineMap;
-use crate::uses::read::{self, Fields, Going, Links, Marked, Open, Things, Wanted, Way};
-use crate::uses::{local, About, Does, Load, Sure, Text, Thing, Use, Uses};
+use crate::uses::read::{self, Fields, Going, Links, Loose, Marked, Open, Things, Wanted, Way};
+use crate::uses::{local, written, About, Does, Load, Sure, Text, Thing, Use, Uses};
 use crate::ways::Base;
 
 /// The place of each script, from the service on.
@@ -139,11 +139,7 @@ pub(super) fn touch(going: &Going, own: &[Arc<str>], thing: &Thing) -> Touch {
         let sure = way.steps[from..=at].iter().filter(|step| &*step.name != "Parent").all(|step| step.at.is_some());
         let is_first = way.base == Base::Game && at == 0;
         let sure = if (sure || is_first) && !trail.is_copied { Sure::Exact } else { Sure::WorkedOut };
-        return if thing.has_twin {
-            Touch::At(at, Sure::Possible, Some(TWIN))
-        } else {
-            Touch::At(at, sure, None)
-        };
+        return if thing.has_twin { Touch::At(at, Sure::Possible, Some(TWIN)) } else { Touch::At(at, sure, None) };
     }
     if way.base == Base::Script && way.steps.is_empty() && own == &thing.names[..] {
         return Touch::At(0, Sure::Exact, None);
@@ -235,6 +231,18 @@ fn use_of(going: &Going, number: usize, own: &[Arc<str>], thing: &Thing) -> Opti
     }
 }
 
+/// Whether a "require" of something that isn't known can load a module at one of these places.
+fn can_load(loose: &Loose, own: &[Arc<str>], places: &[&[Arc<str>]]) -> bool {
+    let Some((way, open)) = &loose.within else { return true };
+    let Some(around) = end_of(way, own) else { return true };
+    let fits = |deeper: usize| match open {
+        None => deeper == 0,
+        Some(Open::All) => deeper > 0,
+        Some(_) => deeper == 1,
+    };
+    places.iter().any(|place| place.is_empty() || place.starts_with(&around) && fits(place.len() - around.len()))
+}
+
 impl<'a> Index<'a> {
     /// What the modules say about each other.
     fn between(&self) -> Option<Links> {
@@ -263,7 +271,8 @@ impl<'a> Index<'a> {
             if module.objects.is_some() && !module.makes.contains_key("new") && module.defs.contains_key("new") {
                 links.makes.insert((number, "new".into()), number);
             }
-            let bases: Vec<usize> = module.extends.iter().filter_map(|base| lead(*base)).map(|(base, _)| base).collect();
+            let bases: Vec<usize> =
+                module.extends.iter().filter_map(|base| lead(*base)).map(|(base, _)| base).collect();
             if !bases.is_empty() {
                 links.extends.insert(number, bases);
             }
@@ -291,7 +300,9 @@ impl<'a> Index<'a> {
     /// What each "require" of a script leads to.
     fn loads(&self, entry: &Entry<'a>) -> Vec<(u32, Load)> {
         let mut all = Vec::new();
-        for (need, is_up) in entry.needs.iter().map(|need| (need, false)).chain(entry.ups.iter().map(|need| (need, true))) {
+        for (need, is_up) in
+            entry.needs.iter().map(|need| (need, false)).chain(entry.ups.iter().map(|need| (need, true)))
+        {
             for at in &need.at {
                 let load = match entry.aims.at(*at as usize).map(|target| target.which).filter(|_| !is_up) {
                     Some(Which::Is(number)) => Load::Is(number as usize),
@@ -385,7 +396,10 @@ impl<'a> Index<'a> {
         links.same.iter().for_each(|(one, other)| back.entry(*other).or_default().push(*one));
         links.holds.iter().for_each(|((one, _), (other, _))| back.entry(*other).or_default().push(*one));
         links.makes.iter().for_each(|((one, _), other)| back.entry(*other).or_default().push(*one));
-        links.extends.iter().for_each(|(one, all)| all.iter().for_each(|base| back.entry(*base).or_default().push(*one)));
+        links
+            .extends
+            .iter()
+            .for_each(|(one, all)| all.iter().for_each(|base| back.entry(*base).or_default().push(*one)));
         let (mut all, mut next) = (HashSet::from([module]), vec![module]);
         while let Some(one) = next.pop() {
             for other in back.get(&one).into_iter().flatten() {
@@ -397,21 +411,14 @@ impl<'a> Index<'a> {
         all
     }
 
-    fn fields(
-        &self,
-        module: usize,
-        path: &[Arc<str>],
-        names: &Names,
-        budget: &Arc<Budget>,
-    ) -> Result<Uses, Stopped> {
+    fn fields(&self, module: usize, path: &[Arc<str>], names: &Names, budget: &Arc<Budget>) -> Result<Uses, Stopped> {
         let links = self.between().ok_or(Stopped::Cancelled)?;
         let module = links.real(module);
         let Some(last) = path.last() else { return Ok(Uses::default()) };
         let carriers = self.carriers(module, &links);
         let wanted = Wanted::Field(module, path.to_vec());
         let (mut first, mut rest) = (Vec::new(), Vec::new());
-        // Somebody who loads anything can hand it to everybody.
-        let mut is_loose = false;
+        let mut open = Vec::new();
         for entry in &self.entries {
             let loads = self.loads(entry);
             let is_one = |(_, load): &(u32, Load)| match load {
@@ -419,8 +426,10 @@ impl<'a> Index<'a> {
                 Load::Maybe(all) => all.iter().any(|other| carriers.contains(other)),
                 Load::Nothing => false,
             };
-            let picks = || entry.gaps.known(&self.places).any(|(_, kind)| kind == gaps::Kind::Picked);
-            is_loose = is_loose || picks();
+            let is_open = |(_, kind)| matches!(kind, gaps::Kind::Picked | gaps::Kind::Missing);
+            if entry.gaps.known(&self.places).any(is_open) || hands_out_require(&entry.item.source) {
+                open.push(self.text_of(entry, names));
+            }
             if carriers.contains(&entry.item.number) || loads.iter().any(is_one) {
                 first.push(entry);
             } else {
@@ -435,14 +444,32 @@ impl<'a> Index<'a> {
         };
         let mut uses = Uses::default();
         let mut found = look(first, &mut uses)?;
-        is_loose |= found.iter().any(|fields| fields.is_loose);
+        let mut is_loose = found.iter().any(|fields| fields.is_loose);
+        if !is_loose {
+            // Somebody who can load it without anybody knowing can hand it to everybody.
+            let places: Vec<&[Arc<str>]> =
+                carriers.iter().map(|number| names.get(number).map_or(&[][..], Vec::as_slice)).collect();
+            let look = |reader: &read::Reader| {
+                reader.things().loads.iter().any(|loose| can_load(loose, &reader.text.names, &places))
+            };
+            is_loose = self.read(open, &links, budget, look)?.0.into_iter().any(|(_, can)| can);
+        }
         if is_loose {
-            rest.retain(|entry| &**last == read::ANY || may_name(&entry.item.source, last));
+            rest.retain(|entry| {
+                let source = &entry.item.source;
+                &**last == read::ANY || may_name(source, last) || source.contains('[')
+            });
             let mut unread = Uses::default();
             found.extend(look(rest, &mut unread)?);
         }
+        let is_data = found.iter().any(|fields| fields.is_data);
         for fields in found {
             uses.places.extend(fields.places);
+            uses.elsewhere += match (is_loose, is_data) {
+                (false, _) => 0,
+                (_, true) => fields.picks,
+                (_, false) => fields.picks_of_functions,
+            };
             let is_near = |place: &Use| is_loose || place.why == Some(SEVERAL);
             uses.places.extend(fields.maybe.into_iter().filter(is_near));
         }
@@ -460,7 +487,9 @@ impl<'a> Index<'a> {
             let mut all: Vec<Use> = ways.iter().filter_map(|going| use_of(going, number, own, thing)).collect();
             all.extend(names.into_iter().filter(|(other, _)| *other == name).map(|(_, place)| place));
             if let Some(script) = thing.script {
-                all.extend(loads);
+                all.extend(
+                    loads.into_iter().filter(|loose| can_load(loose, own, &[&thing.names])).map(|one| one.place),
+                );
                 // What a "require" leads to is known better than its way.
                 for (at, load) in &reader.text.loads {
                     let going = ways.iter().find(|going| going.does == Does::Loads && going.at.start == *at);
@@ -518,6 +547,8 @@ impl<'a> Index<'a> {
         };
         let inside: HashSet<usize> =
             names.iter().filter(|(_, place)| is_in(place)).map(|(number, _)| *number).collect();
+        let places: Vec<&[Arc<str>]> =
+            inside.iter().map(|number| names.get(number).map_or(&[][..], Vec::as_slice)).collect();
         let texts = self.entries.iter().filter(|entry| to.is_some() || !inside.contains(&entry.item.number));
         let texts: Vec<Text> = texts.map(|entry| self.text_of(entry, names)).collect();
         let look = |reader: &read::Reader| {
@@ -562,8 +593,8 @@ impl<'a> Index<'a> {
             for (_, place) in found.names.into_iter().filter(|(name, _)| Some(name) == thing.names.last()) {
                 unclear.push(place);
             }
-            let has_modules = !inside.is_empty();
-            unclear.extend(found.loads.into_iter().filter(|_| has_modules));
+            let loads = found.loads.into_iter().filter(|loose| can_load(loose, own, &places));
+            unclear.extend(loads.map(|loose| loose.place));
             // "require" that gets there in another way, such as "@game/Shop".
             for (at, load) in &reader.text.loads {
                 let going = found.ways.iter().find(|going| going.does == Does::Loads && going.at.start == *at);
@@ -645,6 +676,19 @@ impl<'a> Index<'a> {
         around
     }
 
+    /// See [`Question::Written`](super::Question::Written).
+    pub(super) fn is_written(&self, name: &str, known: &HashSet<(usize, u32)>, names: &Names) -> bool {
+        // A script that is called like it, or a folder around one.
+        let is_place = |place: &Vec<Arc<str>>| place.iter().any(|one| one.eq_ignore_ascii_case(name));
+        names.values().any(is_place)
+            || on_all_cores(self.entries.iter().collect(), |entry| {
+                let number = entry.item.number;
+                let here = known.iter().filter(|(script, _)| *script == number).map(|(_, at)| *at).collect();
+                written::is_written(&entry.item.source, name, &here)
+            })
+            .contains(&true)
+    }
+
     /// What stands at a place of a script, so that somebody can ask about it.
     pub(super) fn stands_at(&self, script: usize, at: u32, names: &Names) -> Option<read::Found> {
         let entry = &self.entries[self.position(script)?];
@@ -718,11 +762,8 @@ fn as_use(going: &Going, script: usize) -> Use {
 /// Leaves out what is surely about another thing.
 fn of_thing(mark: Marked, own: &[Arc<str>], of: Option<&Thing>) -> Option<Use> {
     let Some(thing) = of else { return Some(mark.place) };
-    let unsure = |place: Use| Use {
-        sure: place.sure.max(Sure::Possible),
-        why: place.why.or(Some(UNSURE_OBJECT)),
-        ..place
-    };
+    let unsure =
+        |place: Use| Use { sure: place.sure.max(Sure::Possible), why: place.why.or(Some(UNSURE_OBJECT)), ..place };
     let Some(way) = mark.of else { return Some(unsure(mark.place)) };
     match end_of(&way, own) {
         Some(names) if names == thing.names => {
@@ -731,6 +772,15 @@ fn of_thing(mark: Marked, own: &[Arc<str>], of: Option<&Thing>) -> Option<Use> {
         Some(_) => None,
         None => Some(unsure(mark.place)),
     }
+}
+
+/// Whether "require" goes somewhere itself, as in `pcall(require, module)`. It can also be a remark that says so.
+fn hands_out_require(source: &str) -> bool {
+    source.match_indices("require").any(|(at, word)| {
+        let after = &source[at + word.len()..];
+        let is_word = after.starts_with(|letter: char| letter == '_' || letter.is_alphanumeric());
+        !is_word && !after.trim_start_matches([' ', '\t']).starts_with(['(', '"', '\'', '[', '{', '`'])
+    })
 }
 
 /// Whether a text can have a name in it: as it is, or written with signs such as "\x62".

@@ -85,7 +85,8 @@ pub fn is_name(name: &str) -> Result<(), String> {
         "Write the new name first.".into()
     } else if name.len() > LONGEST {
         "This name is too long.".into()
-    } else if matches!(&tokens[..], [one, _] if matches!(one.tok, Tok::Sym(_)) && name.bytes().all(|byte| byte.is_ascii_lowercase())) {
+    } else if matches!(&tokens[..], [one, _] if matches!(one.tok, Tok::Sym(_)) && name.bytes().all(|byte| byte.is_ascii_lowercase()))
+    {
         format!("\"{name}\" is a word of the language, so nothing can be called that.")
     } else {
         "A name has letters, digits and \"_\", and doesn't start with a digit.".into()

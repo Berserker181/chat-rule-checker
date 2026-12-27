@@ -17,7 +17,9 @@ function T(at, run)
 	if results[1] then
 		entry.gave = "gave " .. show(results[2])
 	else
-		entry.gave = "failed " .. string.match(tostring(results[2]), "^main:(%d+)")
+		-- An error that somebody handed on has no line.
+		local line = string.match(tostring(results[2]), "^main:(%d+)")
+		entry.gave = if line then "failed " .. line else "gave the error " .. show(results[2])
 		return "failed"
 	end
 	return table.unpack(results, 2, results.n)
@@ -92,7 +94,7 @@ function COUNT(run, wants, isMethod, module)
 		local count = select("#", ...)
 		local first = ...
 		if isMethod then
-			if count == 0 or first ~= module then error("not called with a colon", 2) end
+			if count == 0 or first ~= module and getmetatable(first) ~= module then error("not called with a colon", 2) end
 			count -= 1
 		elseif first == module then
 			error("called with a colon", 2)
@@ -102,12 +104,29 @@ function COUNT(run, wants, isMethod, module)
 	end
 end
 local function run(number)
-	return SCRIPTS[number](scriptNodes[number].proxy, root.proxy, find(root, "Workspace"), ENV.require, shared_)
+	local me = scriptNodes[number]
+	local function require(what)
+		if type(what) == "string" then
+			local now = me
+			for at, part in string.split(what, "/") do
+				if part == ".." or at == 1 then now = now.parent end
+				if part == ".." and at == 1 then now = now.parent end
+				if part ~= ".." and part ~= "." then
+					local child = find(now, part)
+					if not child then error("nothing is at " .. what, 2) end
+					now = raw[child]
+				end
+			end
+			what = now.proxy
+		end
+		if not (raw[what] and raw[what].script) then error("this can't be loaded", 2) end
+		return ENV.require(what)
+	end
+	return SCRIPTS[number](me.proxy, root.proxy, find(root, "Workspace"), require, shared_)
 end
 ENV = {
 	require = function(what)
 		local me = raw[what]
-		if not me or not me.script then error("this can't be loaded", 2) end
 		local known = modules[me.script]
 		if known == nil then
 			known = run(me.script)

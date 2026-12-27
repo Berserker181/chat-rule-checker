@@ -11,6 +11,7 @@ pub mod place_file;
 pub mod report;
 pub mod rojo;
 pub mod sarif;
+pub mod uses;
 
 use std::collections::BTreeMap;
 use std::path::Path;

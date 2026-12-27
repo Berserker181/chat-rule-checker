@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{Thing, Tree};
-use crate::json::{map, Json};
+use crate::json::Json;
 use crate::own::settings::Settings;
 use crate::room::Mode;
 use crate::server::{Server, PROTOCOL};
@@ -83,27 +83,12 @@ pub fn check(tree: Tree, wishes: &Wishes) -> Result<Checked, String> {
         }
         None => None,
     };
-    let server = Server::default();
-    let ask = |path: &str, body: Json| server.answer(path, &body.to_string(), |_| ()).map_err(|(_, why)| why);
-    let start =
-        ask("/start", map([("protocol", PROTOCOL.into()), ("oldest", PROTOCOL.into()), ("window", "disk".into())]))?;
-    let name = start.get("check").cloned().unwrap_or(Json::Null);
-    let mut sent = Sent::default();
+    let file = tree.file.clone();
     let notes = tree.told();
     let is_whole = !notes.iter().any(|note| note.contains(".rbxm"));
-    for thing in tree.things {
-        sent.add(thing, None, String::new(), true);
-    }
-    for (scripts, objects) in std::mem::take(&mut sent.parts) {
-        let body = [("check", name.clone()), ("scripts", Json::List(scripts)), ("objects", Json::List(objects))];
-        ask("/scripts", map(body))?;
-    }
-    if sent.scripts == 0 {
-        return Err("There are no scripts in this game".into());
-    }
+    let (game, sent) = Asked::new(tree)?;
     let texts = |all: &[String]| Json::List(all.iter().map(|one| one.as_str().into()).collect());
     let mut body = vec![
-        ("check", name),
         ("numbers", texts(&sent.numbers)),
         ("items", Json::List(Vec::new())),
         ("interpreter", wishes.mode.name().into()),
@@ -111,13 +96,45 @@ pub fn check(tree: Tree, wishes: &Wishes) -> Result<Checked, String> {
         ("complete", texts(if is_whole { &sent.complete } else { &[] })),
     ];
     body.extend(wishes.settings.as_deref().map(|text| ("settings", text.into())));
-    let body = Json::Map(body.into_iter().map(|(name, value)| (name.to_owned(), value)).collect());
-    let answer = ask("/check", body)?;
-    Ok(Checked { game: tree.file, ..sent.sort_out(&answer, settings.as_ref(), notes) })
+    let answer = game.ask("/check", body)?;
+    Ok(Checked { game: file, ..sent.sort_out(&answer, settings.as_ref(), notes) })
+}
+
+/// A server that knows a game.
+pub(super) struct Asked {
+    server: Server,
+    check: Json,
+}
+
+impl Asked {
+    pub(super) fn new(tree: Tree) -> Result<(Self, Sent), String> {
+        let mut game = Self { server: Server::default(), check: Json::Null };
+        let protocol = || Json::from(PROTOCOL);
+        let start =
+            game.ask("/start", vec![("protocol", protocol()), ("oldest", protocol()), ("window", "disk".into())])?;
+        game.check = start.get("check").cloned().unwrap_or(Json::Null);
+        let mut sent = Sent::default();
+        for thing in tree.things {
+            sent.add(thing, None, String::new(), true);
+        }
+        for (scripts, objects) in std::mem::take(&mut sent.parts) {
+            game.ask("/scripts", vec![("scripts", Json::List(scripts)), ("objects", Json::List(objects))])?;
+        }
+        if sent.scripts == 0 {
+            return Err("There are no scripts in this game".into());
+        }
+        Ok((game, sent))
+    }
+
+    pub(super) fn ask(&self, path: &str, body: Vec<(&str, Json)>) -> Result<Json, String> {
+        let body = std::iter::once(("check", self.check.clone())).chain(body);
+        let body = Json::Map(body.map(|(name, value)| (name.to_owned(), value)).collect());
+        self.server.answer(path, &body.to_string(), |_| ()).map_err(|(_, why)| why)
+    }
 }
 
 #[derive(Default)]
-struct Sent {
+pub(super) struct Sent {
     /// Scripts and objects.
     parts: Vec<(Vec<Json>, Vec<Json>)>,
     size: usize,
@@ -129,6 +146,8 @@ struct Sent {
     files: HashMap<usize, String>,
     /// How many things have this place. The second one with the same is number 2.
     places: HashMap<String, usize>,
+    /// The number of the first thing at each place.
+    ids: HashMap<String, usize>,
     twins: HashMap<usize, usize>,
 }
 
@@ -140,6 +159,7 @@ impl Sent {
         let place = if around.is_empty() { thing.name.clone() } else { format!("{around}.{}", thing.name) };
         let same = self.places.entry(place.clone()).or_default();
         *same += 1;
+        self.ids.entry(place.clone()).or_insert(id);
         if *same > 1 {
             self.twins.insert(id, *same);
         }
@@ -182,7 +202,11 @@ impl Sent {
         }
     }
 
-    fn place(&self, value: &Json) -> Place {
+    pub(super) fn id(&self, place: &str) -> Option<usize> {
+        self.ids.get(place).copied()
+    }
+
+    pub(super) fn place(&self, value: &Json) -> Place {
         let text = |name| value.get(name).and_then(Json::text).map(str::to_owned);
         let file = value.get("script").and_then(Json::index).and_then(|id| self.files.get(&id));
         Place {

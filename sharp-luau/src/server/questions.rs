@@ -26,7 +26,9 @@
 //! - `{kind: "rename", about}` for an attribute
 //! - `{kind: "side", script, side}`, where `side` is "server" or "client"
 //!
-//! `/rename` with `{about, to}` answers `{edits: [{script, text, where, edits}]}`, or `{why, unclear: [place]}`.
+//! `/rename` with `{about, to}` answers `{edits: [{script, text, where, edits}], elsewhere}`, or
+//! `{why, unclear: [place]}`. `elsewhere` counts the places that take a name which is only known while the game runs. It
+//! is only done if no script and nothing in the game has the old name in another way.
 
 use std::sync::Arc;
 
@@ -181,8 +183,11 @@ fn told_about(about: &About, scripts: &Scripts) -> (Json, String) {
         About::Variable { script, at } => {
             let source = scripts.source(*script);
             let (line, column) = LineMap::new(source.as_bytes()).position(*at);
-            let more =
-                vec![("script", (*script).into()), ("line", (line as usize).into()), ("column", (column as usize).into())];
+            let more = vec![
+                ("script", (*script).into()),
+                ("line", (line as usize).into()),
+                ("column", (column as usize).into()),
+            ];
             let name = local::uses(*script, source, *at).map_or(String::new(), |(name, _)| name.to_string());
             ("at", more, name)
         }
@@ -529,8 +534,12 @@ fn impact(check: &mut Check, body: &Json, budget: &Arc<Budget>) -> Answer {
     let is_hit = |one: &&Finding| outcome.hits.iter().any(|hit| hit.place.script == one.place.script);
     let already: Vec<Finding> = check.findings.iter().filter(is_hit).take(MOST_FOUND).cloned().collect();
     let count = |fails| outcome.hits.iter().filter(|hit| hit.fails == fails).count().into();
-    let counts =
-        map([("fails", count(true)), ("other", count(false)), ("unclear", outcome.unclear.len().into()), ("behind", outcome.behind.len().into())]);
+    let counts = map([
+        ("fails", count(true)),
+        ("other", count(false)),
+        ("unclear", outcome.unclear.len().into()),
+        ("behind", outcome.behind.len().into()),
+    ]);
     let mut answer = vec![
         ("hits", Json::List(hits.collect())),
         ("counts", counts),
@@ -584,6 +593,12 @@ fn rename(check: &mut Check, body: &Json, budget: &Arc<Budget>) -> Answer {
         change::rename(&mut check.session, &check.findings, &about, to, copy, (&names, &later), budget)
             .or_else(stopped)?
     };
+    let mut plan = plan;
+    let is_called = |name: &Arc<str>| check.snapshot.is_called(name);
+    if plan.elsewhere > 0 && matches!(&about, About::Field { path, .. } if path.last().is_some_and(is_called)) {
+        plan.why_not =
+            Some("Something in the game has this name too, and places take names while the game runs.".into());
+    }
     let scripts = check.snapshot.read(body)?;
     if let Some(why) = plan.why_not {
         return Ok(map([("why", why.as_str().into()), ("unclear", show_all(&plan.unclear, &scripts))]));
@@ -593,5 +608,6 @@ fn rename(check: &mut Check, body: &Json, budget: &Arc<Budget>) -> Answer {
         entry.extend(edits(all));
         Json::Map(entry)
     };
-    Ok(map([("edits", Json::List(plan.edits.iter().map(of_script).collect()))]))
+    let edits = Json::List(plan.edits.iter().map(of_script).collect());
+    Ok(map([("edits", edits), ("elsewhere", plan.elsewhere.into())]))
 }

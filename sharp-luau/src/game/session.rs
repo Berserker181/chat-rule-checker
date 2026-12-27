@@ -14,6 +14,7 @@
 //! of a thread that belongs to the session: Rust then makes sure that nothing points to a text that is gone. Old texts
 //! can't leave one by one, so when there are too many of them, everything is thrown away and made again.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, OnceLock};
@@ -45,9 +46,9 @@ use crate::room::Mode;
 use crate::ways::Need;
 
 mod about;
-pub mod uses;
 #[cfg(test)]
 mod each_kind;
+pub mod uses;
 
 /// A script of the game, as it is now.
 #[derive(Clone, Debug)]
@@ -144,6 +145,8 @@ pub enum Question {
     Ahead(usize),
     Around(usize),
     At(usize, u32),
+    /// Whether a name also stands somewhere else than at these places, as something that a program can use as a text.
+    Written(Arc<str>, HashSet<(usize, u32)>),
 }
 
 /// The answer to each [`Question`].
@@ -156,6 +159,7 @@ pub enum Told {
     Ahead(Vec<usize>),
     Around(uses::Around),
     At(Option<crate::uses::read::Found>),
+    Written(bool),
 }
 
 /// One game that is checked again and again.
@@ -459,6 +463,7 @@ impl<'a> Index<'a> {
             Question::Ahead(script) => Told::Ahead(self.ahead(*script)),
             Question::Around(script) => Told::Around(self.around(*script)),
             Question::At(script, at) => Told::At(self.stands_at(*script, *at, names)),
+            Question::Written(name, known) => Told::Written(self.is_written(name, known, names)),
         })
     }
 
@@ -1018,8 +1023,9 @@ impl<'a> Index<'a> {
             let paths = entry.item.path.inside(seen);
             size_of::<Entry>() + paths + entry.findings.inside(seen) + entry.mistakes.inside(seen)
         });
-        let given =
-            of(seen, &|entry, seen| entry.offer.inside(seen) + entry.needs.inside(seen) + entry.ups.inside(seen) + entry.slot.inside(seen));
+        let given = of(seen, &|entry, seen| {
+            entry.offer.inside(seen) + entry.needs.inside(seen) + entry.ups.inside(seen) + entry.slot.inside(seen)
+        });
         let asked = of(seen, &|entry, seen| entry.asked.inside(seen));
         vec![
             ("texts", texts),
