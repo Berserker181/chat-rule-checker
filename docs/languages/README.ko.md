@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/checks-52-e2441b?style=for-the-badge" alt="52 checks">
+  <img src="https://img.shields.io/badge/checks-57-e2441b?style=for-the-badge" alt="57 checks">
   <img src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=for-the-badge&amp;logo=rust" alt="Made with Rust">
   <img src="https://img.shields.io/badge/plugin-Luau-2563eb?style=for-the-badge&amp;logo=lua" alt="Plugin in Luau">
   <img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=for-the-badge" alt="License: MIT or Apache 2.0">
@@ -19,14 +19,14 @@
 <p align="center">
   <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest"><img src="https://img.shields.io/github/v/release/Berserker181/chat-rule-checker?style=flat&amp;label=version" alt="Newest version"></a>
   <a href="https://github.com/Berserker181/chat-rule-checker/actions/workflows/test.yml"><img src="https://github.com/Berserker181/chat-rule-checker/actions/workflows/test.yml/badge.svg?branch=main" alt="Automatic tests"></a>
-  <img src="https://img.shields.io/badge/Windows-one%20download-0078d4?style=flat" alt="Windows: one download">
+  <img src="https://img.shields.io/badge/for-Windows%20%7C%20Mac%20%7C%20Linux-0078d4?style=flat" alt="For Windows, Mac and Linux">
   <img src="https://img.shields.io/badge/price-free-16a34a?style=flat" alt="Free">
   <a href="https://github.com/Berserker181/chat-rule-checker/stargazers"><img src="https://img.shields.io/github/stars/Berserker181/chat-rule-checker?style=flat&amp;logo=github" alt="Stars on GitHub"></a>
   <a href="https://github.com/Berserker181/chat-rule-checker/commits/main"><img src="https://img.shields.io/github/last-commit/Berserker181/chat-rule-checker?style=flat" alt="Last update"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker.exe"><b>⬇ Windows용 다운로드</b></a><br>
+  <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker.exe"><b>⬇ Windows용 다운로드</b></a> · <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker-mac.zip"><b>Mac</b></a> · <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker-linux.tar.gz"><b>Linux</b></a><br>
   <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest">새로운 내용과 모든 파일</a>
 </p>
 
@@ -37,7 +37,7 @@
 <p align="center"><img src="../pictures/hero.webp" width="100%" alt="Chat Rule Checker"></p>
 
 <p align="center">
-  <a href="#does">기능</a> · <a href="#new">새로운 기능</a> · <a href="#install">설치</a> · <a href="../guide.md">가이드(영어)</a> · <a href="#how">작동 방식</a> · <a href="#mac">Mac을 쓰나요?</a> · <a href="#help">도움말</a>
+  <a href="#does">기능</a> · <a href="#new">새로운 기능</a> · <a href="#install">설치</a> · <a href="../guide.md">가이드(영어)</a> · <a href="#how">작동 방식</a> · <a href="#mac">Mac과 Linux</a> · <a href="#help">도움말</a>
 </p>
 
 > 플러그인과 가이드는 영어로 되어 있습니다. 이 페이지는 [영어 페이지](../../README.md)의 번역입니다.
@@ -69,6 +69,14 @@
 <h3>긴 목록도 쓰기 쉽습니다</h3>
 검색하고, 걸러 내고, 검색을 저장하세요. 작업하는 동안 목록이 저절로 업데이트되고, 플레이 테스트에서 나온 오류도 추가됩니다.</td>
 </tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/causes-dark.webp"><img src="../pictures/causes-light.webp" width="100%" alt="원인 하나에 항목 하나"></picture>
+<h3>원인 하나에 항목 하나</h3>
+스크립트 20개가 같은 잘못된 함수를 호출해도 목록에는 한 번만 나오고, 각 위치로 가는 링크가 붙습니다.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/gaps-dark.webp"><img src="../pictures/gaps-light.webp" width="100%" alt="검사하지 못한 곳"></picture>
+<h3>검사하지 못한 곳</h3>
+프로그램이 살펴보지 못한 곳을 알려 줍니다. 목록이 비어 있어도 완전히 안전하다고 오해하지 않도록 하기 위해서입니다.</td>
+</tr>
 </table>
 
 <sub>그림은 작은 테스트 게임을 연 플러그인의 실제 패널입니다. Studio 밖에서 플러그인 코드로 그렸습니다.</sub>
@@ -84,7 +92,7 @@
 | **버그** | 저장이나 불러오기가 실패하거나 서버가 닫힐 때 사라지는 진행 상황, 게임을 멈추게 하거나 계속 쌓이는 반복문, 잘못된 쪽에서 바뀌는 스탯, 이제 아무것도 돌려주지 않는 옛 텍스트 필터 |
 | **끊어진 연결** | 호출한 모듈에 없는 함수, `.`과 `:`의 혼동, 서로를 영원히 기다리는 모듈, 아무도 듣지 않는 리모트, 두 번 전달되는 플레이어 |
 | **스폰과 도구** | 막혔거나, 고정되지 않았거나, 월드 밖에 있거나, 아무도 쓸 수 없는 스폰, 손에 들 수 없는 도구, 절대 실행되지 않는 곳에 있는 스크립트 |
-| **플레이 테스트** | 테스트 중에 스크립트를 멈추는 오류, 잘못된 곳에 나타나거나 떨어지거나 바로 죽는 플레이어 |
+| **플레이 테스트** | 테스트 중에 스크립트를 멈추는 오류, 잘못된 곳에 나타나거나 떨어지거나 바로 죽는 플레이어. 설정을 켜면 계속 늘어나는 것과 게임이 느려진 때도 알려 줍니다 |
 | **2027년 변경 사항** | Roblox가 작동을 멈출 것이라고 밝힌 채팅 코드와 아바타 코드 |
 
 <details>
@@ -104,22 +112,31 @@
 
 <a id="new"></a>
 
-## 2.2.0의 새로운 기능
+## 2.3.0의 새로운 기능
 
 <table>
 <tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/causes-dark.webp"><img src="../pictures/causes-light.webp" width="100%" alt="원인 하나에 항목 하나"></picture>
-<h3>원인 하나에 항목 하나</h3>
-스크립트 20개가 같은 잘못된 함수를 호출해도 목록에는 한 번만 나오고, 각 위치로 가는 링크가 붙습니다.</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/gaps-dark.webp"><img src="../pictures/gaps-light.webp" width="100%" alt="검사하지 못한 곳"></picture>
-<h3>검사하지 못한 곳</h3>
-프로그램이 살펴보지 못한 곳을 알려 줍니다. 목록이 비어 있어도 완전히 안전하다고 오해하지 않도록 하기 위해서입니다.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/breaks-dark.webp"><img src="../pictures/breaks-light.webp" width="100%" alt="바꾸면 무엇이 망가지는지 보기"></picture>
+<h3>바꾸면 무엇이 망가지는지 보기</h3>
+새 <b>Project</b> 페이지는 무언가가 어디에서 쓰이는지 보여 줍니다. 먼저 복사본에서 바꿔 보고 무엇이 실패할지 확인하세요. 게임은 전혀 바뀌지 않습니다.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/hide-dark.webp"><img src="../pictures/hide-light.webp" width="100%" alt="여기에서만 숨기기"></picture>
+<h3>여기에서만 숨기기</h3>
+한 폴더나 게임 전체에서 한 종류의 문제를 숨길 수 있습니다. 해킹이나 숨겨진 코드에 관한 것이 숨겨져 있으면 목록이 계속 알려 줍니다.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/measured-dark.webp"><img src="../pictures/measured-light.webp" width="100%" alt="플레이 테스트 측정"></picture>
+<h3>플레이 테스트 측정</h3>
+켜 두면 플레이 테스트가 끝난 뒤 무엇이 계속 늘어나는지, 무엇이 남아 있는지, 게임이 언제 느렸는지 패널이 알려 줍니다.</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="../pictures/tidy-dark.webp"><img src="../pictures/tidy-light.webp" width="100%" alt="정리할 수 있는 코드 보기"></picture>
+<h3>정리할 수 있는 코드 보기</h3>
+켜 두면 아무도 쓰지 않는 코드나 더 간단하게 쓸 수 있는 코드도 보여 줍니다. 문제가 항상 먼저 나옵니다.</td>
 </tr>
 </table>
 
-- **수정한 뒤에는** 그 변경이 영향을 줄 수 있는 스크립트만 검사합니다.
-- **마지막 검사 이후:** 새로 생긴 것, 다시 나타난 것, 해결한 것을 목록이 알려 줍니다.
-- **더 많은 실수를 찾고 잘못된 경고는 줄어듭니다.** 값을 계산하고 코드의 모든 경로를 따라가기 때문입니다.
+- **Mac과 Linux도 지원합니다:** 각각의 다운로드가 있습니다.
+- **모든 스크립트에서 이름을 한 번에 바꾸기,** 설정을 켜면 쓸 수 있습니다. 바뀔 곳을 먼저 모두 보여 주고, 한 번에 되돌릴 수 있습니다.
+- **게임마다 나만의 규칙,** 예를 들어 "이 폴더의 모든 모듈에는 Start 함수가 있다". [이 페이지(영어)](../rules.md)에 예시 여덟 개가 있습니다.
+- **잘못된 경고가 줄었습니다.** 공개 프로젝트 수백 개를 살펴본 결과입니다. 검사도 더 빨라졌습니다.
 
 전체 목록은 [새로운 내용(영어)](https://github.com/Berserker181/chat-rule-checker/blob/main/CHANGELOG.md)에 있습니다.
 
@@ -127,14 +144,30 @@
 
 ## 설치
 
-1. [ChatRuleChecker.exe](https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker.exe)를 **다운로드**해서 여세요. 플러그인을 Roblox Studio에 자동으로 넣어 줍니다.
-2. 메시지에서 **OK를 클릭**하세요. 프로그램은 창 없이 백그라운드에서 계속 실행됩니다.
+1. [Windows](https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker.exe), [Mac](https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker-mac.zip) 또는 [Linux](https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker-linux.tar.gz)용을 **다운로드**해서 여세요. 플러그인을 Roblox Studio에 자동으로 넣어 줍니다. [Mac](#mac)과 [Linux](#linux)에서는 몇 단계가 더 필요합니다.
+2. 메시지에서 **OK를 클릭**하세요. Mac에서는 **Keep running**입니다. 프로그램은 창 없이 백그라운드에서 계속 실행됩니다.
 3. Studio에서 **게임을 여세요**. Studio가 이미 열려 있었다면 먼저 다시 시작하세요.
 4. **Plugins** 탭에서 **Check game**을 클릭한 다음 **Check my game**을 클릭하세요. 플러그인이 `localhost`에 연결해도 되는지 Studio가 물으면 허용하세요. 바로 내 컴퓨터를 뜻합니다.
 
 프로그램에 서명이 없어서 Windows가 만든 사람을 알 수 없다고 경고할 수 있습니다. 파일이 진짜인지 확인하는 방법은 [릴리스 페이지](https://github.com/Berserker181/chat-rule-checker/releases/latest)에 있습니다. 경고에 바이러스나 위협의 이름이 나오면 파일을 열지 말고 [알려 주세요](https://github.com/Berserker181/chat-rule-checker/issues).
 
 **처음이신가요?** [가이드(영어)](../guide.md)가 첫 검사를 차근차근 안내합니다. 큰 게임을 위한 팁과 코드 예제도 있습니다.
+
+<a id="mac"></a>
+
+### Mac에서 쓰기
+
+1. ChatRuleChecker-mac.zip의 **압축을 풀고** 안에 있는 앱을 여세요. 처음에는 Mac이 이 앱을 확인할 수 없다고 말합니다. 우리가 Apple 서명 비용을 내지 않기 때문입니다. **완료**(Done)를 클릭하세요.
+2. **시스템 설정 > 개인정보 보호 및 보안**(System Settings > Privacy & Security)을 열고, 아래로 스크롤해서 **그래도 열기**(Open Anyway)를 클릭하세요.
+3. **문서 폴더(Documents) 사용을 허용**하세요. Studio가 플러그인을 거기에 두기 때문입니다. 그런 다음 **Keep running**을 클릭하세요.
+
+이 앱은 두 종류의 Mac용으로 만들었지만, 지금까지 Intel 칩이 있는 Mac에서만 써 봤습니다. Apple 칩이 있는 Mac이나 실제 Studio에서는 아직 써 보지 못했습니다. 작동하지 않으면 [알려 주세요](https://github.com/Berserker181/chat-rule-checker/issues).
+
+<a id="linux"></a>
+
+### Linux에서 쓰기
+
+[Vinegar](https://vinegarhq.org)에서 실행되는 Roblox Studio가 필요합니다. ChatRuleChecker-linux.tar.gz의 압축을 풀고 터미널에서 `./ChatRuleChecker`를 시작하세요. 플러그인을 쓰는 동안 터미널을 열어 두고, 멈추려면 Ctrl+C를 누르세요. 이 다운로드도 실제 Studio에서는 아직 써 보지 못했습니다.
 
 <a id="how"></a>
 
@@ -154,10 +187,10 @@
 
 | 항목 | 숫자와 사실 |
 |---|---|
-| **속도** | 스크립트 2,000개, 277,000줄을 약 1초에 검사 |
+| **속도** | 스크립트 1,833개, 285,000줄을 1.2초에 검사하고, 수정한 뒤에는 0.04초에 다시 검사합니다. [측정 방법과 다른 도구와의 비교(영어)](../benchmarks.md) |
 | **직접 만든 Luau 엔진** | Roblox 스크립트 언어인 Luau를 읽고 실행합니다. 정렬과 패턴 검색 같은 일부는 [Luau의 오픈 소스를 따릅니다](../../sharp-luau/NOTICE) |
 | **안전한 Rust** | `unsafe` 코드가 없습니다. 컴파일러가 거부합니다 |
-| **테스트** | 모의 Studio에서 하는 플러그인 테스트 281개, 그리고 프로그램을 멈추게 해서는 안 되는 손상된 스크립트 18,900개. 테스트는 Windows, Linux, Mac에서 실행됩니다 |
+| **테스트** | 모의 Studio에서 하는 플러그인 테스트 346개, 그리고 프로그램을 멈추게 해서는 안 되는 손상된 스크립트 18,900개. 테스트는 Windows, Linux, Mac에서 실행됩니다 |
 
 엔진은 Studio 없이도 작동합니다. [`sharp-luau`](../../sharp-luau)는 명령줄에서 Luau 파일의 실수를 찾고 파일을 실행합니다.
 
@@ -168,11 +201,11 @@
 ## 할 수 없는 것
 
 - **게임이 삭제되거나 해킹당하지 않는다고 약속할 수는 없습니다.** Roblox는 감지 방식을 공개하지 않습니다.
-- 놓치는 것이 있을 수 있습니다. 큰 게임은 저마다 다르게 만들어져 있고, 데이터의 흐름을 따라가지 못할 때도 있습니다. 테스트용으로 봉인해 둔 자체 제작 게임 14개에서 일부러 심어 둔 문제 48개 중 39개를 찾았고, 알림 42개 중 3개는 잘못된 경고였습니다. 실제 게임은 더 복잡하니, 놓치거나 틀릴 때도 있다고 생각하세요.
+- 놓치는 것이 있을 수 있습니다. 큰 게임은 저마다 다르게 만들어져 있고, 데이터의 흐름을 따라가지 못할 때도 있습니다. 테스트용으로 봉인해 둔 자체 제작 게임 14개에서 일부러 심어 둔 문제 48개 중 39개를 찾았고, 알림 42개 중 3개는 잘못된 경고였습니다. 실제 게임은 더 복잡합니다. 전에 본 적이 없는 공개 프로젝트에서는 경고 10개 중 약 7개가 맞았습니다.
 - 바이러스 검사기가 아닙니다. 잘 숨겨진 백도어는 빠져나갈 수 있습니다.
 - 게임이 실행되는 동안 불러오는 코드나 같은 게임의 다른 플레이스는 볼 수 없습니다.
 - 틀릴 수 있습니다. 코드를 바꾸기 전에 읽어 보세요.
-- 스크립트의 글만 바꿉니다. 게임 안의 물건을 옮기거나, 이름을 바꾸거나, 만들지 않습니다.
+- 스크립트의 글과, 새 이름을 요청했을 때 그 이름만 바꿉니다. 게임 안의 물건을 옮기거나 만들지 않습니다.
 - Studio를 닫은 뒤에는 이전 수정을 더 이상 되돌릴 수 없습니다.
 
 Roblox 공식 문서를 바탕으로 합니다: [채팅 지침](https://create.roblox.com/docs/chat/guidelines), [텍스트 필터링](https://create.roblox.com/docs/ui/text-filtering), [보안](https://create.roblox.com/docs/scripting/security/security-tactics), [2027년 5월 변경 사항](https://devforum.roblox.com/t/4948433).
@@ -187,12 +220,12 @@ Roblox 공식 문서를 바탕으로 합니다: [채팅 지침](https://create.r
 
 - Studio 시작 페이지만이 아니라 게임이 열려 있는지 확인하세요.
 - **Manage Plugins**가 아니라 **Plugins** 탭을 보세요. Manage Plugins 창에는 Roblox 스토어의 플러그인만 나옵니다.
-- `ChatRuleChecker.exe`를 연 다음 Studio를 다시 시작하세요.
+- Chat Rule Checker를 연 다음 Studio를 다시 시작하세요.
 - 그래도 없나요? [`ChatRuleChecker.rbxmx`](../../dist/ChatRuleChecker.rbxmx)를 다운로드하고, Studio의 Plugins 탭에서 **Plugins Folder**를 클릭해 그 폴더에 파일을 넣은 뒤 Studio를 다시 시작하세요.
 
 ### 프로그램이 실행 중이 아니라고 나올 때
 
-`ChatRuleChecker.exe`를 다시 여세요. 그러면 목록이 저절로 업데이트됩니다. 시작되지 않으면 이전 `sharp-luau` 창이 아직 열려 있을 수 있습니다. 먼저 그 창을 닫으세요.
+Chat Rule Checker를 다시 여세요. 그러면 목록이 저절로 업데이트됩니다. 시작되지 않으면 이전 `sharp-luau` 창이 아직 열려 있을 수 있습니다. 먼저 그 창을 닫으세요.
 
 ### 다른 문제가 생겼을 때
 
@@ -201,14 +234,8 @@ Roblox 공식 문서를 바탕으로 합니다: [채팅 지침](https://create.r
 ### 업데이트, 중지, 제거
 
 - **업데이트:** 새 버전을 다운로드해서 여세요. 이전 버전을 대신하고 플러그인도 업데이트합니다.
-- **중지:** 프로그램을 다시 열고 **Cancel**을 클릭하세요.
+- **중지:** 프로그램을 다시 열고 **Cancel**을 클릭하세요. Mac에서는 **Stop**입니다.
 - **제거:** 중지한 뒤 프로그램을 삭제하고, Studio의 플러그인 폴더에서 `ChatRuleChecker.rbxmx`를 삭제하세요.
-
-<a id="mac"></a>
-
-### Mac에서 쓰기
-
-[Rust](https://rustup.rs)를 설치하고, `sharp-luau` 폴더에서 `cargo build --release`를 실행한 다음 `target/release/sharp-luau`를 시작하세요. 이것도 플러그인을 Studio에 넣어 줍니다. 플러그인을 쓰는 동안 창을 열어 두세요. 테스트는 Mac에서도 실행되지만, Mac의 Studio에서 써 본 사람은 아직 없습니다.
 
 ## 개발자를 위해
 
