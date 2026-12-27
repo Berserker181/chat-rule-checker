@@ -2,7 +2,16 @@
 
 The version is in the plugin under **Help > Copy details for help**. Everything before 2.1.0 called itself 2.0.
 
-## 2.2.0-dev (not released yet)
+## 2.2.0 (2026-12-27)
+
+The biggest update so far. In short:
+
+- It finds more real mistakes and gives fewer false alarms, because it works out values and follows every path through the code.
+- One cause is one entry in the list, and the list says what is new, what came back and what you solved.
+- It tells you what it couldn't check.
+- After an edit it checks only the scripts that the change can matter to, and large games need less time and memory.
+
+Everything that changed:
 
 - A script without its last `end` is told as "but the script ends here" instead of "got <eof>".
 - **The list stays calm while you type.** A half written line no longer makes a "script is broken" entry flash up.
