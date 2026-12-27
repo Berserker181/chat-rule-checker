@@ -174,6 +174,47 @@ do
 		studio.press("Problems")
 		picture("27-with-rules-" .. name, studio, 380, 900)
 	end
+	-- Looking around the project.
+	local function type(studio: any, hint: string, text: string)
+		for _, object in studio.widget:GetDescendants() do
+			if object.ClassName == "TextBox" and object.PlaceholderText == hint then studio.fill(object, text) end
+		end
+	end
+	for _, look in { { "Dark", 380 }, { "Light", 380 }, { "Dark", 280 }, { "Light", 760 } } :: { { any } } do
+		local name, width = `{string.lower(look[1])}{if look[2] == 380 then "" else "-" .. look[2]}`, look[2]
+		local studio = open(look[1], width, 900)
+		local s = studio.services
+		for index = 1, 3 do
+			studio.new("Script", "Reward" .. index, s.ServerScriptService, { Source = "local Wallet = require(script.Parent.Wallet)\nlocal function give(player)\n\tWallet.add(player, 10)\nend\ngive(nil)" })
+		end
+		studio.new("ModuleScript", "OldShop", s.ServerStorage, { Source = "return {}" })
+		studio.press("Check my game")
+		studio.press("Settings")
+		studio.press("Offer to rename things in all scripts")
+		studio.press("Keep a short summary of each day")
+		studio.press("Problems")
+		for day, source in { "print(1)", "while true do\n\tprint(1)\nend", "while true do\n\tprint(1)\nend\nif x == nil then x.y = 1 end" } do
+			studio.clockSet = day * 24 * 60 * 60
+			studio.type(s.ServerScriptService:FindFirstChild("Reward1"), source)
+			studio.press("Check my game")
+		end
+		studio.type(s.ServerScriptService:FindFirstChild("Reward1"), "local Wallet = require(script.Parent.Wallet)\nWallet.add(nil, 5)")
+		studio.wait(5)
+		studio.press("Project")
+		type(studio, "Shop.buy, for example", "wall")
+		studio.press("Look for it")
+		studio.press("1 new")
+		picture("28-project-" .. name, studio, width, 1500)
+		studio.press("Wallet", "Attributes and tags")
+		picture("29-script-" .. name, studio, width, 1500)
+		studio.press("add(player, amount)")
+		studio.press("Take it out")
+		picture("30-what-breaks-" .. name, studio, width, 1700)
+		studio.press("Another name")
+		type(studio, "The new name", "deposit")
+		studio.press("See what it does")
+		picture("31-new-name-" .. name, studio, width, 1700)
+	end
 	local large = open("Dark", 380, 900)
 	large.press("Settings")
 	large.press("Extra large")

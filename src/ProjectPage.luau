@@ -473,6 +473,7 @@ function ProjectPage.new(page: any, look: any, controls: any, actions: any, say:
 		local renderChoices
 		local function choose(kind: string)
 			chosen = kind
+			form.Visible, outcome.Visible = kind == "rename" or kind == "parameters" or kind == "move", true
 			renderChoices()
 			look.clear(form)
 			look.clear(outcome)
@@ -522,6 +523,7 @@ function ProjectPage.new(page: any, look: any, controls: any, actions: any, say:
 				end
 			end
 		end
+		form.Visible, outcome.Visible = false, false
 		renderChoices()
 	end
 

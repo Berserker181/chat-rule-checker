@@ -727,6 +727,69 @@ elseif marker then
 			assert(has("client-amount"), "it didn't come back")
 			return first.note
 		end)
+		step("the page Project answers, and new names are one step for Studio's undo", function()
+			local folder = Instance.new("Folder")
+			folder.Name = "Goods"
+			local module = Instance.new("ModuleScript") :: any
+			module.Name, module.Source, module.Parent = "Till", "local Till = {}\nfunction Till.pay(player, amount)\n\treturn player, amount\nend\nreturn Till", folder
+			folder.Parent = s.game
+			local first = "local Till = require(game.ServerScriptService.Goods.Till)\nTill.pay(1, 2)"
+			local user = newScript("UsesTill", first, s.game)
+			waitFor("both scripts", function() return not busy and session.idOf[module] and session.idOf[user] end)
+			local found = session:ask("/find", { text = "Till.pay" }).found[1]
+			assert(found and found.name == "pay", "the search finds nothing")
+			local uses = session:ask("/uses", { about = { kind = "field", script = found.script, path = found.path } })
+			assert(#uses.places == 2 and uses.places[2].target == user, `{#uses.places} places`)
+			local breaks = session:ask("/impact", { change = { kind = "remove", about = uses.about } })
+			assert(#breaks.hits == 1 and breaks.hits[1].fails, "what a change breaks")
+			window.go("Project")
+			waitForText("Look around your game")
+			local squeezed = 0
+			for _, object in texts() do
+				if object.Text ~= "" and object.AbsoluteSize.Y > 0 and object.AbsoluteSize.Y < object.TextBounds.Y - 1 then
+					squeezed += 1
+					print(`CRC SQUEEZED "{object.Text}" {tostring(object.AbsoluteSize)} needs {tostring(object.TextBounds)}`)
+				end
+			end
+			assert(squeezed == 0, squeezed .. " texts are cut off")
+			window.go("Problems")
+			-- The test place has scripts that nobody can read, or that take any name, so a folder can't be renamed here. How the
+			-- texts and the name of a thing change together is tried with the edits for a function.
+			for _, finding in session.findings do
+				if finding.rule == "broken-script" then finding.target.Parent = nil end
+			end
+			waitFor("no broken script", function() return not busy and not has("broken-script") end)
+			local plan = session:ask("/rename", { about = uses.about, to = "charge" })
+			assert(plan.edits, plan.why)
+			local count, problem = session:rename(plan.edits, folder, "Wares")
+			assert(count == 2 and not problem, tostring(problem))
+			assert(folder.Name == "Wares" and string.find(Scanner.read(user) :: string, "Till.charge", 1, true), "not renamed")
+			ChangeHistoryService:Undo()
+			waitFor("Studio's undo", function() return folder.Name == "Goods" and Scanner.read(user) == first end)
+			ChangeHistoryService:Redo()
+			waitFor("Studio's redo", function() return folder.Name == "Wares" and Scanner.read(user) ~= first end)
+			idle()
+			move(true)
+			idle()
+			assert(folder.Name == "Goods" and Scanner.read(user) == first, "the plugin's undo didn't work")
+			folder:Destroy()
+			user:Destroy()
+		end)
+		step("the summary of a day stays in Studio's own file, and can be deleted", function()
+			settingsStore:forgetHistory()
+			settingsStore:set("history", true)
+			nextSummary = 0
+			show()
+			local days = #settingsStore.history.days
+			settingsStore.history = nil
+			settingsStore:loadHistory()
+			assert(days == 1 and #settingsStore.history.days == 1, "it isn't there again")
+			assert(History.count(settingsStore.history.days[1]) > 0, "it has no problems")
+			settingsStore:set("history", false)
+			settingsStore:forgetHistory()
+			settingsStore:loadHistory()
+			assert(#settingsStore.history.days == 0, "it is still there")
+		end)
 		step("the program stops in the middle of a fix: undo works, and the list recovers", function()
 			local finding = assert(has("freezing-loop"))
 			local target, source = finding.target, Scanner.read(finding.target)
@@ -832,6 +895,14 @@ elseif marker then
 				-- It takes 0.2 and 0.6 s. A version that needed 7 s passed every other test.
 				assert(took < size[2] / 2000 + 1, `checking {session.scripts} scripts took {took} s`)
 				assert(work.milliseconds < size[2] / 20 + 50, `the program took {work.milliseconds} ms for one edit`)
+				-- The page Project. In between, Studio must not freeze.
+				longest = 0
+				started = os.clock()
+				local target = session:ask("/find", { text = one.Name }, newBreather(SECONDS_PER_STEP)).found[1]
+				local finding = os.clock() - started
+				started = os.clock()
+				session:ask("/uses", { about = { kind = "thing", id = target.id } }, newBreather(SECONDS_PER_STEP))
+				print(string.format("CRC PROJECT %d scripts: search %d ms, uses %d ms, longest frame %d ms", session.scripts, finding * 1000, (os.clock() - started) * 1000, longest * 1000))
 				-- Cancel in the middle of the program's work. In a smaller game it would be over before.
 				if size[1] == 50000 then
 					local before, stoppedAt = session.check, nil :: number?
