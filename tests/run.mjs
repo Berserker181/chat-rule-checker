@@ -118,7 +118,7 @@ function cargoTest(name, args, { ignored = [], look, ...more } = {}) {
 
 // These need files or time. They have their own steps, or a program of their own: tests/panel-pictures.mjs for "pictures",
 // and tests/changes.mjs for the public projects.
-const HAVE_THEIR_OWN_STEP = ["the_self_test_passes_in_the_stand_in", "the_look_test_reaches_every_state", "benchmark", "pictures", "random_changes_in_public_projects"];
+const HAVE_THEIR_OWN_STEP = ["the_self_test_passes_in_the_stand_in", "the_look_test_reaches_every_state", "benchmark", "pictures", "random_changes_in_public_projects", "speed::speed"];
 
 // What the kinds of tests are made of ---------------------------------------------------------------------------------
 
@@ -616,6 +616,11 @@ async function bench() {
 	await cargoTest("measure the plugin in the stand-in", ["--test", "plugin", "--", "--ignored", "--nocapture", "--exact", "benchmark"], {
 		look(output, result) {
 			result.said = output.split("\n").filter((line) => /\|| memory:|^memory|^after an edit/.test(line)).join("\n");
+		},
+	});
+	await cargoTest("measure 100 own rules", ["--test", "own", "speed::speed", "--", "--ignored", "--nocapture"], {
+		look(output, result) {
+			result.said = output.split("\n").filter((line) => line.includes("own rules")).join("\n");
 		},
 	});
 	if (options.compare) compare(measured, JSON.parse(readFileSync(options.compare, "utf8")));
