@@ -86,7 +86,10 @@ worst case before it can be on: the run fails otherwise.
 looked at. The numbers stay as they were measured, also after the causes are corrected: a new measurement needs new
 projects, starts with a line `== when` at the end of the file, and is the one that counts from then on. The first one
 found 123 of 179 right (69%, likely 62 to 75%) in 208 projects, the second 118 of 166 (71%, likely 64 to 77%) in 177
-others. That is no proof of getting better: the ranges are nearly the same. `node tests/run.mjs accuracy` compares them with the targets (98% right, 95% found) in `accuracy.md`. A target
+others. The third is from the version where four weak checks only say "Maybe": 155 of 204 (76%, likely 70 to 81%) in 213
+others. The warnings that don't say "Maybe" were right 145 of 183 times (79%, likely 73 to 85%), the others 10 of 21. With
+the same split the second measurement had 80%, so nothing is proven to be better: what helps is that the weak checks say so.
+`node tests/run.mjs accuracy` compares them with the targets (98% right, 95% found) in `accuracy.md`. A target
 is only met if the worst case of the 95% range reaches it, and a rule with too few judged warnings is "not measured".
 
 `picture.tsv` has every finding in the games, and `gaps.tsv` every place where checks and labels differ. After a change,
