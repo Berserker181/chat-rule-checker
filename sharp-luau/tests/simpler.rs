@@ -152,6 +152,12 @@ fn both_branches_the_same() {
 
 #[test]
 fn an_if_in_an_if() {
+    // An "if" in a value goes on as far as it can.
+    becomes(
+        "local a, b, c = ...\nif a and if b then a else c then if b then print(1) end end",
+        Kind::Nested,
+        "local a, b, c = ...\nif (a and if b then a else c) and b then print(1) end",
+    );
     becomes(
         "local a, b = ...\nif a then\n\tif b then\n\t\tprint(1)\n\n\t\tprint([[\n\t\tx]])\n\tend\nend\nprint(2)",
         Kind::Nested,

@@ -248,7 +248,7 @@ impl<'t> Finder<'t> {
             (_, Hold::Free) => false,
             _ if self.parsed.ast.casts.contains_key(&expr.span) => true,
             (ExprKind::Binary(op, ..), Hold::Logic) => matches!(op, BinOp::And | BinOp::Or),
-            (ExprKind::IfElse(_), _) => true,
+            _ if goes_on(expr) => true,
             (_, Hold::Logic) => false,
             (kind, Hold::Operator) => matches!(kind, ExprKind::Binary(..) | ExprKind::Unary(..)),
             (kind, Hold::Prefix) => !matches!(
@@ -782,12 +782,21 @@ impl<'t> Finder<'t> {
 
     /// For one side of `and`.
     fn fit_and(&self, expr: &'t Expr) -> String {
-        let is_loose = matches!(expr.kind, ExprKind::Binary(BinOp::Or, ..) | ExprKind::IfElse(_));
+        let is_loose = matches!(expr.kind, ExprKind::Binary(BinOp::Or, ..)) || goes_on(expr);
         if is_loose {
             format!("({})", self.text(expr.span))
         } else {
             self.text(expr.span).to_owned()
         }
+    }
+}
+
+/// Whether it ends with an `if` in a value. Whatever comes behind that would belong to its last part.
+fn goes_on(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::IfElse(_) => true,
+        ExprKind::Binary(_, _, last) | ExprKind::Unary(_, last) => goes_on(last),
+        _ => false,
     }
 }
 

@@ -95,7 +95,13 @@ impl Writer {
             return if self.is(3) { self.atom() } else { self.compared(0) };
         }
         let deep = deep - 1;
-        match self.random.below(13) {
+        match self.random.below(14) {
+            // Without parentheses, it goes on as far as it can.
+            13 => {
+                let (first, op) = (self.atom(), self.random.one(&["and", "or"]));
+                let (cond, both) = (self.name(), self.asked(deep));
+                format!("{first} {op} if {cond} then {both} else {both}")
+            }
             0 | 1 => self.compared(deep),
             2 | 3 => {
                 let (value, gap) = (self.asked(deep), self.gap());
@@ -238,18 +244,20 @@ impl Writer {
                 self.line(&format!("if {first} then if {second} then {name} = see({name}) end end"));
             }
             4 | 5 => {
-                let cond = self.asked(2);
-                self.line(&format!("if {cond} then"));
+                // Often one that does nothing else, or the condition has to stay.
+                let cond = |this: &mut Self| if this.is(2) { this.name() } else { this.asked(1) };
+                let first = cond(self);
+                self.line(&format!("if {first} then"));
                 let from = self.text.len();
                 self.block(less, 2);
                 let same = self.text[from..].to_owned();
-                if self.is(4) {
-                    let other = self.asked(1);
+                if self.is(2) {
+                    let other = cond(self);
                     self.line(&format!("elseif {other} then"));
                     self.text += &same;
                 }
                 self.line("else");
-                if self.is(5) {
+                if self.is(4) {
                     self.block(0, 1);
                 }
                 self.text += &same;
@@ -354,6 +362,10 @@ impl Writer {
         if self.is(25) {
             self.text += "local tostring = function(x) return see(x) end\n";
         }
+        let is_replaced = self.is(15);
+        if is_replaced {
+            self.text += "tostring = function(x) return see(x) end\n";
+        }
         self.text += "local function work(p, q, r)\n";
         for _ in 0..self.random.below(6) + 2 {
             self.stat(3);
@@ -361,6 +373,9 @@ impl Writer {
         let last = self.value(2);
         self.line(&format!("return {last}"));
         self.text += "end\nrun(work)\n";
+        if is_replaced {
+            self.text += "tostring = plain\n";
+        }
         self.text
     }
 }

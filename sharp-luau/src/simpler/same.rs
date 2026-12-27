@@ -62,9 +62,9 @@ impl Judge for Change {
     }
 }
 
-/// The parts of "a and b and c".
+/// The parts of "a and b and c". With parentheses, they are still asked in the same order, up to the first "no".
 fn every<'t>(expr: &'t Expr, all: &mut Vec<&'t Expr>) {
-    match &expr.kind {
+    match &expr.ungrouped().kind {
         ExprKind::Binary(BinOp::And, a, b) => {
             every(a, all);
             every(b, all);

@@ -1,4 +1,6 @@
 -- What stands in front of the scripts of tests/simpler_hold.rs. Everything that a script does ends in "print".
+-- A script can put another function in its place.
+local plain = tostring
 local function word(value)
 	local kind = type(value)
 	if kind == "number" then
@@ -10,7 +12,7 @@ local function word(value)
 	elseif kind == "table" then
 		return rawget(value, "name") or "table"
 	end
-	return kind == "function" and "function" or tostring(value)
+	return kind == "function" and "function" or plain(value)
 end
 local function show(...)
 	local all = table.pack(...)
@@ -72,7 +74,7 @@ local function run(work)
 			print(show(table.unpack(results, 1, results.n)))
 		else
 			-- The line of an error can be another one.
-			print("error", (string.gsub(tostring(results[2]), "^.-:%d+: ", "")))
+			print("error", (string.gsub(plain(results[2]), "^.-:%d+: ", "")))
 		end
 	end
 end
