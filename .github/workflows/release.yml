@@ -1,5 +1,6 @@
-# Publishes a release when a tag such as v2.1.0 is pushed. It publishes the files from dist/ as they are in Git, after
-# starting the program on Windows. docs/testing.md, "A new release", has the steps before that.
+# Publishes a release when a tag such as v2.1.0 is pushed. For Windows it publishes the files from dist/ as they are in
+# Git, and it builds the downloads for a Mac and for Linux. All of them are started on their own system first.
+# docs/testing.md, "A new release", has the steps before that.
 name: Release
 on:
   push:
@@ -17,8 +18,11 @@ jobs:
           node-version: 22
       - run: node tests/exe-start.mjs
 
+  downloads:
+    uses: ./.github/workflows/downloads.yml
+
   publish:
-    needs: try
+    needs: [try, downloads]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -28,7 +32,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node tests/release.mjs "$GITHUB_REF_NAME" release
-      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "Chat Rule Checker ${GITHUB_REF_NAME#v}" --notes-file release/notes.md release/ChatRuleChecker.exe release/ChatRuleChecker.rbxmx release/SHA256SUMS.txt
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: download-*
+          merge-multiple: true
+          path: downloads
+      - run: node tests/release.mjs "$GITHUB_REF_NAME" release downloads
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "Chat Rule Checker ${GITHUB_REF_NAME#v}" --notes-file release/notes.md release/ChatRuleChecker* release/SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ github.token }}

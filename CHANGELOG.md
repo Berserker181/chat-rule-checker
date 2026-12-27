@@ -4,6 +4,11 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 ## 2.3.0-dev (not released yet)
 
+### Downloads for Mac and Linux
+
+- **There is an app for the Mac,** for both kinds of Mac. Open it, and it puts the plugin into Studio and goes on in the background, as on Windows. The first time, you have to allow it in System Settings > Privacy & Security, because it doesn't have Apple's signature.
+- **There is a download for Linux,** for Studio in Vinegar. It finds Studio's folder there and puts the plugin into it. The checker for the command line is in it too.
+
 ### Playtests (experimental, off at first)
 
 - **Settings > Measure playtests** looks once per second at memory, objects, drawing, physics and traffic while you playtest. Afterwards the panel says what keeps growing, what is left behind and when it was slow, each with how it was measured, possible reasons, what to try and which tool of Roblox shows more.

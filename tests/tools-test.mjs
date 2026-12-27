@@ -14,6 +14,7 @@ import { AREAS, makeProgram } from "./agreement/programs.mjs";
 import { ENOUGH, list, verified } from "./agreement/allowed.mjs";
 import { damage, readCases, summary } from "./ulua/compare.mjs";
 import { exeProblem, sha256, sourceHash } from "./exe.mjs";
+import { infoOf, LINUX, MAC } from "../build-downloads.mjs";
 import { changes, releaseProblem, version } from "./release.mjs";
 
 const root = join(import.meta.dirname, "..");
@@ -335,6 +336,24 @@ test("a release needs the right tag, and the plugin has the version of the progr
 	assert.match(releaseProblem("v0.0.1"), /the tag is v0\.0\.1/);
 	assert.match(releaseProblem(version()), /the tag is/);
 	assert.match(readFileSync(join(root, "dist/ChatRuleChecker.rbxmx"), "utf8"), new RegExp(`^local VERSION = "${version().replaceAll(".", "\\.")}"$`, "m"));
+});
+
+test("a release has the downloads for all systems, with their checksums, and stops if one is missing", () => {
+	const [downloads, output] = [join(folder, "downloads"), join(folder, "release")];
+	mkdirSync(downloads, { recursive: true });
+	writeFileSync(join(downloads, LINUX), "for Linux");
+	const args = ["tests/release.mjs", `v${version()}`, output, downloads];
+	assert.notEqual(run(args).status, 0, "the one for a Mac is missing");
+	writeFileSync(join(downloads, MAC), "for a Mac");
+	const { status, stdout, stderr } = run(args);
+	assert.equal(status, 0, stdout + stderr);
+	const sums = readFileSync(join(output, "SHA256SUMS.txt"), "utf8").trim().split("\n").map((line) => line.split("  "));
+	assert.deepEqual(sums.map(([, name]) => name).sort(), ["ChatRuleChecker.exe", LINUX, MAC, "ChatRuleChecker.rbxmx"].sort());
+	for (const [sum, name] of sums) assert.equal(sum, sha256(readFileSync(join(output, name))));
+	const notes = readFileSync(join(output, "notes.md"), "utf8");
+	for (const [, name] of sums) assert.ok(notes.includes(name), name);
+	assert.ok(notes.includes(sums.find(([, name]) => name === "ChatRuleChecker.exe")[0]));
+	assert.match(infoOf("2.3.0-dev"), /<string>2\.3\.0<\/string>/);
 });
 
 test("the text of a release is the part about its version", () => {

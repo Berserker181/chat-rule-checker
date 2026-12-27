@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use sharp_luau::studio::{install, Installed};
+use sharp_luau::studio::{install, plugins_with_vinegar, Installed};
 
 const PLUGIN: &str = include_str!("../../dist/ChatRuleChecker.rbxmx");
 
@@ -69,4 +69,26 @@ fn says_when_it_cannot() {
     fs::write(&folder, "a file, not a folder").expect("writes");
     assert!(install(&folder).is_err());
     fs::remove_file(&folder).expect("removes");
+}
+
+#[test]
+fn finds_studio_on_linux() {
+    let home = folder("linux");
+    let data = home.join(".local/share");
+    let find = || plugins_with_vinegar(&home, &data);
+    let make = |roblox: &str| {
+        let roblox = home.join(roblox);
+        fs::create_dir_all(&roblox).expect("a folder");
+        Some(roblox.join("Plugins"))
+    };
+    assert_eq!(find(), None);
+    // Vinegar is there, but Studio was never opened.
+    fs::create_dir_all(data.join("vinegar/prefixes/studio/drive_c/users/Public")).expect("a folder");
+    assert_eq!(find(), None);
+    let older = make(".local/share/vinegar/prefixes/studio/drive_c/users/steamuser/AppData/Local/Roblox");
+    assert_eq!(find(), older);
+    let newer = make(".local/share/vinegar/appdata/Roblox");
+    assert_eq!(find(), newer);
+    let from_flathub = make(".var/app/org.vinegarhq.Vinegar/data/vinegar/appdata/Roblox");
+    assert_eq!(find(), from_flathub);
 }

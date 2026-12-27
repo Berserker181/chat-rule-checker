@@ -24,15 +24,39 @@ pub enum Installed {
 /// Where Studio looks for plugins, or nothing if Studio was never on this computer.
 #[must_use]
 pub fn plugins_folder() -> Option<PathBuf> {
-    let (variable, roblox) = if cfg!(windows) {
-        ("LOCALAPPDATA", "Roblox")
+    let from = |variable| std::env::var_os(variable).filter(|path| !path.is_empty()).map(PathBuf::from);
+    if cfg!(windows) {
+        plugins_in(from("LOCALAPPDATA")?.join("Roblox"))
     } else if cfg!(target_os = "macos") {
-        ("HOME", "Documents/Roblox")
+        plugins_in(from("HOME")?.join("Documents/Roblox"))
     } else {
-        return None;
-    };
-    let roblox = PathBuf::from(std::env::var_os(variable)?).join(roblox);
+        let home = from("HOME")?;
+        let data = from("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+        plugins_with_vinegar(&home, &data)
+    }
+}
+
+fn plugins_in(roblox: PathBuf) -> Option<PathBuf> {
     roblox.is_dir().then(|| roblox.join("Plugins"))
+}
+
+/// Roblox has no Studio for Linux. Vinegar runs the one for Windows there, and has a place of its own for the files that
+/// Windows keeps in `%LOCALAPPDATA%`. Older versions left them in the made-up Windows.
+#[must_use]
+pub fn plugins_with_vinegar(home: &Path, data: &Path) -> Option<PathBuf> {
+    // From Flathub, or installed in another way.
+    [&home.join(".var/app/org.vinegarhq.Vinegar/data"), data].into_iter().find_map(|data| {
+        let vinegar = data.join("vinegar");
+        plugins_in(vinegar.join("appdata/Roblox")).or_else(|| {
+            let mut people: Vec<_> = fs::read_dir(vinegar.join("prefixes/studio/drive_c/users"))
+                .ok()?
+                .flatten()
+                .map(|one| one.path())
+                .collect();
+            people.sort();
+            people.into_iter().find_map(|person| plugins_in(person.join("AppData/Local/Roblox")))
+        })
+    })
 }
 
 /// Puts this version of the plugin into the folder. Also gives the new names of copies that were set aside.

@@ -30,7 +30,10 @@ jobs:
           name: test-results
           path: test-results/
 
-  # The program that people download is for Windows, and the command line version also runs on a Mac.
+  # The downloads for a Mac with an Apple chip and for Linux, built and started.
+  downloads:
+    uses: ./.github/workflows/downloads.yml
+
   other-systems:
     strategy:
       fail-fast: false
@@ -53,6 +56,9 @@ jobs:
       - name: Start the download, as people do
         if: runner.os == 'Windows' && !cancelled()
         run: node tests/exe-start.mjs
+      - name: Build the app for a Mac, and start it on one with an Intel chip
+        if: runner.os == 'macOS' && !cancelled()
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin && node build-downloads.mjs mac && node tests/exe-start.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:

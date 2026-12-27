@@ -130,6 +130,22 @@ It writes down in `dist/ChatRuleChecker.json` what the program was built from. `
 code any more. `node tests/exe-start.mjs` starts the program on Windows and uses it, with a made-up folder instead of
 Studio's. It refuses to run while another checker runs.
 
+### The downloads for a Mac and for Linux
+
+They aren't in Git. GitHub builds them after every push (`.github/workflows/downloads.yml`) and starts each one on its own
+system. The tests also start the app on a Mac with an Intel chip. A release publishes what it built and started itself. To
+do the same by hand, on a Mac or on Linux:
+
+    node build-downloads.mjs
+    node tests/exe-start.mjs
+
+- **The Mac app has no signature of Apple,** only one without a name, so people have to allow it once in System Settings.
+  Nobody has tried it with the real Studio yet.
+- After "Keep running" the app ends and starts itself again in the background. A Mac doesn't open an app twice, and then
+  nobody could stop the checker by opening it again.
+- **On Linux** Studio only runs in Vinegar. `plugins_with_vinegar` in `studio.rs` knows its folders, which come from Vinegar's
+  source code of December 2026. That wasn't tried with the real Studio either.
+
 ## Where the tests are
 
 | File | What it tests |
@@ -217,7 +233,8 @@ Studio.
 2. `node build-exe.mjs`, then `node tests/run.mjs ci`, and the self-test in the real Studio if the plugin changed.
 3. Push it, and wait for the tests on GitHub.
 4. Push a tag such as `v2.1.0` on that commit. `release.yml` starts the program on Windows once more and publishes the
-   release with its checksums. It stops if the tag, the version, the text or the program don't belong together.
+   release with its checksums, together with the downloads for a Mac and for Linux, which it builds and starts first. It
+   stops if one of them fails, or if the tag, the version, the text or the program don't belong together.
 
 ## How Studio behaves
 
