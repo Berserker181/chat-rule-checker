@@ -1,6 +1,6 @@
 //! Whether a number of a playtest keeps growing, on made-up series whose answer is known.
 //!
-//! The kinds were tuned with the seeds below 1,000. `unseen` uses others: `CRC_SEED` sets where they start.
+//! The kinds were tuned with the seeds below 1,000. `unseen_series_get_the_right_answer` uses others: `CRC_SEED` sets where they start.
 
 use sharp_luau::playtest::trend::{judge, Answer, Context, Point, Trend};
 
@@ -26,6 +26,8 @@ struct Series {
     values: Vec<f64>,
     quiet: Vec<(f64, f64)>,
     repeats: Vec<f64>,
+    /// What else happened.
+    marks: Vec<f64>,
 }
 
 /// One value per second. The level is in megabytes or objects: the answer may not depend on which.
@@ -126,7 +128,7 @@ const GROWING: &[&str] = &["grows", "grows faster and faster", "saw teeth that r
 fn answer(one: &Series, change: impl FnOnce(&mut Vec<Point>)) -> Trend {
     let mut points: Vec<_> = one.values.iter().enumerate().map(|(at, value)| Point::one(at as f64, *value)).collect();
     change(&mut points);
-    judge(&points, Context { quiet: &one.quiet, repeats: &one.repeats })
+    judge(&points, Context { quiet: &one.quiet, repeats: &one.repeats, marks: &one.marks })
 }
 
 /// The share that is right, and between which shares the real one is with 95% certainty (Wilson).
@@ -175,13 +177,13 @@ fn harmless_series_are_never_called_suspicious() {
     assert!(missed <= 80, "{missed} of 4,000 missed");
 }
 
+/// With other seeds than the ones it was tuned with. The numbers asked for are far below what it reaches.
 #[test]
-#[ignore = "for the evidence: seeds that nothing was tuned on"]
-fn unseen() {
-    let first = std::env::var("CRC_SEED").map_or(3_000_000, |seed| seed.parse().expect("a number"));
+fn unseen_series_get_the_right_answer() {
+    let first = std::env::var("CRC_SEED").map_or(3_000_000, |seed| seed.parse().expect("CRC_SEED: a number"));
     let (alarms, missed) = table(first..first + 1000);
-    println!("false alarms: {}", share(alarms, HARMLESS.len() * 1000));
-    println!("found: {}", share(GROWING.len() * 1000 - missed, GROWING.len() * 1000));
+    assert!(alarms <= 14, "{alarms} false alarms in {}", 1000 * HARMLESS.len());
+    assert!(missed <= 200, "{missed} missed in {}", 1000 * GROWING.len());
 }
 
 #[test]
@@ -231,6 +233,28 @@ fn says_how_much_it_grows() {
     let repeats: Vec<_> = (1..13).map(|round| 30.0 * f64::from(round)).collect();
     let trend = answer(&Series { values, repeats, ..Series::default() }, |_| ());
     assert_eq!((trend.answer, trend.per_repeat), (Answer::Suspicious, Some(5.0)), "{trend:?}");
+}
+
+/// A player joins some time after the last one left, and gets a thing that should go with them.
+#[test]
+fn what_is_made_at_the_next_join_is_blamed_on_who_left_it() {
+    for seed in 0..500 {
+        let chance = &mut Chance(seed);
+        let (gap, joins) = (chance.between(15.0, 40.0), chance.between(0.3, 0.8));
+        let leaves: Vec<_> = (1..12).map(|round| gap * f64::from(round)).collect();
+        let marks: Vec<_> = leaves.iter().map(|at| at + gap * joins).collect();
+        let things = |stays: bool| -> Vec<f64> {
+            let count = |times: &[f64], at: f64| times.iter().filter(|time| **time <= at).count() as f64;
+            let at = (0..(gap * 12.0) as usize).map(|at| at as f64);
+            at.map(|at| 8.0 + count(&marks, at) - if stays { 0.0 } else { count(&leaves[1..], at) }).collect()
+        };
+        let trend = |stays| {
+            let one = Series { values: things(stays), repeats: leaves.clone(), marks: marks.clone(), quiet: vec![] };
+            answer(&one, |_| ())
+        };
+        assert_eq!((trend(true).answer, trend(true).per_repeat), (Answer::Suspicious, Some(1.0)), "{seed}");
+        assert_ne!(trend(false).answer, Answer::Suspicious, "{seed}");
+    }
 }
 
 #[test]

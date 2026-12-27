@@ -1337,6 +1337,28 @@ do
 		edit.find("1 more Sound after each of your marks")
 		finish(edit)
 	end)
+	test("integration", "what stays of each player who left is found, and players who come and go are fine", function()
+		for _, stays in { true, false } do
+			local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+			check(edit)
+			play(edit, function(studio)
+				for _ = 1, 10 do
+					local player = addPlayer(studio, Vector3.new(1, 3, 1))
+					local folder = studio.new("Folder", "Data", studio.services.Workspace)
+					pass(studio, 7)
+					player.Character:Destroy()
+					player.Parent = nil
+					studio.services.Players.PlayerRemoving.fire(player)
+					if not stays then folder:Destroy() end
+					pass(studio, 8)
+				end
+			end)
+			edit.openAll()
+			equal(edit.sees("1 more Folder after each player who left"), stays)
+			equal(edit.sees("Your playtest was measured. Nothing stood out."), not stays)
+			finish(edit)
+		end
+	end)
 	test("integration", "a snapshot names the script that holds more and more, and a refusal is told", function()
 		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
 		check(edit)

@@ -140,7 +140,7 @@ Studio's. It refuses to run while another checker runs.
 | `tests/studio-check.luau` | The finished plugin in the real Studio |
 | `tests/accuracy/` | The accuracy lab: labelled examples, games and public projects. Its README explains it |
 | `sharp-luau/tests/protocol.rs` | What the plugin and the program promise each other: versions, late messages, several windows, playtests |
-| `sharp-luau/tests/trend.rs` | Whether a number keeps growing, on made-up series with a known answer. `CRC_SEED=NUMBER cargo test --release --test trend -- --ignored --nocapture` tries others and prints the table: use a number that nobody used |
+| `sharp-luau/tests/trend.rs` | Whether a number keeps growing, on made-up series with a known answer. `CRC_SEED=NUMBER cargo test --release --test trend -- --nocapture` tries others and prints the table: use a number that nobody used |
 | `sharp-luau/tests/playtest.rs` | Games with one planted problem and their clean twins: findings, limits, comparing two playtests, and how much is kept |
 | `sharp-luau/tests/context.rs` | The same text in each kind of script and place |
 | `sharp-luau/tests/incremental.rs`, `stopping.rs` | After a change, the same findings as a complete check, with only the needed work, and how quickly a check stops |

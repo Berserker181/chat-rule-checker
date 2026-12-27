@@ -223,11 +223,12 @@ fn trend<'a>(
     can_grow: bool,
     quiet: &[(f64, f64)],
     repeats: &'a [(&'a str, Vec<f64>)],
+    marks: &[f64],
 ) -> (Trend, &'a str) {
-    let mut trend = judge(points, Context { quiet, repeats: &[] });
+    let mut trend = judge(points, Context { quiet, repeats: &[], marks });
     if can_grow {
         for (kind, times) in repeats {
-            let with = judge(points, Context { quiet, repeats: times });
+            let with = judge(points, Context { quiet, repeats: times, marks });
             if with.per_repeat.is_some() {
                 return (with, kind);
             }
@@ -243,14 +244,14 @@ fn trend<'a>(
 /// earlier playtests, with the newest at the end.
 pub fn report(recording: &Recording, at: usize, limits: Option<&Json>, past: Option<&[Json]>) -> (Vec<Json>, Json) {
     let (quiet, repeats) = (recording.quiet(), recording.repeats());
+    let marks: Vec<_> = recording.marks.iter().map(|mark| mark.at).collect();
     let sides: Vec<_> = recording
         .sides
         .iter()
         .map(|(name, side)| {
-            let judged = side
-                .series
-                .iter()
-                .filter_map(|(name, points)| Some((&**name, trend(points, about(name)?.can_grow, &quiet, &repeats))));
+            let judged = side.series.iter().filter_map(|(name, points)| {
+                Some((&**name, trend(points, about(name)?.can_grow, &quiet, &repeats, &marks)))
+            });
             Judged { name, side, trends: judged.collect() }
         })
         .collect();

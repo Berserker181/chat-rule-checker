@@ -39,6 +39,8 @@ pub struct Context<'a> {
     pub quiet: &'a [(f64, f64)],
     /// The moments when the same thing happened again. The game should be back to where it was after each.
     pub repeats: &'a [f64],
+    /// Everything that happened, of all kinds, in any order.
+    pub marks: &'a [f64],
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -61,6 +63,8 @@ const MOST_PARTS: f64 = 24.0;
 /// How long nothing has to happen before growth in it says something.
 const SHORTEST_QUIET: f64 = 50.0;
 const FEWEST_REPEATS: usize = 4;
+/// A mark this soon after another one belongs to it.
+const SHORTEST_REST: f64 = 4.0;
 /// A change is one if it is this many times as large as what the number does anyway, and this share of the number.
 const ABOVE_NOISE: f64 = 4.0;
 const SHARE: f64 = 0.01;
@@ -173,14 +177,17 @@ fn keeps_rising(points: &[(f64, f64)], least: f64) -> bool {
 }
 
 /// What each repeat leaves, if nearly all of them leave something.
-fn left_by_each(points: &[Point], repeats: &[f64], least: f64) -> Option<f64> {
+fn left_by_each(points: &[Point], repeats: &[f64], marks: &[f64], least: f64) -> Option<f64> {
     let end = points.last()?.at;
     let mut times: Vec<_> = repeats.iter().copied().filter(|at| *at >= points[0].at && *at < end).collect();
     times.sort_by(f64::total_cmp);
     let lowest = |from, to| between(points, from, to).iter().map(|point| point.low).min_by(f64::total_cmp);
     let (mut after, mut between_them) = (Vec::new(), Vec::new());
     for (index, at) in times.iter().enumerate() {
-        let next = times.get(index + 1).copied().unwrap_or(end);
+        let mut next = times.get(index + 1).copied().unwrap_or(end);
+        // What something else brings is no part of what this one leaves, such as the next player who joins.
+        let is_later = |mark: &&f64| (at + SHORTEST_REST..next).contains(*mark);
+        next = marks.iter().filter(is_later).copied().fold(next, f64::min);
         // Cleaning up takes a moment, so only the second half before the next one counts.
         let half = f64::midpoint(*at, next);
         after.extend(lowest(half, next));
@@ -231,7 +238,7 @@ pub fn judge(points: &[Point], context: Context) -> Trend {
     let line = Line::through(&parts);
     let per_minute = line.slope * 60.0;
 
-    if let Some(each) = left_by_each(&points, context.repeats, least) {
+    if let Some(each) = left_by_each(&points, context.repeats, context.marks, least) {
         return Trend { answer: Answer::Suspicious, per_minute, per_repeat: Some(each) };
     }
     let mut was_quiet = false;
