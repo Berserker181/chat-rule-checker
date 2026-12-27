@@ -47,7 +47,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
 ## Download
 
 - **Windows: ChatRuleChecker.exe.** Open it, and it puts the plugin into Roblox Studio.
-- **Mac: ChatRuleChecker-mac.zip.** Unpack it and open the app inside. The first time, your Mac says that it can't check the app, because we don't pay for Apple's signature. Click **Done**, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Then allow it to use your Documents folder, because Studio keeps its plugins there.
+- **Mac: ChatRuleChecker-mac.zip.** Unpack it and open the app inside. The first time, your Mac says that it can't check the app, because we don't pay for Apple's signature. Click **Done**, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Then allow it to use your Documents folder, because Studio keeps its plugins there. The app is built for both kinds of Mac, but so far it was only tried on one with an Intel chip. If it doesn't start on yours, please [tell us](https://github.com/Berserker181/chat-rule-checker/issues).
 - **Linux: ChatRuleChecker-linux.tar.gz,** for Studio in [Vinegar](https://vinegarhq.org). Unpack it, and start \`./ChatRuleChecker\` in a terminal.
 - ChatRuleChecker.rbxmx is only the plugin, for when the button doesn't appear.
 
