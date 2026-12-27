@@ -165,15 +165,16 @@ end
 -- News has a number, so that nothing is told twice when an answer got lost. `left` says how many pieces of each kind
 -- were too many so far.
 local sender = HttpService:GenerateGUID(false)
-function Program.report(events: { any }, left: { [string]: number })
-	ask("/report", HttpService:JSONEncode({ process = process(), sender = sender, at = os.time(), events = events, left = left }))
+-- `looks` are measurements, if the person wants them.
+function Program.report(events: { any }, left: { [string]: number }, looks: { any })
+	ask("/report", HttpService:JSONEncode({ process = process(), sender = sender, at = os.time(), events = events, left = left, looks = looks }))
 end
 
--- What the playtests of this window told, what they had to leave out, and how much more there is that could also be
--- from another window.
-function Program.reports(): ({ any }, { any }, number)
-	local answer = ask("/reports", HttpService:JSONEncode({ window = window, process = process() }))
-	return answer.events, answer.left or {}, answer.unclear
+-- What the playtests of this window told, what they had to leave out, how much more there is that could also be from
+-- another window, and what was measured. That is compared with the `limits` of the person and with `past` playtests.
+function Program.reports(limits: { [string]: number }, past: { any }): ({ any }, { any }, number, any)
+	local answer = ask("/reports", HttpService:JSONEncode({ window = window, process = process(), limits = limits, past = past }))
+	return answer.events, answer.left or {}, answer.unclear, answer.playtest
 end
 
 -- Tries the fixes of these findings. Returns whether each one solves its problem without causing another, in any script,

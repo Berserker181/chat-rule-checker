@@ -147,7 +147,8 @@ struct Finding<'a> {
 }
 
 impl Finding<'_> {
-    fn write(self, at: usize) -> Json {
+    /// `name` is the number that it is about, which tells two findings of one rule apart.
+    fn write(self, name: &str, at: usize) -> Json {
         let reasons = self.reasons.iter().map(|reason| (*reason).into()).collect();
         let mut measured = vec![
             ("how", self.how.as_str().into()),
@@ -156,6 +157,7 @@ impl Finding<'_> {
             ("seen", self.seen.as_str().into()),
             ("reasons", Json::List(reasons)),
             ("tool", self.tool.into()),
+            ("name", name.into()),
         ];
         if let Some((class, kind)) = self.about {
             measured.extend([("class", class.into()), ("after", kind.into())]);
@@ -235,7 +237,7 @@ pub fn report(recording: &Recording, at: usize, limits: Option<&Json>, past: Opt
         let mut tell = |finding: Finding, name: &str, after: &str| {
             let key = Key { rule: finding.rule.into(), side: side.name.into(), name: name.into(), after: after.into() };
             keys.push(key);
-            events.push(finding.write(at));
+            events.push(finding.write(name, at));
         };
         growing(side, recording, &mut tell);
         slow(side, &mut tell);

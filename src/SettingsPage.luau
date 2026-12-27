@@ -14,6 +14,13 @@ local WINDOW = {
 	{ name = "motion", text = "Animations" },
 }
 
+-- The names are those of sharp-luau/src/playtest/report.rs.
+local LIMITS = {
+	{ name = "frame", text = "Time per frame in milliseconds (16.7 is 60 frames per second)" },
+	{ name = "memory", text = "Memory in MB (with Studio's own)" },
+	{ name = "instances", text = "Objects" },
+	{ name = "draw.calls", text = "Draw calls" },
+}
 local DEPTHS = {
 	{ name = "Fast", says = "Simple calculations inside one script." },
 	{ name = "Balanced", says = "Also small functions, and values that come from your module scripts." },
@@ -43,7 +50,44 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 
 	addSwitches(WORK, section("While you work", 1))
 
-	local work = section("Find more mistakes (experimental)", 2)
+	local measuring = section("Measure playtests (experimental)", 2)
+	controls.text("Looks once per second at memory, objects and speed while you playtest, and says what keeps growing, what is left behind and when it was slow. It never changes your game. Everything stays on this computer.", measuring, 2)
+	addSwitches({ { name = "measure", text = "Measure my playtests (new)" } }, measuring)
+	controls.text("Tell me when one of these is passed. Leave empty what you don't mind.", measuring, 20)
+	local limitBoxes: { [string]: any } = {}
+	local function savePlan()
+		local plan = { limits = {}, markOn = (string.gsub(limitBoxes.markOn.Text, "^%s*(.-)%s*$", "%1")) }
+		for _, limit in LIMITS do
+			local text = string.gsub(limitBoxes[limit.name].Text, ",", ".")
+			plan.limits[limit.name] = tonumber(text)
+		end
+		actions.setPlan(plan)
+	end
+	for index, limit in LIMITS do
+		controls.small(limit.text, measuring, 20 + index * 2)
+		limitBoxes[limit.name] = controls.input(measuring, 21 + index * 2, "No limit")
+	end
+	controls.small("If your game has rounds: an attribute of Workspace that changes with each round. What is left after each one is then compared.", measuring, 40)
+	limitBoxes.markOn = controls.input(measuring, 41, "No attribute")
+	local function showPlan()
+		local plan = actions.getPlan()
+		for name, box in limitBoxes do
+			box.Text = if name == "markOn" then plan.markOn elseif plan.limits[name] then tostring(plan.limits[name]) else ""
+		end
+	end
+	for _, box in limitBoxes do
+		box.FocusLost:Connect(function()
+			savePlan()
+			showPlan()
+		end)
+	end
+	table.insert(refreshers, showPlan)
+	controls.quiet("Forget my earlier playtests", measuring, 42, function()
+		actions.forgetPlaytests()
+		say("Forgotten. The next playtest starts a new comparison.", "success")
+	end, "The numbers of your last playtests, which new ones are compared with")
+
+	local work = section("Find more mistakes (experimental)", 3)
 	controls.text("The checker program can work out safe calculations in your scripts, like 16 * 2, and use the results to find mistakes before you press Play. Your scripts never run for this.", work, 2)
 	table.insert(refreshers, controls.switch("Work out safe calculations", work, 3, function()
 		return actions.getSetting("evaluate")
@@ -70,11 +114,11 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	controls.text("Scripts go to things by their names, like workspace.Door.Handle. This looks whether something with that name is there right now.", work, 6)
 	addSwitches({ { name = "names", text = "Look for names that aren't in the game (new)" } }, work)
 
-	local tidy = section("Tidy up", 3)
+	local tidy = section("Tidy up", 4)
 	controls.text("Code that nothing uses or reaches, old functions, and lines that look like a small mistake. They come last on the list, and don't count as problems.", tidy, 2)
 	addSwitches({ { name = "hints", text = "Also show what I could tidy up" } }, tidy)
 
-	local window = section("This window", 4)
+	local window = section("This window", 5)
 	controls.text("Text size", window, 2)
 	local sizes = controls.area(window, 3, 6, true)
 	local function showSizes()
@@ -91,10 +135,10 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	addSwitches(WINDOW, window)
 	controls.small("The colours follow the theme that you chose for Studio.", window, 20)
 
-	local hidden = section("Hidden problems", 5)
+	local hidden = section("Hidden problems", 6)
 	local hiddenList = controls.area(hidden, 2, 6)
 
-	local move = section("On another computer", 6)
+	local move = section("On another computer", 7)
 	controls.text("Settings, saved searches and what you ignored in this game, as text.", move, 2)
 	local settingsBox, pasteArea, pasteBox
 	local row = controls.area(move, 3, 8, true)

@@ -11,12 +11,17 @@ local Cleaner = require("./Cleaner")
 local Objects = require("./Objects")
 local Paths = require("./Paths")
 local Program = require("./Program")
+local Recorder = require("./Recorder")
 
 local Playtest = {}
 
 local MOST_EVENTS = 100
 -- What is left out is counted, but not without an end. The panel then says "more than".
 Playtest.MOST_LEFT = 10000
+-- Groups of measurements that wait for the checker program: a few minutes. Older ones make room, and leave a gap.
+local MOST_LOOKS = 100
+-- After this long without a word from a player's copy, nobody knows whether somebody plays.
+local PLAYER_SILENCE = 10
 local SEND_EVERY = 0.5
 -- Roblox places a character on a spawn within a moment. After that, how far is still "at" it?
 local SETTLE, NEAR, NEAR_HEIGHT = 0.5, 12, 30
@@ -142,10 +147,11 @@ end
 
 -- Only the server of a playtest can send requests, so the players' copies of the plugin tell their news to the
 -- server's copy. The way there is only in the playtest, never in the game itself.
-local function openWay(cleaner: Cleaner.Cleaner, tell: (any) -> (), leave: (player: Player, count: number) -> ())
+local function openWay(cleaner: Cleaner.Cleaner, tell: (any) -> (), leave: (player: Player, count: number) -> (), hear: (player: Player, looks: any, wish: any) -> ())
 	local remote = Instance.new("RemoteEvent")
 	remote.Name = REMOTE
-	cleaner:listen(remote.OnServerEvent, function(player, events, left)
+	cleaner:listen(remote.OnServerEvent, function(player, events, left, looks, wish)
+		hear(player, looks, wish)
 		if type(left) == "number" and left > 0 and left <= Playtest.MOST_LEFT then
 			leave(player, math.floor(left))
 		end
@@ -166,7 +172,8 @@ local function openWay(cleaner: Cleaner.Cleaner, tell: (any) -> (), leave: (play
 	end)
 end
 
-function Playtest.watch(cleaner: Cleaner.Cleaner)
+-- `measure` is nil if the person didn't ask for measurements. Returns what the person can do with them.
+function Playtest.watch(cleaner: Cleaner.Cleaner, measure: { markOn: string }?): Recorder.Recorder?
 	local waiting: { any } = {}
 	local seen: { [string]: boolean } = {}
 	local count, running = 0, true
@@ -208,6 +215,21 @@ function Playtest.watch(cleaner: Cleaner.Cleaner)
 	pcall(readOutput, tellError)
 	-- The game's own copy of the players is on the server. Looking at them twice would tell everything twice.
 	local isServer = RunService:IsServer()
+	local looks: { Recorder.Look } = {}
+	local lookNumber = 0
+	local function addLook(side: string, look: Recorder.Look)
+		lookNumber += 1
+		look.side, look.number = side, lookNumber
+		table.insert(looks, look)
+		if #looks > MOST_LOOKS then
+			table.remove(looks, 1)
+		end
+	end
+	local recorder: Recorder.Recorder? = nil
+	local wish: string? = nil
+	-- Players only get a number, because their names are nobody's business.
+	local sides: { [Player]: string } = {}
+	local sideCount, lastHeard = 0, -math.huge
 	if isServer then
 		openWay(cleaner, tell, function(player, total)
 			-- Each copy says how many it left out altogether.
@@ -216,16 +238,51 @@ function Playtest.watch(cleaner: Cleaner.Cleaner)
 				leftByPlayer[player] = total
 				leave("test-error", total - known)
 			end
+		end, function(player, sent, wished)
+			if not recorder then
+				return
+			end
+			if type(sent) == "table" then
+				if not sides[player] then
+					sideCount += 1
+					sides[player] = `player {sideCount}`
+				end
+				for index = 1, math.min(#sent, MOST_LOOKS) do
+					addLook(sides[player], Recorder.clean(sent[index]))
+				end
+				lastHeard = os.clock()
+			end
+			if wished == "snapshot" then
+				recorder.snapshot()
+			elseif wished == "profile" then
+				recorder.profile()
+			end
 		end)
 		local function watchPlayer(player: any)
 			cleaner:listen(player.CharacterAdded, function(character)
+				if recorder then
+					recorder.mark("character")
+				end
 				watchCharacter(player, character, tell)
 			end)
 			if player.Character then
 				task.spawn(watchCharacter, player, player.Character, tell)
 			end
 		end
-		cleaner:listen(Players.PlayerAdded, watchPlayer)
+		cleaner:listen(Players.PlayerAdded, function(player)
+			if recorder then
+				recorder.mark("join")
+			end
+			watchPlayer(player)
+		end)
+		if measure then
+			cleaner:listen(Players.PlayerRemoving, function(player)
+				sides[player], leftByPlayer[player] = nil, nil
+				if recorder then
+					recorder.mark("leave")
+				end
+			end)
+		end
 		for _, player in Players:GetPlayers() do
 			watchPlayer(player)
 		end
@@ -233,14 +290,15 @@ function Playtest.watch(cleaner: Cleaner.Cleaner)
 	task.spawn(function()
 		while running do
 			task.wait(SEND_EVERY)
-			if #waiting > 0 or leftHere > leftSent then
+			if #waiting > 0 or #looks > 0 or leftHere > leftSent or wish then
 				local events, leaving = waiting, leftHere
-				waiting = {}
+				local measured, wished = looks, wish
+				waiting, looks, wish = {}, {}, nil
 				local isTold = pcall(function()
 					if isServer then
-						Program.report(events, left)
+						Program.report(events, left, measured)
 					else
-						LocalizationService:WaitForChild(REMOTE, 10):FireServer(events, leaving)
+						LocalizationService:WaitForChild(REMOTE, 10):FireServer(events, leaving, measured, wished)
 					end
 				end)
 				if isTold then
@@ -250,6 +308,11 @@ function Playtest.watch(cleaner: Cleaner.Cleaner)
 				if not isTold then
 					table.move(waiting, 1, #waiting, #events + 1, events)
 					waiting = events
+					table.move(looks, 1, #looks, #measured + 1, measured)
+					while #measured > MOST_LOOKS do
+						table.remove(measured, 1)
+					end
+					looks, wish = measured, wish or wished
 				end
 			end
 		end
@@ -257,6 +320,35 @@ function Playtest.watch(cleaner: Cleaner.Cleaner)
 	cleaner:add(function()
 		running = false
 	end)
+	if not measure then
+		return nil
+	end
+	local function isPlayed(): boolean?
+		if #Players:GetPlayers() == 0 then
+			return false
+		end
+		-- The player's copy knows better.
+		return if os.clock() - lastHeard < PLAYER_SILENCE then nil else true
+	end
+	recorder = Recorder.start(cleaner, function(look)
+		addLook("server", look)
+	end, if isServer then isPlayed else nil, measure.markOn)
+	if isServer then
+		return recorder
+	end
+	-- What the server's copy has to do too, or can do better.
+	local here = recorder :: Recorder.Recorder
+	return {
+		mark = here.mark,
+		snapshot = function()
+			wish = "snapshot"
+			return here.snapshot()
+		end,
+		profile = function()
+			wish = "profile"
+			return nil
+		end,
+	}
 end
 
 return Playtest

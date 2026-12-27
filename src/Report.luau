@@ -1,5 +1,7 @@
 -- Turns findings into groups, a one-line summary, plain text and a question for an AI.
 
+local Paths = require("./Paths")
+
 local Report = {}
 
 -- Most urgent first, with how the summary counts them, and what they mean.
@@ -169,7 +171,7 @@ end
 
 -- Names a finding in a way that survives edits elsewhere in the script, so it can be ignored for good.
 function Report.key(finding): string
-	local key = `{finding.rule}|{finding.where or ""}|{finding.code or ""}`
+	local key = `{finding.rule}|{finding.where or ""}|{finding.code or (if finding.measured then finding.measured.name else "")}`
 	-- Without this, ignoring a problem in one script would also hide it in another one with the same name.
 	return if (finding.twin or 1) > 1 then `{key}|#{finding.twin}` else key
 end
@@ -510,6 +512,75 @@ function Report.stepText(step, script: number?): string
 	return if step.says then `because of {if step.script == script then `line {step.line}` else Report.placeText(step)}: {step.says}` else "then " .. Report.placeText(step)
 end
 
+-- How a number of a playtest was measured, so that the person can check it.
+function Report.measuredText(measured: any): string
+	return table.concat({
+		`How it was measured: {measured.how}`,
+		`For how long: {measured.lasted}`,
+		`Expected: {measured.expected}`,
+		`Seen: {measured.seen}`,
+		`Possible reasons: {table.concat(measured.reasons, "; ")}`,
+		`To see more: {measured.tool}`,
+	}, "\n")
+end
+
+local function playtestLength(seconds: number): string
+	return if seconds < 120 then `{math.round(seconds)} seconds` else `{math.round(seconds / 60)} minutes`
+end
+
+function Report.playtestTitle(playtest: any): string
+	return `Your last playtest: {playtestLength(playtest.seconds)}`
+end
+
+-- What is different from the playtest before, one line each. Nothing if there was none.
+function Report.comparison(playtest: any): { string }
+	local comparison, lines = playtest.comparison, {}
+	if not comparison then
+		return lines
+	end
+	if comparison.why then
+		return { `It can't be compared with the one before. {comparison.why}` }
+	end
+	for _, part in { { "Solved", comparison.solved }, { "New", comparison.new } } do
+		for _, text in part[2] do
+			table.insert(lines, `{part[1]}: {text}`)
+		end
+	end
+	for _, text in comparison.changed do
+		table.insert(lines, text)
+	end
+	if #lines == 0 then
+		table.insert(lines, "About the same as the one before.")
+	end
+	return lines
+end
+
+local ANSWERS = {
+	expected = "It rose, and then stopped.",
+	short = "Short peaks.",
+	steady = "Steady.",
+	suspicious = "It keeps growing.",
+	["too little to say"] = "Too little to say how it goes on.",
+}
+local function amount(value: number, unit: string?): string
+	local text = if math.abs(value) >= 100 or value % 1 == 0 then string.format("%.0f", value) else string.format("%.1f", value)
+	text = string.gsub(text, "(%d)(%d%d%d)$", "%1,%2")
+	return if unit and unit ~= "" then `{text} {unit}` else text
+end
+
+-- The numbers of one side of a playtest, one line each.
+function Report.seriesText(series: any): string
+	local title = string.upper(string.sub(series.title, 1, 1)) .. string.sub(series.title, 2)
+	if series.answer == "not measured" then
+		return `{title}: not measured. Studio didn't tell it.`
+	end
+	return `{title}: usually {amount(series.usual, series.unit)}, at most {amount(series.high, series.unit)}. {ANSWERS[series.answer] or ""}`
+end
+
+function Report.slowText(slow: any): string
+	return `{math.round(slow.share * 100)}%: {if slow.name ~= "" then slow.name else "a function without a name"}, {Paths.original(slow.script)}{if slow.line > 0 then `, line {slow.line}` else ""}`
+end
+
 function Report.toText(findings, scripts: number, unread: number, gaps: { Gap }?): string
 	local lines = { "Chat Rule Checker", Report.summary(findings, scripts, unread), "" }
 	for _, group in Report.group(findings) do
@@ -534,7 +605,8 @@ function Report.toText(findings, scripts: number, unread: number, gaps: { Gap }?
 			local place = entry.places[1]
 			local finding = place.finding
 			table.insert(lines, "- " .. Report.placeText(place))
-			for _, text in { finding.note or "", finding.code or "", if (finding.holds or 0) > 0 then Report.holdsText(finding.holds) else "" } do
+			local measured = if finding.measured then string.gsub(Report.measuredText(finding.measured), "\n", "\n    ") else ""
+			for _, text in { finding.note or "", measured, finding.code or "", if (finding.holds or 0) > 0 then Report.holdsText(finding.holds) else "" } do
 				if text ~= "" then
 					table.insert(lines, "    " .. text)
 				end

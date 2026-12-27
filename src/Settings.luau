@@ -8,6 +8,8 @@ Settings.__index = Settings
 local KEY = "ChatRuleChecker_Settings"
 local OFF_KEY, VIEWS_KEY = "ChatRuleChecker_Off", "ChatRuleChecker_Views"
 local MOST_VIEWS, LONGEST_TEXT = 20, 200
+-- Playtests to compare with, of one game. The oldest one makes room.
+local MOST_PLAYTESTS, LONGEST_PLAYTEST = 8, 20000
 -- Goes up when older versions could no longer read what `export` makes.
 local FORMAT = 1
 local DEFAULTS = {
@@ -21,6 +23,7 @@ local DEFAULTS = {
 	evaluate = true, -- Let the checker program work out safe calculations.
 	names = false, -- Look for names in scripts that lead nowhere in the game.
 	depth = "Balanced", -- How much of that. One of CHOICES.
+	measure = false, -- Measure memory, objects and speed during a playtest.
 	hints = false, -- Also show what could be tidied up.
 }
 -- What a setting that isn't yes or no can be.
@@ -28,6 +31,9 @@ local CHOICES: { [string]: { string } } = { textSize = { "Normal", "Large", "Ext
 
 -- A saved search.
 export type View = { name: string, text: string, labels: { string }, new: boolean, fixable: boolean }
+-- What the person set for measuring a game: numbers that shouldn't be passed, and an attribute of the workspace. Each
+-- change of that is a mark.
+export type Plan = { limits: { [string]: number }, markOn: string }
 export type Settings = typeof(setmetatable({} :: {
 	plugin: any,
 	values: { [string]: any },
@@ -35,6 +41,10 @@ export type Settings = typeof(setmetatable({} :: {
 	views: { View },
 	ignoredKey: string,
 	ignored: { [string]: boolean },
+	planKey: string,
+	plan: Plan,
+	playtestsKey: string,
+	playtests: { any }, -- The newest one is at the end.
 }, Settings))
 
 -- Studio's settings file can be damaged by keys with dots, quotes, line ends or backslashes, and code is full of those. So only a short code made from the text is kept.
@@ -58,6 +68,30 @@ local function unpack(text: string): string
 	return (string.gsub(text, "%%(%x%x)", function(number)
 		return string.char(tonumber(number, 16) :: number)
 	end))
+end
+
+-- Tables with any names in them, as one text that can't damage the file.
+local function packTable(value: any): string
+	return pack(HttpService:JSONEncode(value))
+end
+local function unpackTable(text: any): { [any]: any }?
+	local ok, value = pcall(function()
+		return HttpService:JSONDecode(unpack(text))
+	end)
+	return if ok and type(value) == "table" then value else nil
+end
+
+local function readPlan(value: any): Plan
+	local plan: Plan = { limits = {}, markOn = "" }
+	if type(value) == "table" then
+		for name, limit in if type(value.limits) == "table" then value.limits else {} do
+			if type(name) == "string" and type(limit) == "number" and limit > 0 then
+				plan.limits[name] = limit
+			end
+		end
+		plan.markOn = if type(value.markOn) == "string" then string.sub(value.markOn, 1, LONGEST_TEXT) else ""
+	end
+	return plan
 end
 
 local function fits(name: string, value: any): boolean
@@ -90,7 +124,12 @@ end
 
 -- `place` names the game, so that each game has its own list of ignored problems.
 function Settings.new(plugin: any, place: string): Settings
-	local self = setmetatable({ plugin = plugin, values = {}, off = {}, views = {}, ignoredKey = "ChatRuleChecker_Ignored_" .. place, ignored = {} }, Settings)
+	local self = setmetatable({
+		plugin = plugin, values = {}, off = {}, views = {},
+		ignoredKey = "ChatRuleChecker_Ignored_" .. place, ignored = {},
+		planKey = "ChatRuleChecker_Plan_" .. place, plan = { limits = {}, markOn = "" },
+		playtestsKey = "ChatRuleChecker_Playtests_" .. place, playtests = {},
+	}, Settings)
 	self:load()
 	return self
 end
@@ -126,6 +165,22 @@ function Settings.load(self: Settings)
 		if type(key) == "string" and value == true then
 			-- Versions before 2026-12-25 kept the text itself.
 			self.ignored[if isCode(key) then key else Settings.code(key)] = true
+		end
+	end
+	self.plan = readPlan(unpackTable(read(self.planKey).plan))
+	self:loadPlaytests()
+end
+
+-- The window that is open can be older than the last playtest.
+function Settings.loadPlaytests(self: Settings)
+	local ok, saved = pcall(function()
+		return self.plugin:GetSetting(self.playtestsKey)
+	end)
+	self.playtests = {}
+	for index = 1, if ok and type(saved) == "table" then MOST_PLAYTESTS else 0 do
+		local playtest = unpackTable(saved[tostring(index)] or saved[index])
+		if playtest then
+			table.insert(self.playtests, playtest)
 		end
 	end
 end
@@ -172,6 +227,32 @@ end
 function Settings.showIgnored(self: Settings)
 	self.ignored = {}
 	write(self, self.ignoredKey, self.ignored)
+end
+
+function Settings.setPlan(self: Settings, plan: any)
+	self.plan = readPlan(plan)
+	write(self, self.planKey, { plan = packTable(self.plan) })
+end
+
+-- Keeps what the checker program made of a playtest, to compare the next one with it.
+function Settings.keepPlaytest(self: Settings, playtest: any)
+	if #packTable(playtest) > LONGEST_PLAYTEST then
+		return
+	end
+	table.insert(self.playtests, playtest)
+	if #self.playtests > MOST_PLAYTESTS then
+		table.remove(self.playtests, 1)
+	end
+	local list = {}
+	for index, one in self.playtests do
+		list[tostring(index)] = packTable(one)
+	end
+	write(self, self.playtestsKey, list)
+end
+
+function Settings.forgetPlaytests(self: Settings)
+	self.playtests = {}
+	write(self, self.playtestsKey, {})
 end
 
 function Settings.isOff(self: Settings, rule: string): boolean

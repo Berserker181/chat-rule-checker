@@ -7,7 +7,7 @@ mod support;
 const MODULES: &str =
     "local P = { Cleaner = CleanerModule, Paths = PathsModule, Fixes = FixesModule, Program = ProgramModule, \
     Settings = SettingsModule, Report = ReportModule, Changes = ChangesModule, Objects = ObjectsModule, Tree = TreeModule, Scanner = ScannerModule, \
-    Playtest = PlaytestModule, Look = LookModule, Ways = WaysModule, session = session, settings = settingsStore }";
+    Recorder = RecorderModule, Playtest = PlaytestModule, Look = LookModule, Ways = WaysModule, session = session, settings = settingsStore }";
 
 /// A script that has a stand-in for Studio, and a function that starts the plugin in it.
 fn with_plugin(plugin: &str, modules: &str, rest: &[&str]) -> String {
