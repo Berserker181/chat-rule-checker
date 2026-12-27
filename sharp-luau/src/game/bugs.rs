@@ -134,9 +134,11 @@ impl<'a> Checking<'_, 'a> {
             next = p.end_of(next + 1) + 1;
         }
         let saves = |at: At| matches!(p.code(at), "SetAsync" | "UpdateAsync");
-        // A save inside the same pcall is skipped too.
+        // A save inside the same pcall is skipped too. And somebody has to use what was loaded.
         let is_safe = (inside..=from).any(saves);
-        (next > at + 2 && p.code(next) == "end" && !is_safe && (1..=p.size()).any(saves)).then_some(at - 2)
+        let is_used = (inside..=from).any(|at| p.code(at) == "=")
+            || (next..=last).any(|at| p.is_name(at) && p.name(at) == p.name(ok + 2));
+        (is_used && next > at + 2 && p.code(next) == "end" && !is_safe && (1..=p.size()).any(saves)).then_some(at - 2)
     }
 
     /// Does the name at `index` only get a value there, as in "local ok, data" or "ok, data = ..."?

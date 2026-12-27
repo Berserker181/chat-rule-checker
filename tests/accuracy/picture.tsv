@@ -69,6 +69,7 @@ regressions/names-of-your-own	missing-function	ReplicatedStorage.door:2	return H
 regressions/names-that-fool	old-chat-call	ServerScriptService.RealChat:1	game:GetService("Chat"):Chat(workspace.Npc.Head, "Hello")
 regressions/names-that-fool	old-chat-call	ServerScriptService.RealChat:3	chat:Chat(workspace.Npc.Head, "Hello")
 regressions/names-that-fool	may-2027	StarterGui.RealSend:2	channel:SendAsync("hi")
+regressions/names-that-fool	feb-2027	ReplicatedStorage.Joints:6	return thing:IsA("Motor6D")
 regressions/names-the-game-knows	unfiltered-text	ServerScriptService.Main:19	show(name)
 regressions/names-the-game-knows	unfiltered-text	ServerScriptService.Main:70	Catalog.write(player, id)
 regressions/names-the-game-knows	unfiltered-text	ServerScriptService.Main:93	show(request.note)

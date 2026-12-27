@@ -837,7 +837,17 @@ impl<'a> Checking<'_, 'a> {
                 p.code(open - 1) == "Parent" && p.code(open - 3) == "script"
             };
             r6 |= is_r6_joint(word);
-            avatar = avatar || says_character(word) || word == "Humanoid" && is_inside();
+            // torso.Neck, head:WaitForChild("Neck")
+            let is_neck = || {
+                let owner = if p.text(index).is_some() { index - 4 } else { index - 2 };
+                let owner = p.value(owner).to_ascii_lowercase();
+                word == "Neck" && (owner.ends_with("torso") || owner == "head")
+            };
+            avatar = avatar
+                || says_character(word)
+                || word == "AnimationConstraint"
+                || word == "Humanoid" && is_inside()
+                || is_neck();
         }
         match (r6, avatar) {
             (true, _) => Joints::R6,
@@ -1017,7 +1027,7 @@ fn is_body(p: &Parsed, index: At) -> bool {
             || name.ends_with("Torso")
             || name.ends_with("Arm")
             || name.ends_with("Leg")
-            || matches!(name, "Head" | "HumanoidRootPart")
+            || matches!(name, "Head" | "HumanoidRootPart" | "torso" | "arm" | "leg" | "head")
     };
     let name = p.name_ending(index).unwrap_or_default();
     let is_named = |at: At| is_part(p.text(at).unwrap_or_else(|| p.code(at)));

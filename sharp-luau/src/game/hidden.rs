@@ -300,7 +300,8 @@ impl<'a> Checking<'_, 'a> {
             let is_call = |open: At| {
                 p.code(open) == "(" && is_called(p, open) && !(p.is_name(open - 1) && p.code(open - 2) == "function")
             };
-            (1..=p.size()).any(is_call)
+            let gives = |at: At| p.code(at) == "return" && p.is_name(at) && p.enclosing(at).is_none();
+            !(1..=p.size()).any(gives) || (1..=p.size()).any(is_call)
         });
         let mut lookalikes: Set<&str> = Set::default();
         let (mut run, mut run_start) = (0, 0);
