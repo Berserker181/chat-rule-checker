@@ -680,3 +680,16 @@ end
 "#,
     );
 }
+
+/// Scripts of a player are copied. Around the copy is the player, and not what is around them in Studio.
+#[test]
+fn what_is_around_a_copied_script_is_not_certain() {
+    holds(
+        "thing StarterPlayer.StarterCharacterScripts",
+        r#"
+== StarterPlayer.StarterPlayerScripts.Main (LocalScript)
+print(game.StarterPlayer.StarterCharacterScripts) --! exact reads
+print(script.Parent.Parent.StarterCharacterScripts) --! possible reads
+"#,
+    );
+}
