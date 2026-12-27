@@ -246,7 +246,7 @@ pub fn report(recording: &Recording, at: usize, limits: Option<&Json>, past: Opt
         ("at", at.into()),
         ("seconds", Json::Number(recording.seconds())),
         ("sides", Json::List(sides.iter().map(shown).collect())),
-        ("marks", Json::Map(counts(recording).into_iter().map(|(kind, count)| (kind.into(), count.into())).collect())),
+        ("marks", Json::Map(counts(recording).into_iter().map(|(kind, count)| (kind, count.into())).collect())),
         ("slow", Json::List(recording.slow.iter().map(|slow| {
             map([("script", slow.script.as_str().into()), ("name", slow.name.as_str().into()), ("line", slow.line.into()), ("share", Json::Number(slow.share))])
         }).collect())),

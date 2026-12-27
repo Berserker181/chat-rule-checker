@@ -142,6 +142,8 @@ fn growth_while_nobody_plays_is_found() {
     assert_eq!(Game { plays: |_| true, ..game }.found(), []);
 }
 
+type Values = fn(f64) -> Vec<(&'static str, f64)>;
+
 /// One heavy and one light game for each group: what else rose while the frames were slow.
 #[test]
 fn slow_frames_name_what_rose_with_them() {
@@ -155,7 +157,7 @@ fn slow_frames_name_what_rose_with_them() {
         all.push((name, if slow(at) { 4.0 * usual } else { usual }));
         all
     }
-    let cases: [(fn(f64) -> Vec<(&'static str, f64)>, &str); 6] = [
+    let cases: [(Values, &str); 6] = [
         (|at| heavy(at, "draw.calls", 200.0), "draw calls"),
         (|at| heavy(at, "instances", 2000.0), "objects"),
         (|at| heavy(at, "effects", 10.0), "effects and lights"),
@@ -357,4 +359,48 @@ fn the_slowest_functions_are_handed_on() {
     let answer = post(&server, "/reports", &format!("{{'window':'A',{PROCESS}}}"));
     let slow = list(answer.get("playtest").expect("a playtest"), "slow");
     assert_eq!((slow.len(), text(&slow[0], "script"), number(&slow[0], "line"), number(&slow[0], "share")), (2, "ServerScriptService.Main", 4.0, 0.6));
+}
+
+/// What a check says about a finding of a playtest, in a game with this script.
+fn joined(source: &str, class: &str, after: &str) -> Json {
+    let server = Server::default();
+    let check = post(&server, "/start", "{'protocol':4,'oldest':4}");
+    let check = check.get("check").expect("a check").clone();
+    let script = map([("id", 1.into()), ("name", "Music".into()), ("path", "ServerScriptService.Music".into()), ("source", source.into())]);
+    post(&server, "/scripts", &map([("check", check.clone()), ("scripts", Json::List(vec![script]))]).to_string());
+    let measured = map([("class", class.into()), ("after", after.into())]);
+    let item = map([("rule", "test-left-behind".into()), ("where", "Your playtest (server)".into()), ("note", "2 more".into()), ("measured", measured)]);
+    let body = map([("check", check), ("numbers", Json::List(vec![])), ("items", Json::List(vec![item]))]);
+    let answer = post(&server, "/check", &body.to_string());
+    let found = list(&answer, "findings").iter().find(|finding| text(finding, "rule") == "test-left-behind");
+    found.expect("the finding of the playtest").clone()
+}
+
+#[test]
+fn a_finding_of_the_code_is_joined_if_it_fits() {
+    let both = "game.Players.PlayerAdded:Connect(function(player)
+	player.CharacterAdded:Connect(function(character)
+		local sound = Instance.new(\"Sound\")
+		sound.Parent = workspace
+		game:GetService(\"RunService\").Heartbeat:Connect(function()
+			sound.Volume = 1
+		end)
+	end)
+end)";
+    let finding = joined(both, "Sound", "character");
+    let step = &list(&finding, "path")[1];
+    assert_eq!((text(step, "where"), number(step, "line")), ("ServerScriptService.Music", 3.0));
+    assert!(text(step, "says").contains("fits together"), "{step}");
+    // Another class, another moment, or only one of the two.
+    for (source, class, after) in [
+        (both.to_owned(), "Part", "character"),
+        (both.to_owned(), "Sound", "leave"),
+        (both.to_owned(), "Sound", "mark"),
+        (both.replace(".Heartbeat:Connect(", ".Heartbeat:Once("), "Sound", "character"),
+        // Both are true, but have nothing to do with each other: the loop is in another function than what makes sounds.
+        (both.replace("Instance.new(\"Sound\")", "workspace.Music") + "\nlocal function jingle()\n\tlocal sound = Instance.new(\"Sound\")\n\tsound.Parent = workspace\nend\nworkspace.Bell.Touched:Connect(jingle)", "Sound", "character"),
+    ] {
+        let finding = joined(&source, class, after);
+        assert!(finding.get("path").is_none(), "{class} {after}: {finding}");
+    }
 }

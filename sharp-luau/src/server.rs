@@ -72,6 +72,7 @@ use crate::game::session::{Counts, Session, Stopped};
 use crate::game::{self, gaps, timings, Edit, Finding, Place, Refused, Verdict};
 use crate::hints::Hints;
 use crate::json::{map, Json};
+use crate::playtest::fits::fits;
 use crate::lookups::{Asked, Lookups};
 use crate::room::Mode;
 use crate::ways::Base;
@@ -573,7 +574,28 @@ fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn
         entry.push(("note".to_owned(), "Checking it took too long. Smaller scripts are easier to check.".into()));
         findings.push(Json::Map(entry));
     }
-    findings.extend(items);
+    // What a playtest left behind, together with a finding in the code of the same moment that makes such a thing.
+    let join = |item: Json| -> Json {
+        let Json::Map(mut entries) = item else { return item };
+        let measured = entries.iter().find(|(name, _)| name == "measured").map(|(_, measured)| measured);
+        let word = |name| measured.and_then(|measured| measured.get(name)).and_then(Json::text);
+        let (Some(class), Some(after)) = (word("class"), word("after")) else { return Json::Map(entries) };
+        let again = |one: &&Finding| matches!(one.rule.name, "stacking-loop" | "piling-connections");
+        let fit = check.findings.iter().filter(again).find_map(|one| {
+            let source = scripts.source(one.place.script);
+            Some((one, source, fits(source, one.place.line, class, after)?))
+        });
+        if let Some((one, source, line)) = fit {
+            let code = game::shorten(LineMap::new(source.as_bytes()).text(source, line));
+            let title = one.rule.title;
+            let says = format!("This fits together: here one more {class} is made each time, and the same code has another problem: {title}");
+            let step = Place { script: one.place.script, line, code, says: Some(says) };
+            // The first step is the finding itself, as in every other way.
+            entries.push(("path".into(), Json::List(vec![Json::Map(place(&one.place)), Json::Map(place(&step))])));
+        }
+        Json::Map(entries)
+    };
+    findings.extend(items.into_iter().map(join));
     let plural = |count: usize, what: &str| format!("{count} {what}{}", if count == 1 { "" } else { "s" });
     let count = scripts.items.len();
     let (all, problems) = (plural(count, "script"), plural(findings.len(), "problem"));
