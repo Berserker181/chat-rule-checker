@@ -2,6 +2,10 @@
 
 The version is in the plugin under **Help > Copy details for help**. Everything before 2.1.0 called itself 2.0.
 
+## 2.2.1 (2026-12-27)
+
+- **Fixed: a false alarm about a correct line.** A function can give back a new table as its second or a later result, as in `local price, item = make()`. What the script then writes into that table, such as `item.name = "Sword"`, wasn't counted, so a line below that uses `item.name` could be called "Joining nil to text fails".
+
 ## 2.2.0 (2026-12-27)
 
 The biggest update so far. In short:
