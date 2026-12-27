@@ -6,7 +6,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 ### Downloads for Mac and Linux
 
-- **There is an app for the Mac,** for both kinds of Mac. Open it, and it puts the plugin into Studio and goes on in the background, as on Windows. The first time, you have to allow it in System Settings > Privacy & Security, because it doesn't have Apple's signature.
+- **There is an app for the Mac,** for both kinds of Mac. Open it, and it puts the plugin into Studio and goes on in the background, as on Windows. The first time, you have to allow it in System Settings > Privacy & Security, because it doesn't have Apple's signature. So far it was only tried on a Mac with an Intel chip, not on one with an Apple chip.
 - **There is a download for Linux,** for Studio in Vinegar. It finds Studio's folder there and puts the plugin into it. The checker for the command line is in it too.
 
 ### Playtests (experimental, off at first)
