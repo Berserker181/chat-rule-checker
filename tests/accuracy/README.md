@@ -89,6 +89,13 @@ found 123 of 179 right (69%, likely 62 to 75%) in 208 projects, the second 118 o
 others. The third is from the version where four weak checks only say "Maybe": 155 of 204 (76%, likely 70 to 81%) in 213
 others. The warnings that don't say "Maybe" were right 145 of 183 times (79%, likely 73 to 85%), the others 10 of 21. With
 the same split the second measurement had 80%, so nothing is proven to be better: what helps is that the weak checks say so.
+
+The fourth asks another question. The first three took every script of a repository, also build scripts, tests for other
+programs and samples that no game ever gets, and that Studio never shows to the plugin. The fourth takes only games that a
+project file builds, checked with `sharp-luau game`: 93 of 123 (76%), and 88 of the 107 (82%, likely 74 to 88%) that don't
+say "Maybe", in 186 games. So it can't be compared with the first three. In the second and third together, files in a game
+had 110 of 129 (85%), the others 35 of 53 (66%). A new measurement should use this way.
+
 `node tests/run.mjs accuracy` compares them with the targets (98% right, 95% found) in `accuracy.md`. A target
 is only met if the worst case of the 95% range reaches it, and a rule with too few judged warnings is "not measured".
 

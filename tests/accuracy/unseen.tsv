@@ -80,3 +80,27 @@ unfiltered-text	4	7	0
 unheard-remote	2	2	2
 unprotected-save	3	0	4
 wrong-call	3	0	0
+== later, only what "sharp-luau game" checks: 186 other games from project files, 71 of them with warnings (137 warnings, one for each rule and game)
+blank-filter	4	0	0
+broken-script	2	0	0
+client-amount	3	2	1
+client-delete	0	0	1
+client-hit	0	0	1
+failing-line	25	0	2
+feb-2027	8	4	1
+freezing-loop	1	0	0
+hidden-code	10	6	0
+invoke-client	4	0	0
+may-2027	7	2	1
+missing-function	4	2	0
+no-minute-limit	0	1	1
+no-shutdown-save	2	0	0
+off-screen-code	0	2	0
+old-chat-call	3	0	0
+scrambled-code	0	3	0
+sends-data	16	1	1
+stacking-loop	1	0	0
+unfiltered-text	0	6	0
+unheard-remote	0	1	4
+unprotected-save	2	0	1
+wrong-call	1	0	0
