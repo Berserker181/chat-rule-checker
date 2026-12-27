@@ -1068,7 +1068,7 @@ pub fn tells(script: &Learned, number: usize) -> (Vec<(Cell, u64)>, Vec<u64>) {
 /// [`candidates`](super::follow::World::candidates) looks at, except the call.
 pub fn has_same_names(old: &Learned, new: &Learned) -> bool {
     let gives = |script: &Learned| {
-        let Module { is, holds, makes, extends, open: _, defs: _, loads: _, types: _ } = &script.links.module;
+        let Module { is, holds, makes, extends, open: _, defs: _, loads: _, types: _, objects: _ } = &script.links.module;
         print(&(is, shape::by_name(holds), shape::by_name(makes), extends))
     };
     if gives(old) != gives(new) {

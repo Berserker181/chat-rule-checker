@@ -157,7 +157,7 @@ impl Weigh for Typed<'_> {
         }
     }
 }
-weigh!(Module<'_> { defs, loads, holds, makes, extends, types } open, is);
+weigh!(Module<'_> { defs, loads, holds, makes, extends, types, objects } open, is);
 
 weigh!(Def<'_> { params } method);
 weigh!(Heard<'_> { params, call });

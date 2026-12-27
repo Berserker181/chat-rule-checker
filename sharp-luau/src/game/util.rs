@@ -137,6 +137,10 @@ const LISTS: &[(Words, &[&str])] = &[
             "tagline",
             "headline",
             "greeting",
+            "words",
+            "speech",
+            "shout",
+            "feedback",
         ],
     ),
     (LIMIT, &["cooldown", "ratelimit", "rate_limit", "debounce", "throttle", "islimited", "canpost"]),
@@ -222,7 +226,7 @@ fn in_small<R>(name: &str, work: impl FnOnce(&str) -> R) -> R {
 
 pub fn words_of(name: &str) -> Words {
     in_small(name, |lower| {
-        let is_in = |words: &[&str]| words.iter().any(|word| lower.contains(word));
+        let is_in = |words: &[&str]| words.iter().any(|word| has_word(lower, word));
         LISTS.iter().filter(|(_, words)| is_in(words)).fold(0, |found, (bit, _)| found | bit)
     })
 }
@@ -232,7 +236,15 @@ pub fn has(name: &str, list: Words) -> bool {
 }
 
 pub fn has_any(name: &str, words: &[&str]) -> bool {
-    in_small(name, |lower| words.iter().any(|word| lower.contains(word)))
+    in_small(name, |lower| words.iter().any(|word| has_word(lower, word)))
+}
+
+/// "words" is what somebody says, but "swords" and "passwords" are something else.
+fn has_word(name: &str, word: &str) -> bool {
+    match word {
+        "words" => name.match_indices(word).any(|(at, _)| !name[..at].ends_with('s')),
+        _ => name.contains(word),
+    }
 }
 
 pub fn is_money(name: &str) -> bool {

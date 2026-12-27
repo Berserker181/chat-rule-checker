@@ -1423,7 +1423,9 @@ impl<'a> Tracer<'_, 'a> {
         if let Some(known) = &known {
             if matches!(value, "=" | "..=") {
                 if name == "Text" && known.text != Text::No
-                    || matches!(name, "Value" | "DisplayName") && known.text == Text::Yes
+                    || name == "Name" && known.text == Text::Yes && self.is_team(target - 2)
+                    || name == "DisplayName" && known.text == Text::Yes
+                    || name == "Value" && known.text == Text::Yes && !self.is_in_script(target)
                 {
                     self.show(index, known);
                 } else {
@@ -1454,6 +1456,29 @@ impl<'a> Tracer<'_, 'a> {
                 self.found.items.push(Harmed { index, picked: picked.unwrap_or_default(), key });
             }
         }
+    }
+
+    /// "script.Title.Value": nobody else sees what is in a script, unless it is read there.
+    fn is_in_script(&self, target: At) -> bool {
+        let first = self.p.path_start(target);
+        self.p.code(first) == "script" && self.p.code(first + 2) != "Parent"
+    }
+
+    /// Is this a team? The player list shows everybody its name: player.Team, game:GetService("Teams").Red
+    fn is_team(&self, index: At) -> bool {
+        let p = self.p;
+        if p.code(index) == "Team" && p.is_part(index) && super::util::is_player_name(p.code(index - 2)) {
+            return true;
+        }
+        let end = p.open_of(index).filter(|_| p.code(index) == "]").map_or(index, |open| open - 1);
+        let first = p.path_start(end);
+        let is_service = |at: At| match p.code(at) {
+            "Teams" => p.is_part(at) && at == first + 2 && p.code(first) == "game",
+            ")" => p.text(at - 1) == Some("Teams") && p.code(at - 3) == "GetService",
+            _ => p.paths.get(p.name(at)) == Some(&"Teams") && at == first,
+        };
+        let last = if end == index { index.saturating_sub(2) } else { end };
+        (first..=last).any(is_service)
     }
 
     /// "self.fields[key] = value" puts it in a table that was made here.

@@ -60,6 +60,16 @@ fn a_calculation_can_fail_only_with_the_wrong_values() {
     does("local function f(n) for i = 1, n do end end", FAILS);
 }
 
+/// Each ".." asked both of its sides twice, so forty of them took longer than anybody waits.
+#[test]
+fn a_long_text_of_many_parts_is_read_quickly() {
+    let source = format!("local function f(a) return a{} end", " .. a".repeat(400));
+    let started = std::time::Instant::now();
+    let parsed = read(&source);
+    Doing::new(&parsed).function(number(&parsed, "f"));
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+}
+
 #[test]
 fn a_change_from_outside_is_seen() {
     does("local n = 0 local function f() n += 1 end", CHANGES_CAPTURED | FAILS | HIDDEN);

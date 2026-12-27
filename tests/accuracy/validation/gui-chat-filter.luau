@@ -24,8 +24,8 @@ remotes.Rename.OnServerEvent:Connect(function(player, name)
 	end
 	workspace.Houses[player.Name].Sign.Gui.Label.Text = TextGuard.clean(player, name) --! unfiltered-text: fine; no-minute-limit: fine
 end)
-remotes.Doormat.OnServerEvent:Connect(function(player, words)
-	workspace.Houses[player.Name].Mat.Gui.Label.Text = TextGuard.clean(player, words) --! unfiltered-text: fine; no-minute-limit: confirmed
+remotes.Doormat.OnServerEvent:Connect(function(player, words) --! no-minute-limit: confirmed
+	workspace.Houses[player.Name].Mat.Gui.Label.Text = TextGuard.clean(player, words) --! unfiltered-text: fine
 end)
 remotes.Letter.OnServerEvent:Connect(function(player, receiver, words)
 	remotes.ShowLetter:FireClient(receiver, player.Name, words) --! unfiltered-text: confirmed
