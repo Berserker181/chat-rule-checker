@@ -80,7 +80,17 @@ fn keys_of<'a>(p: &Parsed<'a>, open: At, info: &mut Module<'a>) {
         if is_named && p.is_name(index) {
             add_def(p, info, index, index + 2);
         }
-        let value = p.first_value(if is_named { index + 2 } else { index }, last - 1);
+        // ["pack"] = pack
+        let close = if p.code(index) == "[" { p.end_of(index) } else { index };
+        let has_key = close > index && p.code(close + 1) == "=";
+        if has_key {
+            match p.text(index + 1).filter(|_| close == index + 2) {
+                Some(key) => _ = info.defs.insert(key, Def::default()),
+                None => info.open = true,
+            }
+        }
+        let start = if has_key { close + 2 } else { index + if is_named { 2 } else { 0 } };
+        let value = p.first_value(start, last - 1);
         index = value.map_or(index + 1, |value| (value.last + 1).max(index + 1));
         if matches!(p.code(index), "," | ";") {
             index += 1;
@@ -556,6 +566,7 @@ impl<'a> Checking<'_, 'a> {
                 && p.code(index + 1) == "."
                 && p.code(index + 2) == p.code(call + 2)
                 && (matches!(p.code(index - 1), "if" | "elseif" | "not" | "and" | "or")
+                    || p.code(index - 1) == "(" && matches!(p.code(index - 2), "type" | "typeof")
                     || matches!(p.code(index + 3), "then" | "and" | "or" | "==" | "~="))
                 && p.code(index + 3) != "("
         })
@@ -661,6 +672,17 @@ impl<'a> Checking<'_, 'a> {
         let Some(class) = self.class_of(reached.module) else { return };
         // This script may build another class on it, or give it more functions.
         let owner = p.name(p.open_of(index).unwrap_or(index + 1) - 1);
+        // Builder.new():withTitle("Open"):create(door)
+        let goes_on = |value: &Range| {
+            let mut open = value.first;
+            while open < value.last && p.code(open) != "(" {
+                open += 1;
+            }
+            p.code(p.end_of(open) + 1) == ":" && p.end_of(open) < value.last
+        };
+        if p.assigned.get(owner).is_some_and(goes_on) {
+            return;
+        }
         let is_changed = (1..=p.size()).any(|at| {
             p.code(at) == "setmetatable" && p.name(at + 2) == owner
                 || p.code(at) == "function" && p.name(at + 1) == owner && p.is_part(at + 3)

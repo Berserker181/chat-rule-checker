@@ -10,8 +10,8 @@ use super::facts::{
 };
 use super::known::{call_does, seems_to};
 use super::parse::last_word;
-use super::trace::bit;
-use super::util::{has_any, Set};
+use super::trace::{bit, names_choice, names_text};
+use super::util::{has_any, is_money, Set};
 use super::whole::{Ask, Head};
 use super::work;
 use crate::budget;
@@ -392,6 +392,12 @@ impl<'w, 'a> World<'w, 'a> {
     pub fn call_has(&self, call: &Call<'a>, fact: Facts, file: FileId) -> bool {
         self.call_has_after(call, fact, file, false, None)
     }
+    /// The same, if somebody else knows what each function does.
+    pub fn call_does_with(&self, call: &Call<'a>, fact: Facts, file: FileId, does: impl Fn(Id) -> bool) -> bool {
+        let found = self.candidates(call, file);
+        let yes = found.iter().filter(|id| does(**id)).count();
+        call_does(fact, yes, found.len(), call.any, found.each, found.exact, sounds_like_filter(call))
+    }
     pub fn call_surely_has(&self, call: &Call<'a>, fact: Facts, file: FileId) -> bool {
         self.call_has_after(call, fact, file, true, None)
     }
@@ -433,7 +439,7 @@ impl<'w, 'a> World<'w, 'a> {
     /// Does the function do what makes this kind of harm fine, such as checking the distance before a hit?
     pub fn proves(&self, id: Id, harm: Harm) -> bool {
         let fact = match harm {
-            Harm::Hit => facts::CLOSE,
+            Harm::Hit | Harm::Delete => facts::CLOSE,
             Harm::Item => facts::PAID,
             Harm::Kick => facts::ADMIN,
             _ => return false,
@@ -603,6 +609,16 @@ impl<'w, 'a> World<'w, 'a> {
             }
         }
         let game = self.game?;
+        // Only the name of the field says that both scripts mean the same: "result" can be any text, and "kind" no amount.
+        let is_certain = key.contains(['.', '['])
+            || match harm {
+                Harm::Text => names_text(key),
+                Harm::Amount => is_money(key) || !names_choice(key) && !matches!(&**key, "value" | "result" | "data"),
+                _ => true,
+            };
+        if !is_certain {
+            return None;
+        }
         let head = self.head(file_id);
         for (from, reader) in game.readers(head, key, travels_as(harm) == Harm::Pick) {
             let way = self.look(store, harm, from, reader, seen);

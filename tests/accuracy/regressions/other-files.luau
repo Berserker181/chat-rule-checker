@@ -27,7 +27,7 @@ return function()
 		store:SetAsync("key", 1) --! unprotected-save: fine | a test should stop here, and never runs for players
 		expect(Vector2.new(1, 2) * nil).to.throw() --! failing-line: fine | the test wants this error
 	end)
-	loadstring("return 1")() --! hidden-code: confirmed | a test can hide something like every other script
+	loadstring(script.Code.Value)() --! hidden-code: confirmed | a test can hide something like every other script
 end
 --@@ ServerScriptService.Cmdr.Commands.varServer (ModuleScript)
 local store = game:GetService("DataStoreService"):GetDataStore("Vars")

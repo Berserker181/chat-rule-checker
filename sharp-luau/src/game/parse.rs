@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use super::checks::Checked;
-use super::facts::{self, Asked, At, Call, File, Key, Listener, Need, Own, Proven, Record, Target, Which};
+use super::facts::{self, Asked, At, Call, File, Id, Key, Listener, Need, Own, Proven, Record, Target, Which};
 use super::links::Typed;
 use super::places::Aims;
 use super::token::{tokenize, Kind, Token};
@@ -150,6 +150,8 @@ pub struct Parsed<'a> {
     words: Vec<Words>,
     ends: Vec<u32>,
     opens: Vec<u32>,
+    /// For each token, the bracket that surrounds it.
+    outer: Vec<u32>,
     in_table: Vec<bool>,
     in_function: Vec<bool>,
     /// For what is right inside "Shop = { ... }", where the word "Shop" is.
@@ -217,6 +219,10 @@ pub struct Parsed<'a> {
     texts: RefCell<Map<&'a str, bool>>,
     /// What each function checks. That only depends on this script, and every function is followed at least twice.
     checks: RefCell<Vec<Option<Checked<'a>>>>,
+    /// Which functions filter text, for those that were asked since the last change. A script with thousands of
+    /// functions asks about the same ones again and again. Only for as long as the other scripts aren't known: after
+    /// that, the game has the answer for each function.
+    pub filters: RefCell<Map<Id, bool>>,
 }
 
 fn keeps_text(name: &str) -> bool {
@@ -426,6 +432,7 @@ fn after_slash(path: &str) -> Option<&str> {
 struct Blocks {
     ends: Vec<u32>,
     opens: Vec<u32>,
+    outer: Vec<u32>,
     in_table: Vec<bool>,
     owner_at: Map<At, At>,
     /// The most blocks and brackets that are open at the same time.
@@ -442,11 +449,14 @@ fn match_blocks<'a>(tokens: &[Token<'a>]) -> Blocks {
         kind: &'a str,
         values: u32,
         owner: Option<At>,
+        /// The bracket that it is, or that it is in.
+        bracket: u32,
     }
     let size = tokens.len() + 1;
     let mut blocks = Blocks {
         ends: vec![0; size],
         opens: vec![0; size],
+        outer: vec![0; size],
         in_table: vec![false; size],
         owner_at: Map::default(),
         depth: 0,
@@ -456,7 +466,7 @@ fn match_blocks<'a>(tokens: &[Token<'a>]) -> Blocks {
         _ => "",
     };
     let is_name = |index: usize| index > 0 && tokens.get(index - 1).is_some_and(|token| token.kind == Kind::Name);
-    let mut stack = vec![Frame { index: 0, kind: "file", values: 0, owner: None }];
+    let mut stack = vec![Frame { index: 0, kind: "file", values: 0, owner: None, bracket: 0 }];
     let mut value_if = Set::default();
     for index in 1..size {
         let value = code(index);
@@ -464,6 +474,8 @@ fn match_blocks<'a>(tokens: &[Token<'a>]) -> Blocks {
         let last = stack.len() - 1;
         let frame = &mut stack[last];
         blocks.in_table[index] = frame.kind == "{";
+        let bracket = frame.bracket;
+        blocks.outer[index] = bracket;
         if let ("{", Some(owner)) = (frame.kind, frame.owner) {
             blocks.owner_at.insert(index as At, owner);
         }
@@ -473,19 +485,21 @@ fn match_blocks<'a>(tokens: &[Token<'a>]) -> Blocks {
             "(" | "[" | "{" => {
                 let is_owned = value == "{" && previous == "=" && is_name(index.saturating_sub(2));
                 let owner = is_owned.then(|| index as At - 2);
-                stack.push(Frame { index, kind: value, values: 0, owner });
+                stack.push(Frame { index, kind: value, values: 0, owner, bracket: index as u32 });
             }
             ")" => close = Some("("),
             "]" => close = Some("["),
             "}" => close = Some("{"),
             _ if is_name(index) && previous != "." && previous != ":" => match value {
-                "function" | "do" | "repeat" => stack.push(Frame { index, kind: "block", values: 0, owner: None }),
+                "function" | "do" | "repeat" => {
+                    stack.push(Frame { index, kind: "block", values: 0, owner: None, bracket })
+                }
                 "if" => {
                     // "x = if a then b else c" is a value and has no "end".
                     if before_value(previous) || value_if.contains(&index) || previous == "then" && frame.values > 0 {
                         frame.values += 1;
                     } else {
-                        stack.push(Frame { index, kind: "block", values: 0, owner: None });
+                        stack.push(Frame { index, kind: "block", values: 0, owner: None, bracket });
                     }
                 }
                 "else" if frame.values > 0 => {
@@ -698,6 +712,7 @@ impl<'a> Parsed<'a> {
             words,
             ends: blocks.ends,
             opens: blocks.opens,
+            outer: blocks.outer,
             in_table: blocks.in_table,
             in_function: vec![false; size],
             owner_at: blocks.owner_at,
@@ -740,6 +755,7 @@ impl<'a> Parsed<'a> {
             choices: RefCell::default(),
             texts: RefCell::default(),
             checks: RefCell::default(),
+            filters: RefCell::default(),
         };
         parsed.variables = variables_of(&parsed.tokens, picture);
         budget::between();
@@ -1110,7 +1126,10 @@ impl<'a> Parsed<'a> {
                 "require" if self.code(index + 1) == "(" && self.code(index - 1) != "." => {
                     self.find_require(index, file);
                 }
-                "GetService" | "GetController" if self.code(index - 2) != "game" && self.code(index + 1) == "(" => {
+                "GetService" | "GetController"
+                    // "Net:GetService(...)" is a function that the game wrote itself.
+                    if self.code(index - 1) == "." && self.code(index + 1) == "(" =>
+                {
                     // Knit.GetService("PetService")
                     if let Some(service) = self.text(index + 2) {
                         let mut start = index;
@@ -1254,7 +1273,13 @@ impl<'a> Parsed<'a> {
     }
 
     fn find_assigned(&mut self, index: At) {
-        let Some(range) = self.first_value(index + 1, self.size()) else { return };
+        let Some(mut range) = self.first_value(index + 1, self.size()) else { return };
+        // local Parts, Windows = Kit.Parts, Kit.Windows
+        let mut name = index - 1;
+        while self.code(name - 1) == "," && self.is_name(name - 2) && self.code(range.last + 1) == "," {
+            let Some(next) = self.first_value(range.last + 2, self.size()) else { break };
+            (name, range) = (name - 2, next);
+        }
         if self.function_at(range.first).is_some() {
             return;
         }
@@ -1317,11 +1342,14 @@ impl<'a> Parsed<'a> {
         file.requires.add(target);
         // A module that loads another one with its own name, as the links of packages do, isn't a circle.
         let is_itself = self.itself() == Some(target);
+        // Another place could be meant: local packages = script:FindFirstAncestor("include") or script.Parent
+        let is_written = self.code(index + 2) == "script";
         // if lead.Icons ~= script then return require(lead.Icons) end
         let is_other = self.code(index - 1) == "return"
             && (index - 5..index).any(|at| self.code(at) == "~=" && self.code(at + 1) == "script");
         if !self.in_function(index)
             && !is_other
+            && (is_itself && is_written || !is_itself)
             && (is_itself || target.which != Which::ByName || Some(target.name) != self.module)
         {
             let line = self.line(index);
@@ -1665,29 +1693,7 @@ impl<'a> Parsed<'a> {
 
     /// The bracket that surrounds a token.
     pub fn outer_open(&self, index: At) -> At {
-        let mut at = index - 1;
-        while at > 0 && !is_opener(self.code(at)) {
-            at = match self.open_of(at) {
-                Some(open) if is_opener(self.code(open)) => open - 1,
-                _ => at - 1,
-            };
-        }
-        at
-    }
-
-    /// The same, if that bracket comes after `first`. It doesn't look any further back.
-    pub fn outer_open_after(&self, index: At, first: At) -> Option<At> {
-        let mut at = index - 1;
-        while at > first {
-            if is_opener(self.code(at)) {
-                return Some(at);
-            }
-            at = match self.open_of(at) {
-                Some(open) if is_opener(self.code(open)) => open - 1,
-                _ => at - 1,
-            };
-        }
-        None
+        usize::try_from(index).ok().and_then(|at| self.outer.get(at)).map_or(0, |open| *open as At)
     }
 
     /// Does the name of a place say that it holds text?
@@ -1699,6 +1705,7 @@ impl<'a> Parsed<'a> {
         self.text_places.borrow_mut().insert(key.clone(), says);
         says
     }
+
     /// See [`super::trace::names_choice`].
     pub fn names_choice(&self, name: &'a str) -> bool {
         !name.is_empty() && *self.choices.borrow_mut().entry(name).or_insert_with(|| super::trace::names_choice(name))
@@ -1739,6 +1746,37 @@ impl<'a> Parsed<'a> {
             }
         }
         start
+    }
+
+    /// The "if" or "elseif" that this place is the first answer to, the one around that, and so on, each with whether
+    /// its condition is true here ("then") or not ("else").
+    pub fn conditions(&self, index: At) -> Vec<(At, bool)> {
+        let (mut found, mut open, mut is_true) = (Vec::new(), 0usize, true);
+        for at in (1..index).rev() {
+            match self.code(at) {
+                "end" | "until" if !self.is_part(at) => open += 1,
+                // The "do" of a "for" or "while" stands for both.
+                "do" | "repeat" | "function" => {
+                    open = open.saturating_sub(1);
+                    is_true = true;
+                }
+                "else" if open == 0 && self.starts_statement(at) => is_true = false,
+                "elseif" if open == 0 => {
+                    found.push((at, is_true));
+                    is_true = false;
+                }
+                // The other kind of "if" stands inside a value, and has no "end".
+                "if" if self.starts_statement(at) => {
+                    if open == 0 {
+                        found.push((at, is_true));
+                    }
+                    open = open.saturating_sub(1);
+                    is_true = true;
+                }
+                _ => {}
+            }
+        }
+        found
     }
 
     pub fn starts_statement(&self, index: At) -> bool {
@@ -1940,7 +1978,9 @@ impl<'a> Parsed<'a> {
                 } else if is_frame_event(name) && record.stack_line.is_none() && self.starts_loop(func, index) {
                     record.stack_line = Some(self.line(index));
                 }
-                if self.has(index, util::CLOSE) || starts_can(name) {
+                // door:Close() shuts something, and "if close then" is about a distance.
+                let shuts = is_call && matches!(name, "close" | "Close");
+                if self.has(index, util::CLOSE) && !shuts || starts_can(name) {
                     let is_weak = self.has(index, util::WEAK) || starts_can(name);
                     if is_weak && is_call && self.code(index - 1) != "function" {
                         record.weak_close.push(self.call_at(index));

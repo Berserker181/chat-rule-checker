@@ -416,20 +416,16 @@ impl<'p> Walk<'p> {
         }
         let sources = self.paths.sources_of(change);
         let mut gone: Vec<Gone> = Vec::new();
-        let mut add = |one: Gone| {
-            if !gone.contains(&one) {
-                gone.push(one);
-            }
-        };
-        sources.iter().flat_map(|source| get(state, *source)).for_each(|(_, one)| add(*one));
+        gone.extend(sources.iter().flat_map(|source| get(state, *source)).map(|(_, one)| *one));
         // "count = count > 10 and 10 or count" and "local plot = plots:find(x)" have their check in the statement itself.
         for number in self.marks_in(change.start, change.end) {
             let mark = &self.marks[number];
             if mark.variable == change.variable || sources.contains(&mark.variable) {
-                add(Gone { mark: number as u32, answer: None, bits: mark.bits });
+                gone.push(Gone { mark: number as u32, answer: None, bits: mark.bits });
             }
         }
         gone.sort_unstable();
+        gone.dedup();
         set(state, change.variable, gone);
     }
 

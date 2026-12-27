@@ -84,7 +84,9 @@ worst case before it can be on: the run fails otherwise.
 
 `unseen.tsv` counts, for each rule, what people said about warnings that were picked by chance in projects nobody had
 looked at. The numbers stay as they were measured, also after the causes are corrected: a new measurement needs new
-projects. `node tests/run.mjs accuracy` compares them with the targets (98% right, 95% found) in `accuracy.md`. A target
+projects, starts with a line `== when` at the end of the file, and is the one that counts from then on. The first one
+found 123 of 179 right (69%, likely 62 to 75%) in 208 projects, the second 118 of 166 (71%, likely 64 to 77%) in 177
+others. That is no proof of getting better: the ranges are nearly the same. `node tests/run.mjs accuracy` compares them with the targets (98% right, 95% found) in `accuracy.md`. A target
 is only met if the worst case of the 95% range reaches it, and a rule with too few judged warnings is "not measured".
 
 `picture.tsv` has every finding in the games, and `gaps.tsv` every place where checks and labels differ. After a change,

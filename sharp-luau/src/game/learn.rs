@@ -22,14 +22,17 @@ pub fn record_flows<'a>(p: &Parsed<'a>, file: &mut File<'a>, game: Option<Ask<'_
         let first = func.param(1).to_ascii_lowercase();
         first.starts_with("next") || first.starts_with("_next") || first == "dispatch"
     });
+    p.filters.borrow_mut().clear();
     for number in 0..p.functions.len() {
         record_flow(p, file, number, game, is_early, is_middleware);
         // A filter that can hand back the raw text can't be trusted.
         let record = &mut file.records[number];
         if record.leak_line.is_some() && number != p.main() {
             record.own &= !facts::FILTERS;
+            p.filters.borrow_mut().clear();
         }
     }
+    p.filters.borrow_mut().clear();
 }
 
 fn record_flow<'a>(
@@ -268,7 +271,10 @@ impl<'a> Guards<'a> {
             }
             if !is_pcall && !is_promise {
                 // A helper such as retry(3, function() ... end), here or in another script.
-                let found = world.candidates(&p.call_at(index), OWN);
+                // Or: task.spawn(retry, 3, function() ... end)
+                let is_handed = matches!(name, "spawn" | "defer") && p.is_name(index + 2) && p.code(index + 3) == ",";
+                let call = if is_handed { p.reference_to(index + 2) } else { p.call_at(index) };
+                let found = world.candidates(&call, OWN);
                 let guards = |id: &Id| world.record(*id).own & facts::GUARDS != 0;
                 if !found.exact || !found.first().is_some_and(guards) {
                     continue;

@@ -56,6 +56,15 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 - **A first check of a large game takes about a tenth less time.** Values are still followed twice, once in each script and once in the whole game, but what was found out on the way isn't asked again.
 - **A false alarm is gone:** after `local price, item = make()` and `item.name = "Sword"`, the checker could say that `item.name` is nil.
+- **Fewer false alarms, after another look at 346 public projects:**
+  - A player's value that goes through several functions before it is used is no longer reported: of 23 such warnings, only 1 was right.
+  - `loadstring("return true")` hides nothing, and the bytes of a picture are not called scrambled code.
+  - Joints of R6 avatars, and joints with names of your own, don't change in February 2027. `Chatted` is fine where the script asks for the old chat first.
+  - `InvokeClient` in a thread of its own holds up nobody, also if its answer is used there.
+  - Saves of made-up stores in tests, and saves that a request queue runs, need no `pcall` of their own.
+  - `if not AUTHORIZED[player.UserId] then return end` counts as a check for staff, and `if PRICES[name] == nil then return end` as a list of names, also through a variable.
+- **And after a look at 177 others:** `local Parts, Windows = Kit.Parts, Kit.Windows` gives the second name the second value, `{ ["pack"] = pack }` is a function called `pack`, and `if type(Kit.start) == "function" then` asks for it. `loadstring` that only looks whether a text is a program, and `getfenv` that only compares names, hide nothing. `pcall(gethui) and gethui()` is safe, and `...` may stand in the types of a function.
+- **Three kinds of scripts no longer stop the checker:** encryption that is written out line by line used up all of the memory, and functions that call each other twice or a script with thousands of functions could take forever. They now take seconds.
 - **Remotes in a table with names of their own** (`block = Remotes.get("BlockRequest")`) are no longer called remotes that nobody listens to.
 - **The checker follows more code.** It now knows what a function does to variables around it, to tables it is given, and what it passes on to other functions. So it sees that `count` is nil after `reset()`.
 - **`local ok, data = load()`:** after `if ok then` the checker knows which `data` belongs to it.

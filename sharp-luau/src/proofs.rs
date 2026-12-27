@@ -343,6 +343,12 @@ impl<'t> Walk<'t> {
         }
     }
 
+    /// Whether a variable only ever holds what a list has under some name.
+    fn is_looked_up(&self, id: LocalId) -> bool {
+        let Some((number, false)) = self.changes[id] else { return false };
+        matches!(self.code.given[number], Given::Value(value) if matches!(value.ungrouped().kind, ExprKind::Index(..)))
+    }
+
     /// What follows from an answer, or nothing if there can't be such an answer.
     fn proves(&self, expr: &Expr, answer: bool, state: &Known) -> Option<Facts> {
         self.steps.tick();
@@ -384,6 +390,14 @@ impl<'t> Walk<'t> {
                         Truth::Never => return None,
                         Truth::When(facts) => all.extend(facts.iter().cloned()),
                     }
+                }
+            }
+            // local price = PRICES[name] if price == nil then return end
+            ExprKind::Binary(op @ (BinOp::Eq | BinOp::Ne), a, b)
+                if answer == (*op == BinOp::Ne) && matches!(b.ungrouped().kind, ExprKind::Nil) =>
+            {
+                if matches!(a.ungrouped().kind, ExprKind::Local(id) if self.is_looked_up(id)) {
+                    return self.proves(a, true, state);
                 }
             }
             // "data.items[id] == true"
