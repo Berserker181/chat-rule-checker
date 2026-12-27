@@ -2,7 +2,17 @@
 
 The version is in the plugin under **Help > Copy details for help**. Everything before 2.1.0 called itself 2.0.
 
-## 2.3.0-dev (not released yet)
+## 2.3.0 (2026-12-27)
+
+In short:
+
+- There is an app for the Mac and a download for Linux.
+- A new page, Project, shows where something is used and what a change would break. It can rename something in all scripts at once.
+- You can hide or move a kind of problem in one part of a game, and write your own rules.
+- It can measure a playtest and point out simpler ways to write code.
+- Fewer false alarms, and quicker checks, above all on Windows.
+
+Everything new that changes your scripts or measures your game is off at first. You find it in Settings.
 
 ### Downloads for Mac and Linux
 
