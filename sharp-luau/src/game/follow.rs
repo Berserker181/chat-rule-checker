@@ -392,6 +392,12 @@ impl<'w, 'a> World<'w, 'a> {
     pub fn call_has(&self, call: &Call<'a>, fact: Facts, file: FileId) -> bool {
         self.call_has_after(call, fact, file, false, None)
     }
+    /// The same, if somebody else knows what each function does.
+    pub fn call_does_with(&self, call: &Call<'a>, fact: Facts, file: FileId, does: impl Fn(Id) -> bool) -> bool {
+        let found = self.candidates(call, file);
+        let yes = found.iter().filter(|id| does(**id)).count();
+        call_does(fact, yes, found.len(), call.any, found.each, found.exact, sounds_like_filter(call))
+    }
     pub fn call_surely_has(&self, call: &Call<'a>, fact: Facts, file: FileId) -> bool {
         self.call_has_after(call, fact, file, true, None)
     }

@@ -385,16 +385,21 @@ impl<'a> Checking<'_, 'a> {
         if callers.contains(&id.index) || paths.functions[number as usize].start != self.p.place_of(func.start) {
             return Some(Act::MayWait);
         }
+        if let Some(act) = self.acts.borrow().get(&id.index) {
+            return *act;
+        }
         callers.push(id.index);
         let acts = self.acts_between(func.first, func.last, callers);
         callers.pop();
-        if loops::always_waits(paths, number, &acts) {
+        let act = if loops::always_waits(paths, number, &acts) {
             Some(Act::Waits)
         } else if !acts.is_empty() || paths.can_fail(number) {
             Some(Act::MayWait)
         } else {
             None
-        }
+        };
+        self.acts.borrow_mut().insert(id.index, act);
+        act
     }
 
     fn acts_between(&self, first: At, last: At, callers: &mut Vec<usize>) -> Vec<(u32, Act)> {

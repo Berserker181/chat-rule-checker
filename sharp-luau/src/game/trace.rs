@@ -338,12 +338,20 @@ pub fn getter_key(name: Option<&str>, method: Option<&str>) -> Key {
     format!("(){}.{}", name.unwrap_or(""), method.unwrap_or("")).into()
 }
 
+/// A text needs no more conditions than this, and each has no more ways to be so. Code that calculates, as for
+/// encryption, would double them with each line.
+const MOST_ASKED: usize = 32;
+/// A value that went through more calls than this isn't followed any further. What comes out has little to do with it.
+const MOST_CALLS: usize = 500;
+
 /// Both have to be so.
-fn together<'a>(one: Proven<'a>, other: Proven<'a>) -> Proven<'a> {
-    if one == other {
-        return one;
+fn together<'a>(one: Proven<'a>, other: Proven<'a>) -> Option<Proven<'a>> {
+    if Arc::ptr_eq(&one, &other) || one == other {
+        return Some(one);
     }
-    Arc::new(one.iter().chain(&*other).cloned().collect())
+    let mut all = one.to_vec();
+    other.iter().for_each(|asked| add(&mut all, asked.clone()));
+    (all.len() <= MOST_ASKED).then(|| Arc::new(all))
 }
 
 /// A bracket around a value: can text, or an amount, come back out of it?
@@ -562,8 +570,19 @@ impl<'a> Tracer<'_, 'a> {
     }
 
     fn is_filter(&self, index: At) -> bool {
-        is_filter_name(self.p.code(index))
-            || self.p.code(index + 1) == "(" && self.world().call_has(&self.p.call_at(index), facts::FILTERS, OWN)
+        is_filter_name(self.p.code(index)) || self.p.code(index + 1) == "(" && self.calls_filter(index)
+    }
+
+    fn calls_filter(&self, index: At) -> bool {
+        let (world, call) = (self.world(), self.p.call_at(index));
+        world.call_does_with(&call, facts::FILTERS, OWN, |id| {
+            let known = self.p.filters.borrow().get(&(id, self.game.is_some())).copied();
+            known.unwrap_or_else(|| {
+                let filters = world.has(id, facts::FILTERS);
+                self.p.filters.borrow_mut().insert((id, self.game.is_some()), filters);
+                filters
+            })
+        })
     }
 
     /// Where the value that ends at `last` is kept.
@@ -795,7 +814,7 @@ impl<'a> Tracer<'_, 'a> {
             if text != Text::No {
                 proven = Some(match proven {
                     None => so,
-                    Some(before) => before.zip(so).map(|(before, so)| together(before, so)),
+                    Some(before) => before.zip(so).and_then(|(before, so)| together(before, so)),
                 });
             }
             result.stored.extend(outer.stored.iter().flat_map(|stored| stored.iter().cloned()));
@@ -902,7 +921,8 @@ impl<'a> Tracer<'_, 'a> {
                 });
             }
         }
-        (any && (result.text != Text::No || result.amount)).then(|| Rc::new(result))
+        let is_near = result.through.len() <= MOST_CALLS;
+        (any && is_near && (result.text != Text::No || result.amount)).then(|| Rc::new(result))
     }
 
     /// A value goes through the call at `index`, or comes out of it.
@@ -1111,7 +1131,7 @@ impl<'a> Tracer<'_, 'a> {
             if !into.is_empty() {
                 let mut all = proven.map_or_else(|| vec![Vec::new()], |proven| proven.to_vec());
                 all.iter_mut().for_each(|asked| asked.extend(into.iter().cloned()));
-                proven = Some(Arc::new(all));
+                proven = all.iter().all(|asked| asked.len() <= MOST_ASKED).then(|| Arc::new(all));
             }
             let is_certain =
                 |proven: &Proven<'a>| proven.is_empty() || !self.is_early && self.world().is_proven(Some(proven), OWN);
@@ -1705,6 +1725,7 @@ impl<'a> Tracer<'_, 'a> {
         }
         if !is_empty_check {
             record.leak_line = Some(line);
+            self.p.filters.borrow_mut().clear();
         }
     }
 

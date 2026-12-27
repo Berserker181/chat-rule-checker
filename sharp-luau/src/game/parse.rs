@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use super::facts::{self, Asked, At, Call, File, Key, Listener, Need, Own, Proven, Record, Target, Which};
+use super::facts::{self, Asked, At, Call, File, Id, Key, Listener, Need, Own, Proven, Record, Target, Which};
 use super::links::Typed;
 use super::places::Aims;
 use super::token::{tokenize, Kind, Token};
@@ -149,6 +149,8 @@ pub struct Parsed<'a> {
     words: Vec<Words>,
     ends: Vec<u32>,
     opens: Vec<u32>,
+    /// For each token, the bracket that surrounds it.
+    outer: Vec<u32>,
     in_table: Vec<bool>,
     in_function: Vec<bool>,
     /// For what is right inside "Shop = { ... }", where the word "Shop" is.
@@ -210,6 +212,10 @@ pub struct Parsed<'a> {
     /// Short names for a player's stats: "local c = player.leaderstats.Coins".
     money_names: Names<'a, ()>,
     calls: RefCell<Vec<Option<Arc<Call<'a>>>>>,
+    /// Which functions filter text, for those that were asked since the last change. A script with thousands of
+    /// functions asks about the same ones again and again.
+    /// The answer can be another one once the other scripts are known.
+    pub filters: RefCell<Map<(Id, bool), bool>>,
 }
 
 fn keeps_text(name: &str) -> bool {
@@ -419,6 +425,7 @@ fn after_slash(path: &str) -> Option<&str> {
 struct Blocks {
     ends: Vec<u32>,
     opens: Vec<u32>,
+    outer: Vec<u32>,
     in_table: Vec<bool>,
     owner_at: Map<At, At>,
     /// The most blocks and brackets that are open at the same time.
@@ -435,11 +442,14 @@ fn match_blocks<'a>(tokens: &[Token<'a>]) -> Blocks {
         kind: &'a str,
         values: u32,
         owner: Option<At>,
+        /// The bracket that it is, or that it is in.
+        bracket: u32,
     }
     let size = tokens.len() + 1;
     let mut blocks = Blocks {
         ends: vec![0; size],
         opens: vec![0; size],
+        outer: vec![0; size],
         in_table: vec![false; size],
         owner_at: Map::default(),
         depth: 0,
@@ -449,7 +459,7 @@ fn match_blocks<'a>(tokens: &[Token<'a>]) -> Blocks {
         _ => "",
     };
     let is_name = |index: usize| index > 0 && tokens.get(index - 1).is_some_and(|token| token.kind == Kind::Name);
-    let mut stack = vec![Frame { index: 0, kind: "file", values: 0, owner: None }];
+    let mut stack = vec![Frame { index: 0, kind: "file", values: 0, owner: None, bracket: 0 }];
     let mut value_if = Set::default();
     for index in 1..size {
         let value = code(index);
@@ -457,6 +467,8 @@ fn match_blocks<'a>(tokens: &[Token<'a>]) -> Blocks {
         let last = stack.len() - 1;
         let frame = &mut stack[last];
         blocks.in_table[index] = frame.kind == "{";
+        let bracket = frame.bracket;
+        blocks.outer[index] = bracket;
         if let ("{", Some(owner)) = (frame.kind, frame.owner) {
             blocks.owner_at.insert(index as At, owner);
         }
@@ -466,19 +478,21 @@ fn match_blocks<'a>(tokens: &[Token<'a>]) -> Blocks {
             "(" | "[" | "{" => {
                 let is_owned = value == "{" && previous == "=" && is_name(index.saturating_sub(2));
                 let owner = is_owned.then(|| index as At - 2);
-                stack.push(Frame { index, kind: value, values: 0, owner });
+                stack.push(Frame { index, kind: value, values: 0, owner, bracket: index as u32 });
             }
             ")" => close = Some("("),
             "]" => close = Some("["),
             "}" => close = Some("{"),
             _ if is_name(index) && previous != "." && previous != ":" => match value {
-                "function" | "do" | "repeat" => stack.push(Frame { index, kind: "block", values: 0, owner: None }),
+                "function" | "do" | "repeat" => {
+                    stack.push(Frame { index, kind: "block", values: 0, owner: None, bracket })
+                }
                 "if" => {
                     // "x = if a then b else c" is a value and has no "end".
                     if before_value(previous) || value_if.contains(&index) || previous == "then" && frame.values > 0 {
                         frame.values += 1;
                     } else {
-                        stack.push(Frame { index, kind: "block", values: 0, owner: None });
+                        stack.push(Frame { index, kind: "block", values: 0, owner: None, bracket });
                     }
                 }
                 "else" if frame.values > 0 => {
@@ -691,6 +705,7 @@ impl<'a> Parsed<'a> {
             words,
             ends: blocks.ends,
             opens: blocks.opens,
+            outer: blocks.outer,
             in_table: blocks.in_table,
             in_function: vec![false; size],
             owner_at: blocks.owner_at,
@@ -729,6 +744,7 @@ impl<'a> Parsed<'a> {
             loads_in_loop: false,
             money_names: Names::default(),
             calls: RefCell::new(vec![None; size]),
+            filters: RefCell::default(),
         };
         parsed.variables = variables_of(&parsed.tokens, picture);
         budget::between();
@@ -1660,14 +1676,7 @@ impl<'a> Parsed<'a> {
 
     /// The bracket that surrounds a token.
     pub fn outer_open(&self, index: At) -> At {
-        let mut at = index - 1;
-        while at > 0 && !is_opener(self.code(at)) {
-            at = match self.open_of(at) {
-                Some(open) if is_opener(self.code(open)) => open - 1,
-                _ => at - 1,
-            };
-        }
-        at
+        usize::try_from(index).ok().and_then(|at| self.outer.get(at)).map_or(0, |open| *open as At)
     }
 
     /// First token of "a.b.c" that ends at `index`.

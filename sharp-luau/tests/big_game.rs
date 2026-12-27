@@ -125,3 +125,32 @@ fn a_value_that_is_used_twice_in_each_line_does_not_double() {
     assert!(found.iter().any(|finding| finding.rule.name == "unfiltered-text"), "it still follows the value");
     assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
 }
+
+/// As in encryption: each line mixes two values that already have both in them, with a call around a call. The checker
+/// once needed all of the memory for this.
+#[test]
+fn mixing_values_again_and_again_does_not_double_them() {
+    let mut source = String::from("local function mix(a, b, c, d)\n");
+    for _ in 0..200 {
+        source += "a = bit32.bor(a + b, 0); d = bit32.lrotate(bit32.bxor(d, a), 16)\n";
+        source += "c = bit32.bor(c + d, 0); b = bit32.lrotate(bit32.bxor(b, c), 12)\n";
+    }
+    source += "return a, b, c, d\nend\nreturn mix";
+    let game =
+        [Script { name: Some("Cipher"), path: Some("ServerStorage.Cipher"), source: &source, ..Script::default() }];
+    assert_eq!(check(&game, &[]).len(), 0);
+}
+
+/// Each function calls the next one twice. Asking again and again what they do would take longer than anybody waits.
+#[test]
+fn functions_that_call_each_other_twice_are_asked_once() {
+    let mut source = String::from("local all = {}\nfunction all.f40(n) return n + 1 end\n");
+    for n in (0..40).rev() {
+        source += &format!("function all.f{n}(n) return all.f{0}(n) + all.f{0}(n + 1) end\n", n + 1);
+    }
+    source += "while true do\nall.f0(1)\nend";
+    let game =
+        [Script { name: Some("Deep"), path: Some("ServerScriptService.Deep"), source: &source, ..Script::default() }];
+    let found = check(&game, &[]);
+    assert!(found.iter().any(|finding| finding.rule.name == "freezing-loop"));
+}

@@ -11,8 +11,9 @@ use super::token::Kind;
 use super::trace::{own, sort_of, trace, Harmed};
 use super::util::{self, add, has_any, is_player_name, Map, Set};
 use super::whole::Ask;
+use crate::loops::Act;
 use crate::picture::Sort;
-use std::cell::LazyCell;
+use std::cell::{LazyCell, RefCell};
 
 /// A change to the text of a script. `start` and `end` are bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +111,8 @@ pub struct Checking<'t, 'a> {
     pub file: &'t mut File<'a>,
     pub game: Option<Ask<'t, 'a>>,
     seen: Set<(&'static str, u32)>,
+    /// What a call of each function does, for those that a loop asked about.
+    pub(super) acts: RefCell<Map<usize, Option<Act>>>,
     handled: Set<usize>,
     problems: Vec<Problem>,
 }
@@ -140,7 +143,15 @@ pub fn check<'a>(p: &Parsed<'a>, mut file: File<'a>, game: Option<Ask<'_, 'a>>) 
 
 impl<'w, 'a> Checking<'w, 'a> {
     pub fn new(p: &'w Parsed<'a>, file: &'w mut File<'a>, game: Option<Ask<'w, 'a>>) -> Self {
-        Self { p, file, game, seen: Set::default(), handled: Set::default(), problems: Vec::new() }
+        Self {
+            p,
+            file,
+            game,
+            acts: RefCell::default(),
+            seen: Set::default(),
+            handled: Set::default(),
+            problems: Vec::new(),
+        }
     }
 }
 

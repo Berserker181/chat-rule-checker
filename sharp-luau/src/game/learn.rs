@@ -22,14 +22,17 @@ pub fn record_flows<'a>(p: &Parsed<'a>, file: &mut File<'a>, game: Option<Ask<'_
         let first = func.param(1).to_ascii_lowercase();
         first.starts_with("next") || first.starts_with("_next") || first == "dispatch"
     });
+    p.filters.borrow_mut().clear();
     for number in 0..p.functions.len() {
         record_flow(p, file, number, game, is_early, is_middleware);
         // A filter that can hand back the raw text can't be trusted.
         let record = &mut file.records[number];
         if record.leak_line.is_some() && number != p.main() {
             record.own &= !facts::FILTERS;
+            p.filters.borrow_mut().clear();
         }
     }
+    p.filters.borrow_mut().clear();
 }
 
 fn record_flow<'a>(
