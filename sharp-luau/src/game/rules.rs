@@ -602,10 +602,11 @@ pub const RULES: &[Rule] = &[
         why: "During your playtest a player died or fell out of the world within a few seconds of appearing, before they could do much.",
         todo: "Check what is under and around the spawn, and scripts that change Health.",
     },
-    // The next four come from a playtest that was measured, which is off at first.
+    // The next four come from a playtest that was measured, which is off at first. Nobody has judged their warnings yet,
+    // so they promise nothing.
     Rule {
         name: "test-left-behind",
-        sure: Certainty::Likely,
+        sure: Certainty::Look,
         since: "2.3.0",
         on: true,
         label: Label::Check,
@@ -635,7 +636,7 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         name: "test-over-limit",
-        sure: Certainty::Sure,
+        sure: Certainty::Look,
         since: "2.3.0",
         on: true,
         label: Label::Check,
