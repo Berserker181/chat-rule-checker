@@ -1,0 +1,16 @@
+name: Something doesn't work
+description: The plugin or the program doesn't start, stops, or does something strange.
+title: "Problem: "
+body:
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What did you click, and what did you see?
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details for help
+      description: In the panel, open Help and click "Copy details for help", then paste it here. It has no code and no names from your game.

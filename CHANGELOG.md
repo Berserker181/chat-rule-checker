@@ -2,7 +2,29 @@
 
 The version is in the plugin under **Help > Copy details for help**. Everything before 2.1.0 called itself 2.0.
 
-## 2.2.0-dev (not released yet)
+## 2.3.0-dev (not released yet)
+
+### Playtests (experimental, off at first)
+
+- **Settings > Measure playtests** looks once per second at memory, objects, drawing, physics and traffic while you playtest. Afterwards the panel says what keeps growing, what is left behind and when it was slow, each with how it was measured, possible reasons, what to try and which tool of Roblox shows more.
+- **What each new character, player or round leaves behind** is found by comparing after each of them: "1 more Sound after each new character". For rounds, press **Mark**, or name an attribute of Workspace that changes with each round.
+- **If your code explains it, both are one entry.** A line that connects or creates something again and again is shown together with what the playtest saw.
+- **Your own limits:** time per frame, memory, objects and draw calls. Without them nothing is called too much, because no number fits every game.
+- **Your last playtest is compared with the one before:** what is new, solved or changed, or why the two can't be compared. Up to 8 summaries stay on your computer, without names of players or your code. "Forget my earlier playtests" deletes them.
+- **Two buttons for a closer look** during a playtest: which script still holds objects that are no longer in the game, and which functions take the most time in 5 seconds. Each can make the game slower for a moment, so they only run when you press them.
+- It says "keeps growing", not "leak": a store that fills up on purpose looks the same. A number that Studio doesn't give is shown as "not measured", never as 0.
+- **Errors that didn't fit are counted.** A playtest with thousands of errors says how many were left out, and nothing is shown twice. This works without the setting.
+
+## 2.2.0 (2026-12-27)
+
+The biggest update so far. In short:
+
+- It finds more real mistakes and gives fewer false alarms, because it works out values and follows every path through the code.
+- One cause is one entry in the list, and the list says what is new, what came back and what you solved.
+- It tells you what it couldn't check.
+- After an edit it checks only the scripts that the change can matter to, and large games need less time and memory.
+
+Everything that changed:
 
 - **Fewer false alarms, checked on public projects:** nothing about joints that stay (doors, machines, R6 characters), files that only test something, lists of types, functions that only sound like Roblox's own, or modules from outside the game such as `@lune/fs`. Remotes that only staff can use, and names that pick one of the game's own things (`weaponName`, `slot`), are no longer called dangerous.
 - **And fewer still:** functions that a script sets several at once (`Shop.buy, Shop.sell = buy, sell`), tools of an executor that a script first asks for, a picture kept as text, texts that only go back to the player who wrote them, text that was checked to be text where an amount is meant, the remotes of the library Red, and files with types for an editor.
@@ -31,7 +53,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Wrong types are found** that Studio refuses too, such as `{ number, string }`, `A & B | C` without brackets, or a comma after the last type in `Map<string,>`.
 - **A check has to be on every path.** A check that only runs in one branch, or before the value changes, no longer counts for the dangerous line below.
 - **Frozen loops are judged by what can really happen.** A loop is only called a freeze if it never waits and never ends. If it calls something the checker can't see, nothing is claimed.
-- **More certain mistakes:** a value that is nil on every path, and code behind a condition that never changes.
+- **More certain mistakes:** a value that is nil on every path to the line that uses it.
 - **Fewer false alarms about unfiltered text.** A name that the game looked up first (`if not Items[id] then return end`) is no longer called text that a player typed, also when a function of another script does the check. What a function gives back only counts as the player's text if the text can come out of it. In 50 public projects 6 of 18 reports are left.
 - **What the server knows about a player is no longer taken for something the player sent.** After `local state = states[player]`, the first value in `actions[name](state, amount)` is the server's own. The amount still counts as the player's.
 - **"Players can delete anything in your game" now asks you to look** instead of calling it likely: in public games it was mostly about things that the server had just made.

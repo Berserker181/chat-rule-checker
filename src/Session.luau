@@ -564,11 +564,25 @@ function Session.setEvents(self: Session, events: { any }, step: (() -> ())?)
 				-- An error only has the name in it.
 				note = `{note or ""}\n{found.count} scripts have this name, so it can also be about another one of them.`
 			end
-			table.insert(self.events, { rule = event.rule, where = where, line = tonumber(event.line), note = note, script = if found then found.id else nil })
+			table.insert(self.events, { rule = event.rule, where = where, line = tonumber(event.line), note = note, measured = event.measured, script = if found then found.id else nil })
 		end
 	end
 	self.isStale = true
 	self:update({}, step)
+end
+
+-- The script with this path in a playtest, or nil if there is none or more than one.
+function Session.find(self: Session, path: string): Instance?
+	local where, found = Paths.original(path), nil
+	for _, item in self.known do
+		if item.path == where then
+			if found then
+				return nil
+			end
+			found = item.target
+		end
+	end
+	return found
 end
 
 -- Checks only what is inside one model, apart from everything else. Used for models that were just added.

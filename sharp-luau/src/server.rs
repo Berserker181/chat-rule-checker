@@ -73,6 +73,7 @@ use crate::game::{self, gaps, timings, Edit, Finding, Place, Refused, Verdict};
 use crate::hints::Hints;
 use crate::json::{map, Json};
 use crate::lookups::{Asked, Lookups};
+use crate::playtest::fits::fits;
 use crate::room::Mode;
 use crate::ways::Base;
 use playtests::{Playtests, Process};
@@ -220,6 +221,11 @@ impl Server {
     #[must_use]
     pub fn with_steps(self, steps: u64) -> Self {
         Self { steps, ..self }
+    }
+
+    /// Roughly how many bytes the measurements of playtests take.
+    pub fn playtest_size(&self) -> usize {
+        self.playtests.lock().unwrap_or_else(PoisonError::into_inner).size()
     }
 
     /// Answers requests until one asks to stop. `tell` gets a line for people after each check.
@@ -568,7 +574,28 @@ fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn
         entry.push(("note".to_owned(), "Checking it took too long. Smaller scripts are easier to check.".into()));
         findings.push(Json::Map(entry));
     }
-    findings.extend(items);
+    // What a playtest left behind, together with a finding in the code of the same moment that makes such a thing.
+    let join = |item: Json| -> Json {
+        let Json::Map(mut entries) = item else { return item };
+        let measured = entries.iter().find(|(name, _)| name == "measured").map(|(_, measured)| measured);
+        let word = |name| measured.and_then(|measured| measured.get(name)).and_then(Json::text);
+        let (Some(class), Some(after)) = (word("class"), word("after")) else { return Json::Map(entries) };
+        let again = |one: &&Finding| matches!(one.rule.name, "stacking-loop" | "piling-connections");
+        let fit = check.findings.iter().filter(again).find_map(|one| {
+            let source = scripts.source(one.place.script);
+            Some((one, source, fits(source, one.place.line, class, after)?))
+        });
+        if let Some((one, source, line)) = fit {
+            let code = game::shorten(LineMap::new(source.as_bytes()).text(source, line));
+            let title = one.rule.title;
+            let says = format!("This fits together: here one more {class} is made each time, and the same code has another problem: {title}");
+            let step = Place { script: one.place.script, line, code, says: Some(says) };
+            // The first step is the finding itself, as in every other way.
+            entries.push(("path".into(), Json::List(vec![Json::Map(place(&one.place)), Json::Map(place(&step))])));
+        }
+        Json::Map(entries)
+    };
+    findings.extend(items.into_iter().map(join));
     let plural = |count: usize, what: &str| format!("{count} {what}{}", if count == 1 { "" } else { "s" });
     let count = scripts.items.len();
     let (all, problems) = (plural(count, "script"), plural(findings.len(), "problem"));
@@ -664,7 +691,7 @@ fn item(item: &Json) -> Option<Json> {
     let name = item.get("rule")?.text()?;
     let rule = RULES.iter().find(|rule| rule.name == name)?;
     let mut entries = about(rule, item.get("where")?.text()?);
-    for name in ["object", "script", "text", "line", "code", "note"] {
+    for name in ["object", "script", "text", "line", "code", "note", "measured"] {
         if let Some(value) = item.get(name) {
             entries.push((name.to_owned(), value.clone()));
         }

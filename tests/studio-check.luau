@@ -881,6 +881,35 @@ elseif marker then
 			assert(#wrong == 0, "not told once: " .. table.concat(wrong, ", "))
 			return `{tostring(result)}: all {count} errors, from the first moment to 4 s later, once each`
 		end)
+		step("a measured playtest comes back with its numbers", function()
+			-- A script can't press "Show the numbers", so this looks at what the panel gets.
+			local shown: any = nil
+			local show = window.showPlaytest
+			window.showPlaytest = function(playtest)
+				shown = playtest
+				return show(playtest)
+			end
+			settingsStore:set("measure", true)
+			StudioTestService:ExecutePlayModeAsync("CRC")
+			waitFor("what was measured", function() return shown end, 30)
+			window.showPlaytest = show
+			settingsStore:set("measure", false)
+			idle()
+			local count, values = 0, {}
+			for _, side in shown.sides do
+				for _, series in side.series do
+					count += 1
+					values[`{side.name} {series.name}`] = series.usual
+					print(`CRC MEASURED {side.name} {series.name}: {series.usual or series.answer} {series.unit or ""}`)
+				end
+			end
+			for _, name in { "server memory", "server instances", "player 1 memory", "player 1 instances" } do
+				assert((values[name] or 0) > 0, `{name}: {values[name]}`)
+			end
+			assert(onScreen("Your last playtest: "), "the panel doesn't show it")
+			settingsStore:forgetPlaytests()
+			return `{count} numbers`
+		end)
 		print("CRC LOOK")
 		task.wait(10) -- Time to take a picture of the panel.
 		step("a plugin that stops leaves nothing behind", function()

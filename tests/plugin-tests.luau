@@ -1106,8 +1106,409 @@ do
 		play(edit, function(studio)
 			for index = 1, 5000 do studio.services.ScriptContext.Error.fire(`ServerScriptService.Main:1: error {index}`, "", nil) end
 		end)
-		edit.find("Your playtest had 100 problems.")
+		edit.find("Your playtest had 100 problems. 4,900 more were left out.")
 		finish(edit)
+	end)
+	test("failure recovery", "news whose answer got lost is told once", function()
+		local edit = start(nil, onlyScript("print(1)"))
+		check(edit)
+		play(edit, function(studio)
+			studio.losesAnswers = true
+			studio.scriptFails("ServerScriptService.Main:1: one")
+			studio.wait(3)
+			studio.scriptFails("ServerScriptService.Main:1: two")
+			studio.wait(3)
+			studio.losesAnswers = false
+		end)
+		edit.find("Your playtest had 2 problems.")
+		equal(edit.sees("left out"), false)
+		finish(edit)
+	end)
+	test("stress", "a player's errors that are too many are counted too", function()
+		local edit = start(nil, onlyScript("print(1)"))
+		check(edit)
+		play(edit, function(server)
+			local client = newStudio({ running = true, server = server, files = edit.files, process = edit.process, startsAt = edit.now() })
+			startPlugin(client)
+			for index = 1, 130 do client.scriptFails(`Players.Ann.PlayerScripts.Hud:1: error {index}`) end
+			client.wait(3)
+			finish(client)
+			client.unloading.fire()
+		end)
+		edit.find("Your playtest had 100 problems. 30 more were left out.")
+		finish(edit)
+	end)
+	-- Measuring a playtest -----------------------------------------------------------------------------------------
+
+	local MEASURE = { ChatRuleChecker_Settings = '{"measure":true}' }
+	local function measuringFiles(): any return table.clone(MEASURE) end
+	-- Lets time pass in a game that is played: frames, and what `each` does in every second.
+	local function pass(studio: any, seconds: number, each: ((number) -> ())?)
+		for second = 1, seconds do
+			if each then each(second) end
+			for _ = 1, 4 do
+				studio.services.RunService.Heartbeat.fire(0.25)
+				studio.wait(0.25)
+			end
+		end
+	end
+	-- A player who gets a new character every 15 seconds, for 150 seconds. `left` is what each one leaves behind.
+	local function respawn(studio: any, left: (() -> ())?)
+		local player = addPlayer(studio, Vector3.new(1, 3, 1))
+		pass(studio, 160, function(second)
+			if second % 15 == 0 then
+				player.CharacterAdded.fire(player.Character)
+				if left then left() end
+			end
+		end)
+	end
+	-- Types into the box below this text in the settings.
+	local function typeBelow(studio: any, label: string, text: string): any
+		local above = studio.find(label)
+		for _, object in above.Parent:GetChildren() do
+			if object.ClassName == "TextBox" and object.LayoutOrder == above.LayoutOrder + 1 then
+				object.Text = text
+				object.FocusLost.fire()
+				return object
+			end
+		end
+		error("no box below " .. label)
+	end
+	local function leaveSound(studio: any): () -> ()
+		return function()
+			studio.new("Sound", "Boom", studio.services.Workspace)
+			studio.stats.InstanceCount += 1
+		end
+	end
+
+	test("compatibility", "without the setting nothing is measured, and nothing more is sent", function()
+		local edit = start(nil, onlyScript("print(1)"))
+		check(edit)
+		play(edit, function(studio)
+			local connections = studio.connections
+			respawn(studio, leaveSound(studio))
+			equal(studio.statsRead, 0)
+			equal(studio.requests, {})
+			equal(studio.sees("This playtest is measured"), false)
+			assert(connections < 200)
+		end)
+		equal(edit.sees("Your playtest"), false)
+		equal(edit.sees("Your last playtest"), false)
+		finish(edit)
+	end)
+	test("end to end", "what each new character leaves behind is on the page after the playtest", function()
+		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+		check(edit)
+		play(edit, function(studio)
+			studio.button.Click.fire()
+			studio.find("This playtest is measured")
+			respawn(studio, leaveSound(studio))
+		end)
+		edit.find("Your playtest had 1 problem.")
+		edit.openAll()
+		edit.find("Something is left behind each time")
+		edit.find("1 more Sound after each new character")
+		edit.find("How it was measured: ")
+		edit.find("Possible reasons: ")
+		edit.find("Your last playtest: 3 minutes")
+		equal(edit.sees("Memory of scripts: "), false)
+		edit.press("Show the numbers")
+		edit.find("Memory of scripts: usually 5 MB, at most 5 MB. Steady.", "Server")
+		edit.press("Your playtest (server)")
+		edit.find("no single place to open")
+		finish(edit)
+	end)
+	test("accuracy", "a measured playtest of a clean game shows its numbers and no problem", function()
+		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+		check(edit)
+		play(edit, function(studio)
+			respawn(studio, function()
+				-- Something that comes and goes with each character.
+				local flash = studio.new("Sound", "Flash", studio.services.Workspace)
+				studio.globals.task.delay(2, function() flash:Destroy() end)
+			end)
+		end, function(studio)
+			studio.stats.MemoryTrackingEnabled = false
+			studio.stats.ContactsCount = nil
+		end)
+		edit.find("Your playtest was measured. Nothing stood out.")
+		edit.press("Show the numbers")
+		edit.find("Memory of scripts: not measured.")
+		edit.find("Parts that touch: not measured.")
+		edit.find("Memory: usually 500 MB")
+		finish(edit)
+	end)
+	test("lifecycle", "nothing of the measuring is left after a playtest", function()
+		local studio = start({ running = true, files = measuringFiles() })
+		addPlayer(studio, Vector3.new(1, 3, 1))
+		pass(studio, 5)
+		assert(studio.statsRead > 0)
+		local remote = studio.services.LocalizationService
+		assert(remote:FindFirstChild("ChatRuleCheckerPlaytest"))
+		studio.unloading.fire()
+		equal(remote:FindFirstChild("ChatRuleCheckerPlaytest"), nil)
+		studio.wait(1) -- What was measured last may still go to the program.
+		local read, asked = studio.statsRead, #studio.requests
+		-- The window's own clicks go with the window. What listens to the game or its services has to be gone.
+		for name, signal in { Heartbeat = studio.services.RunService.Heartbeat, Error = studio.services.ScriptContext.Error, Begin = studio.services.UserInputService.InputBegan } do
+			equal(signal.count(), 0, name)
+		end
+		pass(studio, 20, function() studio.new("Sound", "Late", studio.services.Workspace) end)
+		equal(studio.statsRead, read)
+		equal(#studio.requests, asked)
+		finish(studio)
+	end)
+	test("scalability", "a game that makes too many objects isn't counted any more", function()
+		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+		check(edit)
+		play(edit, function(studio)
+			pass(studio, 3)
+			local before = studio.services.Workspace.DescendantAdded.count()
+			for _ = 1, 5001 do studio.new("Folder", "F", studio.services.Workspace) end
+			equal(studio.services.Workspace.DescendantAdded.count(), before - 1)
+			pass(studio, 100)
+		end)
+		edit.press("Show the numbers")
+		edit.find("Effects and lights: usually 0")
+		finish(edit)
+	end)
+	test("failure recovery", "a stop of the checker program leaves a gap, and the rest is still measured", function()
+		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+		check(edit)
+		play(edit, function(studio)
+			pass(studio, 40)
+			studio.programRuns = false
+			pass(studio, 20)
+			studio.programRuns = true
+			pass(studio, 60)
+		end)
+		edit.find("Your last playtest: 2 minutes")
+		edit.press("Show the numbers")
+		equal(edit.sees("nothing was heard"), false, "it was only late")
+		finish(edit)
+	end)
+	test("integration", "the person marks rounds, and the player's own side is measured too", function()
+		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+		check(edit)
+		play(edit, function(server)
+			local player = addPlayer(server, Vector3.new(1, 3, 1))
+			local client = newStudio({ running = true, server = server, files = edit.files, process = edit.process, startsAt = edit.now() })
+			startPlugin(client)
+			client.button.Click.fire()
+			for round = 1, 10 do
+				pass(client, 14)
+				server.wait(14)
+				client.stats.tags.Signals = 5 + round
+				client.press("Mark", "leave the game alone", 0)
+			end
+			pass(client, 14)
+			server.wait(14)
+			-- A player of the game could send anything.
+			local remote = client.services.LocalizationService:FindFirstChild("ChatRuleCheckerPlaytest")
+			for _, wrong in { 1, { 1 }, { { points = 1, marks = "x" } }, { { points = { 1, { t = "x" }, { t = 1, v = { [1] = 2, memory = "x", ["a b"] = 1 } }, { t = 0 / 0, v = {} } }, marks = { 1, { t = 1, kind = "character" } }, missing = { 1 }, held = { 1, { t = 1, parts = { 1 } } }, slow = 1 } } } :: { any } do
+				remote:FireServer({}, 0, wrong, "nonsense")
+			end
+			finish(client)
+			client.unloading.fire()
+			assert(player)
+		end)
+		edit.openAll()
+		edit.find("1 MB more memory of events after each of your marks")
+		edit.press("Show the numbers")
+		edit.find("Draw calls: usually 200", "Player 1")
+		equal(edit.sees("Ann"), false, "the player's name")
+		finish(edit)
+	end)
+	test("integration", "a changed attribute of the workspace is a mark, if the person named it", function()
+		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+		edit.press("Settings")
+		equal(typeBelow(edit, "If your game has rounds", " Round ").Text, "Round")
+		edit.press("Problems")
+		check(edit)
+		play(edit, function(studio)
+			pass(studio, 160, function(second)
+				if second % 15 == 0 then
+					studio.services.Workspace:SetAttribute("Round", second)
+					leaveSound(studio)()
+				end
+			end)
+		end)
+		edit.openAll()
+		edit.find("1 more Sound after each of your marks")
+		finish(edit)
+	end)
+	test("integration", "what stays of each player who left is found, and players who come and go are fine", function()
+		for _, stays in { true, false } do
+			local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+			check(edit)
+			play(edit, function(studio)
+				for _ = 1, 10 do
+					local player = addPlayer(studio, Vector3.new(1, 3, 1))
+					local folder = studio.new("Folder", "Data", studio.services.Workspace)
+					pass(studio, 7)
+					player.Character:Destroy()
+					player.Parent = nil
+					studio.services.Players.PlayerRemoving.fire(player)
+					if not stays then folder:Destroy() end
+					pass(studio, 8)
+				end
+			end)
+			edit.openAll()
+			equal(edit.sees("1 more Folder after each player who left"), stays)
+			equal(edit.sees("Your playtest was measured. Nothing stood out."), not stays)
+			finish(edit)
+		end
+	end)
+	test("integration", "a snapshot names the script that holds more and more, and a refusal is told", function()
+		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+		check(edit)
+		play(edit, function(studio)
+			studio.button.Click.fire()
+			studio.press("Look what is still in memory")
+			studio.find("Studio didn't tell what is still in the memory.")
+			studio.held = "never"
+			studio.press("Look what is still in memory", nil, 15)
+			studio.find("Studio didn't tell what is still in the memory.")
+			local function holds(count) return { Name = "UnparentedInstances", Size = count, Children = { { Name = "ServerScriptService.Main", Size = count, Children = { { Name = "Sound", Size = count } } }, 7 } } end
+			studio.held = holds(1)
+			studio.press("Look what is still in memory")
+			respawn(studio, leaveSound(studio))
+			studio.held = holds(9)
+			studio.press("Look what is still in memory")
+			studio.find("Done.")
+			studio.held = nil
+		end)
+		edit.openAll()
+		edit.find("ServerScriptService.Main holds 8 more")
+		edit.press("ServerScriptService.Main")
+		equal(#edit.services.Selection:Get(), 1, "the script is selected")
+		finish(edit)
+	end)
+	test("integration", "the slowest functions are shown, and measuring them always ends", function()
+		local edit = start({ files = measuringFiles() }, onlyScript("print(1)\nprint(2)"))
+		check(edit)
+		play(edit, function(studio)
+			studio.button.Click.fire()
+			for _, bad in { "refused", "{", "[]", '{"Functions":[1,{"TotalDuration":"x"}]}' } do
+				studio.profile = bad
+				studio.press("Measure scripts for 5 seconds", nil, 20)
+				studio.find("Studio didn't tell which scripts were busy.")
+				equal(studio.profiling, 0, bad)
+				equal(studio.services.ScriptProfilerService.OnNewData.count(), 0, bad)
+			end
+			studio.profile = '{"Functions":[{"Source":"user_X.rbxmx.Plugin","Name":"look","Line":3,"TotalDuration":100},{"Source":"ServerScriptService.Main","Name":"step","Line":2,"TotalDuration":300}]}'
+			studio.press("Measure scripts for 5 seconds", nil, 20)
+			studio.find("Done.")
+			equal(studio.profiling, 0)
+			-- The playtest ends in the middle of it.
+			studio.press("Measure scripts for 5 seconds", nil, 1)
+			equal(studio.profiling, 1)
+			studio.unloading.fire()
+			equal(studio.profiling, 0, "after the end")
+		end)
+		edit.press("75%: step, ServerScriptService.Main, line 2")
+		equal(edit.opened, "Main:2")
+		equal(edit.sees("user_X"), false)
+		finish(edit)
+	end)
+	test("persistence", "two playtests are compared, and only numbers are kept", function()
+		local edit = start({ files = measuringFiles() }, onlyScript("local secretWords = 1"))
+		check(edit)
+		play(edit, function(studio) respawn(studio, leaveSound(studio)) end)
+		equal(edit.sees("Solved: "), false)
+		edit.wait(60)
+		play(edit, function(studio) respawn(studio) end)
+		edit.find("Solved: Sound left after each new character (server)")
+		equal(edit.sees("Something is left behind"), false)
+		local kept = edit.files.ChatRuleChecker_Playtests_0_0000000000000000 or ""
+		for key, text in edit.files do
+			if string.find(key, "^ChatRuleChecker_Playtests_") then kept = text end
+		end
+		assert(#kept > 100, "nothing is kept")
+		for _, private in { "Ann", "secretWords", "Main" } do
+			equal(string.find(kept, private, 1, true), nil, private)
+		end
+		-- Another window reads it, also if a part of it is damaged.
+		local again = start({ files = edit.files }, onlyScript("print(1)"))
+		equal(#again.modules.settings.playtests, 2)
+		for _, damaged in { '{"1":"%7b"}', '{"1":5}', "[]", "7" } do
+			for key in edit.files do
+				if string.find(key, "^ChatRuleChecker_Playtests_") then edit.files[key] = damaged end
+			end
+			equal(#start({ files = edit.files }).modules.settings.playtests, 0, damaged)
+		end
+		finish(edit)
+	end)
+	test("persistence", "there is a fixed number of kept playtests, and they can be forgotten", function()
+		local studio = start()
+		local store = studio.modules.settings
+		for index = 1, 12 do store:keepPlaytest({ format = 1, seconds = index }) end
+		equal(#store.playtests, 8)
+		equal(store.playtests[8].seconds, 12)
+		store:keepPlaytest({ text = string.rep("x", 30000) })
+		equal(store.playtests[8].seconds, 12, "too large")
+		studio.press("Settings")
+		studio.press("Forget my earlier playtests")
+		store:load()
+		equal(#store.playtests, 0)
+		finish(studio)
+	end)
+	test("integration", "a limit of the person is told when it was passed", function()
+		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+		edit.press("Settings")
+		typeBelow(edit, "Memory in MB", "450")
+		equal(typeBelow(edit, "Objects", "lots").Text, "", "that is no number")
+		equal(edit.modules.settings.plan.limits, { memory = 450 })
+		edit.press("Problems")
+		check(edit)
+		play(edit, function(studio) pass(studio, 90) end)
+		edit.openAll()
+		edit.find("Memory: up to 500 MB, and your limit is 450 MB.")
+		finish(edit)
+	end)
+	test("integration", "each finding of a measured playtest comes under the name of its check, and not in a calm game", function()
+		local function names(limits: any, run: (any) -> ()): string
+			local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+			edit.modules.settings:setPlan({ limits = limits })
+			check(edit)
+			play(edit, run)
+			local found = {}
+			for _, finding in edit.modules.session.findings do table.insert(found, finding.rule) end
+			finish(edit)
+			return table.concat(found, " ")
+		end
+		local function played(each: (any, number) -> ()): (any) -> ()
+			return function(studio)
+				addPlayer(studio, Vector3.new(1, 3, 1))
+				pass(studio, 160, function(second) each(studio, second) end)
+			end
+		end
+		local cases: { any } = {
+			{ "test-left-behind", {}, function(studio) respawn(studio, leaveSound(studio)) end, respawn },
+			{ "test-over-limit", { memory = 450 }, played(function() end), played(function(studio) studio.stats.total = 400 end) },
+		}
+		-- Only the player's side has frames, and knows whether somebody plays.
+		local function draw(slow: number, grows: number): (any) -> ()
+			return function(server)
+				addPlayer(server, Vector3.new(1, 3, 1))
+				local client = newStudio({ running = true, server = server, files = server.files, process = server.process, startsAt = server.now() })
+				startPlugin(client)
+				for second = 1, 120 do
+					local frame = if second > 60 and second <= 80 then slow else 0.02
+					for _ = 1, 1 / frame do client.services.RunService.Heartbeat.fire(frame) end
+					if second < 15 or grows > 0 then server.stats.total += 1 end
+					client.wait(1)
+					server.wait(1)
+				end
+				client.unloading.fire()
+			end
+		end
+		table.insert(cases, { "test-slow-frames", {}, draw(0.1, 0), draw(0.02, 0) })
+		table.insert(cases, { "test-keeps-growing", {}, draw(0.02, 1), draw(0.02, 0) })
+		for _, case in cases do
+			equal(names(case[2], case[3]), case[1])
+			equal(names(case[2], case[4]), "", case[1] .. " in a calm game")
+		end
 	end)
 	test("integration", "during a playtest, checking says to stop it first", function()
 		local studio = start(nil, onlyScript("print(1)"))
@@ -3427,6 +3828,20 @@ do
 		first.scriptFails("ServerScriptService.Main:1: error of the first")
 		second.scriptFails("ServerScriptService.Main:1: error of the second")
 	end
+	test("concurrency", "measured playtests of two windows stay apart", function()
+		local files = measuringFiles()
+		local first, second = start({ files = files, name = "One" }, onlyScript("print(1)")), start({ files = files, name = "Two" }, onlyScript("print(1)"))
+		check(first)
+		check(second)
+		playBoth(first, second, function(one, two)
+			respawn(one, leaveSound(one))
+			respawn(two)
+		end)
+		first.find("1 more Sound after each new character")
+		second.find("Your playtest was measured. Nothing stood out.")
+		finish(first)
+		finish(second)
+	end)
 	test("concurrency", "playtests in two windows at once each tell their own window", function()
 		local files = {}
 		local first, second = start({ files = files }, onlyScript("print(1)")), start({ files = files }, onlyScript("print(1)"))

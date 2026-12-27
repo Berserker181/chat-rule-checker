@@ -39,6 +39,9 @@ export type Actions = {
 	getSetting: (name: string) -> any,
 	setSetting: (name: string, value: any) -> (),
 	selectionOnly: (on: boolean) -> (),
+	getPlan: () -> any,
+	setPlan: (plan: any) -> (),
+	forgetPlaytests: () -> (),
 }
 -- `off` has the checks that are turned off, `views` the saved searches, and `note` a few words about this update.
 export type View = {
@@ -317,6 +320,8 @@ function Window.new(widget: any, cleaner: any, given: Actions)
 	local problems = pages.Problems.content
 	self.setOpenScript = problems.setOpenScript
 	self.setInside = problems.setInside
+	self.showPlaytest = problems.showPlaytest
+	self.showMeasuring = problems.showMeasuring
 	self.step = problems.step
 	function self.search()
 		self.go("Problems")

@@ -24,14 +24,18 @@ fn a_newer_change_stops_a_long_check_quickly() {
         Session::default().check(items.clone(), Vec::new(), Arc::default()).expect("nobody stopped it");
         started.elapsed()
     });
-    let whole = whole.min().expect("three of them");
+    let mut whole = whole.min().expect("three of them");
     let mut session = Session::default();
     // In the middle of reading, of learning, and of the checks, however quick this computer is.
     for percent in [1, 10, 20, 30, 40, 50, 60] {
-        let wait = whole * percent / 100;
-        // The quickest of some again. What the check itself still does takes as long every time, but a busy computer can
-        // also stop this program for a while, and then nobody is to blame.
-        let tries = (0..3).map(|round| {
+        // Up to a tenth of a second, a person doesn't notice that something still went on. A quick computer has to do
+        // better, so that this also finds a change for the worse there.
+        let limit = (whole / 10).clamp(Duration::from_millis(50), Duration::from_millis(100));
+        // One quick stop is enough. What the check itself still does takes as long every time, so if that is too much,
+        // all of them are slow. But a busy computer can also stop this program for a while, and nobody is to blame.
+        let mut tries = Vec::new();
+        for round in 0..10 {
+            let wait = whole * percent / 100;
             let budget = Arc::new(Budget::default());
             let stop = budget.clone();
             let clock = std::thread::spawn(move || {
@@ -40,15 +44,24 @@ fn a_newer_change_stops_a_long_check_quickly() {
                 Instant::now()
             });
             items[0].source = format!("{long}--{percent} {round}").into();
+            let started = Instant::now();
             let answer = session.check(items.clone(), Vec::new(), budget);
+            let all = started.elapsed();
             let took = clock.join().expect("a time").elapsed();
-            assert!(matches!(answer, Err(Stopped::Cancelled)), "it was over before {wait:?} of {whole:?}");
-            took
-        });
-        let tries: Vec<Duration> = tries.collect();
-        let took = tries.iter().min().expect("three of them");
-        assert!(*took < Duration::from_millis(50), "it went on for {tries:?} after {wait:?} of {whole:?}");
-        println!("stopped {tries:?} after it was told to, at {wait:?} of {whole:?}");
+            if matches!(answer, Err(Stopped::Cancelled)) {
+                tries.push(took);
+                if took < limit {
+                    break;
+                }
+            } else {
+                // The computer was busy when the whole check was measured, and now it was done before the stop.
+                whole = whole.min(all);
+            }
+        }
+        assert!(!tries.is_empty(), "at {percent}% of {whole:?}, it was never stopped");
+        let quickest = tries.iter().min().expect("one of them");
+        assert!(*quickest < limit, "at {percent}% of {whole:?}, it went on for {tries:?}, and {limit:?} are allowed");
+        println!("at {percent}% of {whole:?}, it went on for {tries:?}, and {limit:?} are allowed");
     }
     // What was stopped is done the next time.
     items[0].source = "while true do end".into();

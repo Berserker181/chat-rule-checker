@@ -63,3 +63,35 @@ do
 	end)
 	print(string.format("after an edit in 1 of 1,000 scripts, the page is right again after %.1f ms of work", time))
 end
+-- What measuring a playtest costs: the same 120 seconds with it and without it, ten times in turns. In each second 20
+-- objects come and go.
+do
+	local times, requests, bytes = { {}, {} } :: { any }, { 0, 0 }, { 0, 0 }
+	for round = 1, 20 do
+		local isMeasured = round % 2 == 0
+		local index = if isMeasured then 2 else 1
+		local studio = newStudio({ running = true, files = if isMeasured then { ChatRuleChecker_Settings = '{"measure":true}' } else {} })
+		studio.new("SpawnLocation", "Spawn", studio.services.Workspace, { Anchored = true })
+		for number = 1, 2000 do studio.new("Part", "Part" .. number, studio.services.Workspace) end
+		studio.answer = function(_, status, body, asked)
+			requests[index] += 1
+			bytes[index] += #asked
+			return status, body
+		end
+		startPlugin(studio)
+		studio.wait(1)
+		local before = os.clock()
+		for _ = 1, 120 do
+			for number = 1, 20 do studio.new("Part", "New" .. number, studio.services.Workspace):Destroy() end
+			for _ = 1, 60 do studio.services.RunService.Heartbeat.fire(1 / 60) end
+			studio.wait(1)
+		end
+		table.insert(times[index], (os.clock() - before) * 1000)
+		assert(#studio.errors == 0, studio.errors[1])
+		studio.unloading.fire()
+	end
+	for index, name in { "not measured", "measured" } do
+		table.sort(times[index])
+		print(string.format("playtest of 120 seconds, %s: %.1f ms of work in the middle (%.1f to %.1f), %d requests with %d KB", name, (times[index][5] + times[index][6]) / 2, times[index][1], times[index][10], requests[index] / 10, bytes[index] / 10240))
+	end
+end

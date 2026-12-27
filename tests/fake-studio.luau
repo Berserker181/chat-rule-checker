@@ -73,6 +73,7 @@ local CLASSES: { [string]: any } = {
 	Team = class({ TeamColor = { Number = 194 } }), Tool = class({ RequiresHandle = true }),
 	IntValue = class({ Value = 0 }), NumberValue = class({ Value = 0 }), StringValue = class({ Value = "" }), ObjectValue = class({ Value = false }),
 	Player = class({ Neutral = true, TeamColor = { Number = 194 }, Character = false }),
+	ParticleEmitter = class(), PointLight = class(),
 	ScreenGui = class({ Enabled = true }), BillboardGui = class({ Enabled = true }),
 	Frame = class(GUI), ScrollingFrame = class(GUI, { Active = true, ScrollBarThickness = 12, CanvasSize = "", CanvasPosition = newFlat(0, 0), AutomaticCanvasSize = "", ScrollingDirection = "", ScrollBarImageColor3 = "" }),
 	TextLabel = class(GUI, TEXT), TextButton = class(GUI, TEXT, { AutoButtonColor = true }),
@@ -92,7 +93,7 @@ local PARENTS = {
 	BasePart = { Part = true, WedgePart = true, MeshPart = true, UnionOperation = true, Seat = true, SpawnLocation = true },
 	GuiObject = { Frame = true, ScrollingFrame = true, TextLabel = true, TextButton = true, TextBox = true },
 }
-local EVENTS = { DescendantAdded = true, DescendantRemoving = true, Activated = true, MouseEnter = true, MouseLeave = true, MouseButton1Down = true, MouseButton1Up = true, Focused = true, FocusLost = true, InputChanged = true, Click = true, CharacterAdded = true, PlayerAdded = true, OnServerEvent = true }
+local EVENTS = { DescendantAdded = true, DescendantRemoving = true, Activated = true, MouseEnter = true, MouseLeave = true, MouseButton1Down = true, MouseButton1Up = true, Focused = true, FocusLost = true, InputChanged = true, Click = true, CharacterAdded = true, PlayerAdded = true, PlayerRemoving = true, OnServerEvent = true }
 
 -- Roblox's Random, but simple.
 local Random = { new = function(seed: number): any
@@ -217,6 +218,7 @@ local function newStudio(options: any?): any
 					if connection.Connected then task.spawn(connection.handler, ...) end
 				end
 			end,
+			count = function() return #handlers end,
 			close = function()
 				for _, connection in table.clone(handlers) do connection:Disconnect() end
 			end,
@@ -318,7 +320,16 @@ local function newStudio(options: any?): any
 	function methods.GetTags(self) return table.clone(inside[self].tags) end
 	function methods.AddTag(self, tag) table.insert(inside[self].tags, tag) end
 	function methods.GetAttribute(self, name) return inside[self].props["@" .. name] end
-	function methods.SetAttribute(self, name, value) studio.write(self, "@" .. name, value) end
+	function methods.SetAttribute(self, name, value)
+		studio.write(self, "@" .. name, value)
+		local event = inside[self].events["@" .. name]
+		if event then event.fire() end
+	end
+	function methods.GetAttributeChangedSignal(self, name)
+		local events = inside[self].events
+		events["@" .. name] = events["@" .. name] or signal()
+		return events["@" .. name]
+	end
 	function methods.CaptureFocus(self)
 		assert(self.ClassName == "TextBox")
 		studio.focus = self
@@ -451,6 +462,35 @@ local function newStudio(options: any?): any
 		end
 	end
 	studio.setRunning = function(on) set.running = on end
+	-- What Studio measures. A test changes `studio.stats`, and `missing` ones are refused.
+	studio.stats = { InstanceCount = 1000, PhysicsStepTime = 0.001, MovingPrimitivesCount = 30, ContactsCount = 10, DataSendKbps = 1, DataReceiveKbps = 1, SceneDrawcallCount = 200, SceneTriangleCount = 9000, HeartbeatTime = 0.004, MemoryTrackingEnabled = true, total = 500, tags = {} }
+	studio.statsRead = 0
+	services.Stats = setmetatable({
+		GetTotalMemoryUsageMb = function() studio.statsRead += 1 return studio.stats.total end,
+		GetMemoryUsageMbForTag = function(_, tag) return if studio.stats.MemoryTrackingEnabled then studio.stats.tags[tag.Name] or 5 else 0 end,
+	}, { __index = function(_, name)
+		studio.statsRead += 1
+		local value = studio.stats[name]
+		if value == nil then error(name .. " is not a valid member of Stats") end
+		return value
+	end })
+	services.UserInputService = { InputBegan = signal(), InputEnded = signal(), WindowFocused = signal(), WindowFocusReleased = signal() }
+	services.SceneAnalysisService = { GetUnparentedInstancesAsync = function()
+		if not studio.held then error("The current thread cannot call this") end
+		while studio.held == "never" do task.wait(1) end
+		return studio.held
+	end }
+	studio.profiling = 0
+	services.ScriptProfilerService = {
+		OnNewData = signal(),
+		ServerStart = function(_, rate) assert(rate >= 1 and rate <= 10000) studio.profiling += 1 end,
+		ServerStop = function() studio.profiling -= 1 end,
+		ServerRequestData = function()
+			if studio.profile == "refused" then error("no permission") end
+			services.ScriptProfilerService.OnNewData.fire(nil, studio.profile)
+		end,
+		DeserializeJSON = function(_, text) return Json.decode(text) end,
+	}
 	services.TextService = { GetTextBoundsAsync = function() return { X = 7, Y = 14 } end }
 	services.GuiService = { ReducedMotionEnabled = false }
 	-- Things are at their goal at once. `studio.moving` counts what would go on forever.
@@ -534,7 +574,7 @@ local function newStudio(options: any?): any
 			assert(path, "Studio would refuse this address")
 			table.insert(studio.requests, path)
 			local status, body = coroutine.yield("http", path, request.Body)
-			if not status then error("HttpError: ConnectFail") end
+			if not status or studio.losesAnswers then error("HttpError: ConnectFail") end
 			if studio.answer then status, body = studio.answer(path, status, body, request.Body) end
 			return { Success = status == 200, StatusCode = status, Body = body }
 		end,

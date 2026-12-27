@@ -115,6 +115,48 @@ do
 		studio.press("Tidy up ")
 		picture("20-tidy-up-" .. name, studio, 380, 1100)
 	end
+	-- A measured playtest: ten new characters, and each one leaves a sound behind.
+	for _, theme in { "Dark", "Light" } do
+		local name = string.lower(theme)
+		local studio = open(theme, 380, 900)
+		studio.press("Settings")
+		studio.press("Measure my playtests (new)")
+		picture("21-measure-settings-" .. name, studio, 380, 1750)
+		studio.press("Problems")
+		studio.press("Check my game")
+		studio.setEditMode(false)
+		studio.wait(2)
+		local playing = newStudio({ theme = theme, running = true, files = studio.files, process = studio.process, startsAt = studio.now() })
+		local s, new = playing.services, playing.new
+		new("SpawnLocation", "Spawn", s.Workspace, { Anchored = true })
+		startPlugin(playing)
+		playing.button.Click.fire()
+		playing.resize(380, 900)
+		local character = new("Model", "Player", s.Workspace)
+		new("Part", "HumanoidRootPart", character, { Position = Vector3.new(1, 3, 1) })
+		new("Humanoid", "Humanoid", character)
+		local player = new("Player", "Player", nil, { Character = character })
+		player.Parent = s.Players
+		s.Players.PlayerAdded.fire(player)
+		for second = 1, 160 do
+			if second % 15 == 0 then
+				player.CharacterAdded.fire(character)
+				new("Sound", "Boom", s.Workspace)
+				playing.stats.InstanceCount += 1
+			end
+			for _ = 1, 4 do
+				s.RunService.Heartbeat.fire(0.25)
+				playing.wait(0.25)
+			end
+		end
+		picture("22-measuring-" .. name, playing, 380, 500)
+		playing.wait(10)
+		playing.unloading.fire()
+		studio.setEditMode(true)
+		studio.wait(10)
+		studio.press("Show the numbers")
+		picture("23-measured-" .. name, studio, 380, 1500)
+	end
 	local large = open("Dark", 380, 900)
 	large.press("Settings")
 	large.press("Extra large")

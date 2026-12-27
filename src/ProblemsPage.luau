@@ -104,7 +104,10 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 
 	local advice = controls.area(page, 4, 0)
 
-	local searchArea = controls.area(page, 5, 8)
+	-- What the last playtest measured, or during a playtest what the person can do.
+	local playtestArea = controls.area(page, 5, 8)
+	playtestArea.Visible = false
+	local searchArea = controls.area(page, 6, 8)
 	local searchRow = Instance.new("Frame")
 	searchRow.BackgroundTransparency = 1
 	searchRow.Size = UDim2.fromScale(1, 0)
@@ -131,8 +134,8 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	local chips = controls.area(searchArea, 2, 6, true)
 	local more = controls.card(searchArea, 3, 8)
 	local count = controls.area(searchArea, 4, 14, true)
-	local results = controls.area(page, 6, 8)
-	local bottom = controls.area(page, 7, 6, true)
+	local results = controls.area(page, 7, 8)
+	local bottom = controls.area(page, 8, 6, true)
 	local ignoredButton = controls.quiet("", bottom, 1, actions.showIgnored)
 
 	local waitingToSearch = false
@@ -165,6 +168,9 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		end, if place.line then "Open the script at this line" else "Select it in the Explorer")
 		if finding.note then
 			controls.text(finding.note, area, 2)
+		end
+		if finding.measured then
+			controls.text(Report.measuredText(finding.measured), area, 3, "dim")
 		end
 		if finding.code then
 			controls.code(finding.code, area, 3)
@@ -636,9 +642,89 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		renderResults()
 	end
 
+	-- Playtests ----------------------------------------------------------------------------
+
+	local playtest: any = nil
+	local measuring: any = nil
+	local showsNumbers = false
+	local function renderPlaytest()
+		look.clear(playtestArea)
+		playtestArea.Visible = playtest ~= nil or measuring ~= nil
+		if measuring then
+			local card = controls.card(playtestArea, 1, 8)
+			controls.title("This playtest is measured", card, 1)
+			controls.text("Play for a few minutes, and leave the game alone for the last one. What was found is shown after you stop.", card, 2)
+			local row = controls.area(card, 3, 8, true)
+			controls.button("Mark", "main", row, 1, function()
+				measuring.mark("mark")
+				say("Marked. Do the same thing at least 5 times and press Mark after each, to see what it leaves behind.")
+			end, "Press this after each round, or after closing a window. What is left after each mark is compared.")
+			controls.button("Look what is still in memory", "button", row, 2, function()
+				say("Looking. The game can stand still for a moment.")
+				local problem = measuring.snapshot()
+				say(problem or "Done. Do it once more later: the difference shows which script holds more and more.", if problem then "warning" else "success")
+			end, "Asks Studio which scripts hold objects that aren't in the game any more")
+			controls.button("Measure scripts for 5 seconds", "button", row, 3, function()
+				say("Measuring the scripts of the server.")
+				local problem = measuring.profile()
+				say(problem or "Done. The slowest functions are shown after the playtest.", if problem then "warning" else "success")
+			end, "Shows which functions take the most time. That makes the game a little slower while it runs.")
+		end
+		if not playtest then
+			return
+		end
+		local card = controls.card(playtestArea, 2, 4)
+		controls.title(Report.playtestTitle(playtest), card, 1)
+		for index, line in Report.comparison(playtest) do
+			controls.text(line, card, 1 + index)
+		end
+		if #playtest.slow > 0 then
+			controls.title("Most time in scripts", card, 200, "text")
+			for index, slow in playtest.slow do
+				if slow.target and slow.line > 0 then
+					controls.link(Report.slowText(slow), card, 200 + index, function()
+						actions.open({ target = slow.target, line = slow.line })
+					end, "Open the script at this line")
+				else
+					controls.text(Report.slowText(slow), card, 200 + index)
+				end
+			end
+			controls.small("From samples, so short functions can be missing.", card, 300)
+		end
+		controls.quiet(if showsNumbers then "Hide the numbers" else "Show the numbers", card, 301, function()
+			showsNumbers = not showsNumbers
+			renderPlaytest()
+			controls.redraw(playtestArea)
+		end)
+		if showsNumbers then
+			for index, side in playtest.sides do
+				local area = controls.area(card, 301 + index, 2)
+				controls.title(string.upper(string.sub(side.name, 1, 1)) .. string.sub(side.name, 2), area, 1, "text")
+				for order, series in side.series do
+					controls.text(Report.seriesText(series), area, 1 + order, if series.answer == "not measured" then "dim" else nil)
+				end
+				if side.gap > 0 then
+					controls.text(`For {math.ceil(side.gap)} seconds nothing was heard, so something can be missing.`, area, 1000, "dim")
+				end
+			end
+			controls.small("Measured in Studio on this computer, which is no phone. Studio and its plugins use memory too.", card, 1000)
+		end
+	end
+	-- `new` is what the checker program made of the last playtest.
+	function self.showPlaytest(new: any)
+		playtest = new
+		renderPlaytest()
+	end
+	-- `tools` is what a playtest that runs now can do.
+	function self.showMeasuring(tools: any)
+		measuring = tools
+		renderPlaytest()
+	end
+
 	-- What the window can do with the page -------------------------------------------------
 
 	function render()
+		renderPlaytest()
 		local isEmpty = view == nil
 		welcome.Visible = isEmpty
 		for _, area in { top, advice, searchArea, results, bottom } do

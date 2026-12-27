@@ -225,6 +225,10 @@ end
 -- Returns whether it worked.
 local function openPlace(place: any): boolean
 	local target = place.target
+	if not target and place.finding and place.finding.measured then
+		window.say("This was measured for the whole game, so there is no single place to open.")
+		return false
+	end
 	if not target or (target ~= workspace and not target.Parent) then
 		window.say("That item isn't in the game any more. Check again to refresh the list.", "warning")
 		return false
@@ -318,7 +322,7 @@ local function details(): string
 		`Checker program: {if answers then "answers" else "doesn't answer. " .. tostring(problem)}`,
 		`Last check: {session.scripts} {if session.scripts == 1 then "script" else "scripts"}, {session.unread} not read, {Report.problems(session.findings)} problems, {fixes} with a fix`,
 		`List is up to date: {if session:isBehind() then "no" else "yes"}`,
-		`Settings: watch {settingsStore:get("watch")}, models {settingsStore:get("models")}, playtest {settingsStore:get("playtest")}, calculations {session.wishes.interpreter}, names {session.wishes.ways}, hints {session.wishes.hints}`,
+		`Settings: watch {settingsStore:get("watch")}, models {settingsStore:get("models")}, playtest {settingsStore:get("playtest")}, measure {settingsStore:get("measure")}, calculations {session.wishes.interpreter}, names {session.wishes.ways}, hints {session.wishes.hints}`,
 		`Last message: {if string.find(lastProblem, "^The checker program") or lastProblem == STOPPED or lastProblem == "none" then lastProblem else "another error"}`,
 	}, "\n")
 end
@@ -439,6 +443,15 @@ window = Window.new(widget, cleaner, {
 		selectionOnly = on
 		applySelection()
 	end,
+	getPlan = function()
+		return settingsStore.plan
+	end,
+	setPlan = function(plan)
+		settingsStore:setPlan(plan)
+	end,
+	forgetPlaytests = function()
+		settingsStore:forgetPlaytests()
+	end,
 })
 cleaner:listen(Selection.SelectionChanged, function()
 	if selectionOnly then
@@ -463,6 +476,9 @@ widget:GetPropertyChangedSignal("Enabled"):Connect(function()
 end)
 openButton:SetActive(widget.Enabled)
 
+-- What the person can do while a playtest is measured, in the copy of the plugin that runs in it.
+local measuring: any = nil
+
 -- Actions can get a key in Studio's shortcut settings.
 for id, action in {
 	Check = { "Check my game", "Check the whole game with Chat Rule Checker", function()
@@ -481,6 +497,11 @@ for id, action in {
 	end },
 	Redo = { "Redo fix", "Do the last undone fix of Chat Rule Checker again", function()
 		move(false)
+	end },
+	Mark = { "Mark this moment", "While Chat Rule Checker measures a playtest: a round ended, or a window was closed", function()
+		if measuring then
+			measuring.mark("mark")
+		end
 	end },
 	Previous = { "Previous problem", "Open the problem before this one", function()
 		window.step(-1)
@@ -533,8 +554,11 @@ local function inspectModel(root: Instance)
 end
 
 if RunService:IsRunning() then
-	if settingsStore:get("playtest") then
-		Playtest.watch(cleaner)
+	if settingsStore:get("playtest") or settingsStore:get("measure") then
+		measuring = Playtest.watch(cleaner, if settingsStore:get("measure") then { markOn = settingsStore.plan.markOn } else nil)
+		if measuring then
+			window.showMeasuring(measuring)
+		end
 	end
 else
 	local missed: { [Instance]: boolean } = {}
@@ -648,7 +672,7 @@ else
 	if found then
 		local started = os.time()
 		cleaner:listen(StudioTestService:GetPropertyChangedSignal("EditModeActive"), function()
-			if not settingsStore:get("playtest") then
+			if not settingsStore:get("playtest") and not settingsStore:get("measure") then
 				return
 			end
 			if not StudioTestService.EditModeActive then
@@ -656,12 +680,26 @@ else
 				return
 			end
 			task.wait(1) -- The last news may still be on its way.
-			local ok, answer, unclear = pcall(Program.reports)
+			-- Another window with this game can have had a playtest since.
+			settingsStore:loadPlaytests()
+			local ok, answer, left, unclear, playtest = pcall(Program.reports, settingsStore.plan.limits, settingsStore.playtests)
+			if not ok or #Playtest.since({ playtest }, started) == 0 then
+				playtest = nil
+			end
 			local events = if ok then Playtest.since(answer, started) else {}
+			if not settingsStore:get("playtest") then
+				-- Only the measurements were asked for.
+				for index = #events, 1, -1 do
+					if not events[index].measured then
+						table.remove(events, index)
+					end
+				end
+				left = {}
+			end
 			if ok and unclear > 0 then
 				window.say("Your playtest told something, but it could also be from another Studio window that is open. Close the other one and playtest again.", "warning")
 			end
-			if #events == 0 then
+			if #events == 0 and not playtest then
 				return
 			end
 			while busy do
@@ -673,7 +711,19 @@ else
 				end
 				session:setEvents(events, newBreather(SECONDS_PER_STEP))
 				widget.Enabled = true
-				show(`Your playtest had {#events} {if #events == 1 then "problem" else "problems"}.`, "warning")
+				if playtest then
+					settingsStore:keepPlaytest(playtest.summary)
+					for _, slow in playtest.slow do
+						slow.target = session:find(slow.script)
+					end
+					window.showPlaytest(playtest)
+				end
+				if #events == 0 then
+					show("Your playtest was measured. Nothing stood out.", "success")
+					return
+				end
+				local more = Playtest.leftText(left, started)
+				show(`Your playtest had {#events} {if #events == 1 then "problem" else "problems"}.{if more then " " .. more else ""}`, "warning")
 			end)
 		end)
 	end

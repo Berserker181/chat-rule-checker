@@ -1,0 +1,27 @@
+name: False alarm or missed problem
+description: The checker complains about good code, or doesn't see a problem.
+title: "Wrong result: "
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong?
+      options:
+        - It complains about code that is fine
+        - It missed a problem
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The lines of code
+      description: Only the few lines that show it. Issues are public, so leave out anything private.
+      render: lua
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did it say, and what did you expect?
+    validations:
+      required: true

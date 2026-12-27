@@ -37,6 +37,7 @@ mod number;
 pub mod parser;
 pub mod paths;
 pub mod picture;
+pub mod playtest;
 pub mod possible;
 pub mod proofs;
 mod registers;
