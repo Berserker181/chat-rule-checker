@@ -261,7 +261,7 @@ impl<'t> Finder<'t> {
                     | ExprKind::Group(_)
             ),
         };
-        if is_loose || slot.is_open && expr.is_multi() && self.single(expr).is_none() {
+        if is_loose || slot.is_open && expr.is_multi() {
             format!("({text})")
         } else {
             text.to_owned()
@@ -499,6 +499,8 @@ impl<'t> Finder<'t> {
                 {
                     _ if !is_plain => Err(None),
                     true => Err(Some(HAS_COMMENT.into())),
+                    // Luau's own functions give one value here, and need no parentheses for that.
+                    false if self.single(arg).is_some() => Ok(self.fit(arg, hold, Slot { is_open: false, ..slot })),
                     false => Ok(self.fit(arg, hold, slot)),
                 };
                 self.tell(Kind::Again, expr.span, new, |_| match name {
@@ -650,6 +652,13 @@ impl<'t> Finder<'t> {
         let turned = match &cond.ungrouped().kind {
             _ if first => Ok(self.fit(cond, Hold::Free, Slot { is_open: true, is_asked: false })),
             ExprKind::Binary(BinOp::Eq | BinOp::Ne, a, b) => self.turned(cond.span, cond, a, b, cond.ungrouped()),
+            ExprKind::Unary(UnOp::Not, inner)
+                if self.is_yes_or_no(inner)
+                    && (self.has_comment(cond.span.start, inner.span.start)
+                        || self.has_comment(inner.span.end, cond.span.end)) =>
+            {
+                Err(Some(HAS_COMMENT.into()))
+            }
             ExprKind::Unary(UnOp::Not, inner) if self.is_yes_or_no(inner) => {
                 Ok(self.fit(inner, Hold::Free, Slot { is_open: true, is_asked: false }))
             }

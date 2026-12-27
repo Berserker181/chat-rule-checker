@@ -227,6 +227,17 @@ async function agreement(name, stages, args = []) {
 
 const randomAgreement = (rounds, seed) => agreement(`random cases ${seed} to ${seed + rounds - 1} against official Luau`, ["random"], ["--seed", `${seed}`, "--rounds", `${rounds}`]);
 const randomPrograms = (rounds, seed) => agreement(`random programs ${seed} to ${seed + rounds - 1} against official Luau`, ["programs"], ["--seed", `${seed}`, "--rounds", `${rounds}`]);
+/** Random scripts before and after they were written in a simpler way: in our interpreter first, then in official Luau. */
+async function rewrites(rounds, seed) {
+	const folder = join(results, "rewrites");
+	mkdirSync(folder, { recursive: true });
+	const name = `${rounds} random scripts from ${seed}, written in a simpler way`;
+	if (!(await cargoTest(name, ["--test", "simpler_hold", "--", "--nocapture"], { env: { ROUNDS: `${rounds}`, SEED: `${seed}`, PAIRS: folder }, timeout: 5 * MINUTE + rounds * 50 }))) return;
+	const { problem, program } = await officialLuau();
+	if (problem) return note(`${name}, in official Luau`, "NOT RUN", problem);
+	await node(`${name}, in official Luau`, "tests/agreement/rewrites.mjs", ["--luau", program, folder], { timeout: 30 * MINUTE });
+}
+
 /** One program does as much as ten expressions. */
 const programsFor = (rounds) => Math.ceil(rounds / 10);
 
@@ -240,6 +251,7 @@ async function allAgreement() {
 	}
 	await randomAgreement(rounds, seed);
 	await randomPrograms(programsFor(rounds), seed);
+	await rewrites(Math.ceil(rounds / 100), seed);
 }
 
 /** The option `ulua`: its tests, and that the program doesn't have it unless somebody asks for it. */
@@ -543,6 +555,7 @@ async function random(rounds, seed) {
 	await sequences(Math.ceil(rounds / 60), seed);
 	await reality("what values can be in random scripts", "values_hold", Math.ceil(rounds / 6), seed);
 	await reality("what random functions can do", "effects", Math.ceil(rounds / 2), seed);
+	await reality("random scripts written in a simpler way", "simpler_hold", Math.ceil(rounds / 30), seed);
 	await clicks(Math.ceil(rounds / 10_000), seed);
 	await cargoTest("random changes in the labelled games", ["--test", "incremental", "random_changes_give"], { env: { ROUNDS: `${Math.ceil(rounds / 1000)}`, SEED: `${seed}` } });
 	await damaged("damaged scripts", rounds, seed);

@@ -114,6 +114,12 @@ fn the_same_function_twice() {
 
 #[test]
 fn the_same_on_both_sides() {
+    // One value stays one value, also where a call could give more.
+    becomes(
+        "local a, b = ...\nreturn if a then tonumber(b) else tonumber(b)",
+        Kind::SameSides,
+        "local a, b = ...\nreturn (tonumber(b))",
+    );
     becomes("local a = ...\nprint(a or a)", Kind::SameSides, "local a = ...\nprint(a)");
     becomes("local a, b = ...\nprint(if a then b else b)", Kind::SameSides, "local a, b = ...\nprint(b)");
     // It can give something else the second time, or do something.
@@ -197,6 +203,7 @@ fn three_in_each_other_are_done_one_after_the_other() {
 
 #[test]
 fn giving_back_an_answer() {
+    refused("local a, b = ...\nif not --[[ why ]] (a < b) then return false end\nreturn true", Kind::Answer, "comment");
     let f = |body: &str| format!("local function f(a, b)\n\t{body}\nend\nprint(f(1, 2))");
     let to = |old: &str, new: &str| becomes(&f(old), Kind::Answer, &f(new));
     to("if a == b then return true else return false end", "return a == b");
