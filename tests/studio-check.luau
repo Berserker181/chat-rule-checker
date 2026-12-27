@@ -8,8 +8,19 @@ if marker and RunService:IsRunning() then
 	if RunService:IsServer() then
 		task.delay(8, function()
 			-- The two buttons for a closer look, in the playtest that is measured.
+			local profiler: any = game:GetService("ScriptProfilerService" :: any)
+			local heard = measuring and profiler.OnNewData:Connect(function(_, text)
+				-- What Studio itself told, in case the step below fails.
+				local ok, data = pcall(profiler.DeserializeJSON, profiler, text)
+				for _, func in if ok and type(data) == "table" and type(data.Functions) == "table" then data.Functions else {} do
+					if string.find(tostring(func.Source), "Playtest.Busy", 1, true) then
+						print(`CRC RAW name {func.Name}, line {func.Line}, flags {func.Flags}, {func.TotalDuration} s`)
+					end
+				end
+			end)
 			local problem = measuring and (measuring.snapshot() or measuring.profile())
 			task.wait(if measuring then 3 else 0)
+			if heard then heard:Disconnect() end
 			StudioTestService:EndTest(problem or "done")
 		end)
 	end
@@ -1012,14 +1023,18 @@ elseif marker then
 			assert(onScreen("Your last playtest: "), "the panel doesn't show it")
 			settingsStore:forgetPlaytests()
 			assert(result == "done", tostring(result))
-			local share = 0
+			local shares = { [""] = 0, tooSlow = 0 }
 			for _, slow in shown.slow do
 				print(`CRC SLOW {math.round(slow.share * 100)}% {slow.name} {slow.script}:{slow.line}`)
-				if slow.name == "tooSlow" and slow.script == "ServerScriptService.Playtest.Busy" then share = slow.share end
+				if slow.script == "ServerScriptService.Playtest.Busy" then shares[slow.name] = slow.share end
 			end
-			-- It is the only one that does much. Other plugins on this computer are measured too.
-			assert(share > 0.5, `the slow function has {math.round(share * 100)}% of the time`)
-			return `{count} numbers, and the slow function has {math.round(share * 100)}% of the time`
+			-- No other script does much. Other plugins on this computer are measured too. What is outside of the functions of
+			-- this script calls all of them, and has no name.
+			local all, slowest = math.round(shares[""] * 100), math.round(shares.tooSlow * 100)
+			local words = `the busy script has {all}% of the time, and its slow function {slowest}%`
+			assert(all > 50 and slowest > 40 and slowest <= all, words)
+			assert(onScreen(`{all}%: outside of functions, ServerScriptService.Playtest.Busy`), "the panel doesn't say it")
+			return `{count} numbers; {words}`
 		end)
 		print("CRC LOOK")
 		task.wait(10) -- Time to take a picture of the panel.

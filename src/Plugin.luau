@@ -926,6 +926,7 @@ else
 					settingsStore:keepPlaytest(playtest.summary)
 					for _, slow in playtest.slow do
 						slow.target = session:find(slow.script)
+						slow.source = if slow.target then Scanner.read(slow.target) else nil
 					end
 					window.showPlaytest(playtest)
 				end

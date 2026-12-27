@@ -1399,7 +1399,7 @@ do
 			-- As the real Studio tells it: a function's time has that of the functions it calls in it. Only `Duration`, the
 			-- time of a node itself, adds up to all.
 			studio.profile = '{"Nodes":[{"TotalDuration":0.8,"Duration":0},{"TotalDuration":0.8,"Duration":0.2},{"TotalDuration":0.6,"Duration":0.6},{"TotalDuration":0.2,"Duration":0.2}],'
-				.. '"Functions":[{"Name":"Main","Line":0,"TotalDuration":0.8},{"Source":"ServerScriptService.Main","Line":7,"TotalDuration":0.8},'
+				.. '"Functions":[{"Name":"Main","Line":0,"TotalDuration":0.8},{"Source":"ServerScriptService.Main","Line":7,"TotalDuration":0.8},{"Source":"ServerScriptService.Main","Line":1,"TotalDuration":0.7},'
 				.. '{"Source":"ServerScriptService.Main","Name":"step","Line":2,"TotalDuration":0.6},{"Source":"user_X.rbxmx.Plugin","Name":"look","Line":3,"TotalDuration":0.2}]}'
 			studio.press("Measure scripts for 5 seconds", nil, 20)
 			studio.find("Done.")
@@ -1411,10 +1411,35 @@ do
 			equal(studio.profiling, 0, "after the end")
 		end)
 		edit.find("80%: a function without a name, ServerScriptService.Main, line 7")
+		edit.find("70%: outside of functions, ServerScriptService.Main")
+		equal(edit.sees("line 1"), false)
+		edit.find("Short functions can be counted in the one that calls them")
 		edit.press("60%: step, ServerScriptService.Main, line 2")
 		equal(edit.opened, "Main:2")
 		equal(edit.sees("user_X"), false)
 		finish(edit)
+	end)
+	test("unit", "what Studio gives no name is told as what it is", function()
+		-- Studio says the same of what is outside of all functions, and of a function without a name in line 1.
+		for source, words in {
+			["local a = 1\nlocal b = function() end"] = "90%: outside of functions, ServerScriptService.Main",
+			["local function step() end\nstep()"] = "90%: outside of functions, ServerScriptService.Main",
+			["return function<T>(a: T) end"] = "90%: outside of functions, or a function without a name, ServerScriptService.Main, line 1",
+			["return function() end"] = "90%: outside of functions, or a function without a name, ServerScriptService.Main, line 1",
+		} do
+			local edit = start({ files = measuringFiles() }, onlyScript(source))
+			check(edit)
+			play(edit, function(studio)
+				studio.button.Click.fire()
+				studio.profile = '{"Nodes":[{"Duration":0.9},{"Duration":0.1}],"Functions":[{"Source":"ServerScriptService.Main","Line":1,"Flags":0,"TotalDuration":0.9},{"Source":"ServerScriptService.Gone","Line":1,"Flags":0,"TotalDuration":0.1}]}'
+				studio.press("Measure scripts for 5 seconds", nil, 20)
+			end)
+			edit.find("10%: outside of functions, or a function without a name, ServerScriptService.Gone, line 1")
+			equal(edit.find(words).Text, words)
+			edit.press(words)
+			equal(edit.opened, "Main:1")
+			finish(edit)
+		end
 	end)
 	test("integration", "a script of a player is named by its original, without the player's name", function()
 		local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))

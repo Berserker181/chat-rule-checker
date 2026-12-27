@@ -637,7 +637,19 @@ function Report.seriesText(series: any): string
 end
 
 function Report.slowText(slow: any): string
-	return `{math.round(slow.share * 100)}%: {if slow.name ~= "" then slow.name else "a function without a name"}, {Paths.original(slow.script)}{if slow.line > 0 then `, line {slow.line}` else ""}`
+	local what, line = slow.name, if slow.line > 0 then `, line {slow.line}` else ""
+	if what == "" and slow.line == 1 then
+		-- Studio tells the same about what is outside of all functions and about a function without a name in line 1.
+		what = "outside of functions"
+		if slow.source and not string.find(string.match(slow.source, "^[^\n]*") :: string, "function%s*[%(<]") then
+			line = ""
+		else
+			what ..= ", or a function without a name"
+		end
+	elseif what == "" then
+		what = "a function without a name"
+	end
+	return `{math.round(slow.share * 100)}%: {what}, {Paths.original(slow.script)}{line}`
 end
 
 function Report.toText(findings, scripts: number, unread: number, gaps: { Gap }?): string

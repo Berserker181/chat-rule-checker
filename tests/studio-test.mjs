@@ -33,8 +33,9 @@ const scripts = process.argv[3] ? JSON.parse(readFileSync(process.argv[3], "utf8
 const items = Object.entries(scripts).map(([name, source]) => item(/^return [\w{]|\nreturn [\w{]/.test(source) ? "ModuleScript" : /LocalPlayer|:FireServer\(/.test(source) ? "LocalScript" : "Script", name, source));
 // Scripts that fail at the start of a playtest, and so many milliseconds later. Studio starts them before the plugin.
 const fails = (kind) => [0, 10, 50, 100, 500, 1000, 4000].map((time) => item(kind, `Fails${time}`, `${time ? `task.wait(${time / 1000})\n` : ""}local words = script:GetAttribute("Words")\nprint(words.Length)`)).join("\n");
-// What the two buttons for a closer look have to find: a slow function, and objects that a script holds.
-const busy = "local function tooSlow()\n\tlocal stop = os.clock() + 0.02\n\trepeat until os.clock() > stop\nend\nwhile true do\n\ttask.wait(0.1)\n\ttooSlow()\nend";
+// What the two buttons for a closer look have to find: a slow function, and objects that a script holds. Luau puts
+// `small` into the code that calls it, so Studio never tells its name. `tooSlow` is too long for that.
+const busy = "local limits = { 0.02, 0.005 }\nlocal function tooSlow(limit)\n\tlocal sum, start = 0, os.clock()\n\twhile os.clock() - start < limit do\n\t\tfor index = 1, 100 do sum += math.sqrt(index) end\n\tend\n\treturn sum\nend\nlocal function small()\n\tlocal stop = os.clock() + limits[2]\n\trepeat until os.clock() > stop\nend\nwhile true do\n\ttask.wait(0.1)\n\ttooSlow(limits[1])\n\tsmall()\nend";
 const holds = "local kept = {}\nfor index = 1, 20 do\n\tkept[index] = Instance.new('Part')\nend\ntask.wait(1000)\nprint(#kept)";
 const server = [items.join("\n"), item("Folder", "Playtest", "", item("Script", "Busy", busy) + item("Script", "Holds", holds) + fails("Script") + item("ModuleScript", "FailsInside", "local words = script:GetAttribute('Words')\nreturn words.Length") + item("Script", "Asks", "require(script.Parent.FailsInside)"))];
 const client = item("StarterPlayerScripts", "StarterPlayerScripts", "", fails("LocalScript"));

@@ -295,6 +295,8 @@ two players):
   name in its path.
 - `ScriptProfilerService` works for plugins. The data came while `ServerRequestData` was called, after `ServerStop`.
   `TotalDuration` of a function has the time of what it calls in it. `Duration` of all nodes adds up to all of it.
+- What is outside of all functions of a script has no `Name` there, and `Line` 1. A short local function isn't there at all:
+  Luau's compiler puts it into the code that calls it (`luau-compile --remarks -O2` says for which calls).
 - `GetMemoryUsageMbAllCategories` is refused.
 
 ### Which scripts run where

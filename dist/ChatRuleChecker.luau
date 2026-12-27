@@ -1008,7 +1008,19 @@ function Report.seriesText(series: any): string
 end
 
 function Report.slowText(slow: any): string
-	return `{math.round(slow.share * 100)}%: {if slow.name ~= "" then slow.name else "a function without a name"}, {Paths.original(slow.script)}{if slow.line > 0 then `, line {slow.line}` else ""}`
+	local what, line = slow.name, if slow.line > 0 then `, line {slow.line}` else ""
+	if what == "" and slow.line == 1 then
+		-- Studio tells the same about what is outside of all functions and about a function without a name in line 1.
+		what = "outside of functions"
+		if slow.source and not string.find(string.match(slow.source, "^[^\n]*") :: string, "function%s*[%(<]") then
+			line = ""
+		else
+			what ..= ", or a function without a name"
+		end
+	elseif what == "" then
+		what = "a function without a name"
+	end
+	return `{math.round(slow.share * 100)}%: {what}, {Paths.original(slow.script)}{line}`
 end
 
 function Report.toText(findings, scripts: number, unread: number, gaps: { Gap }?): string
@@ -6231,7 +6243,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 					controls.text(Report.slowText(slow), card, 200 + index)
 				end
 			end
-			controls.small("Each with the functions that it calls. From samples, so short ones can be missing.", card, 300)
+			controls.small("Each with the functions that it calls. Short functions can be counted in the one that calls them. From samples, so some can be missing.", card, 300)
 		end
 		controls.quiet(if showsNumbers then "Hide the numbers" else "Show the numbers", card, 301, function()
 			showsNumbers = not showsNumbers
@@ -8772,6 +8784,7 @@ else
 					settingsStore:keepPlaytest(playtest.summary)
 					for _, slow in playtest.slow do
 						slow.target = session:find(slow.script)
+						slow.source = if slow.target then Scanner.read(slow.target) else nil
 					end
 					window.showPlaytest(playtest)
 				end

@@ -2,7 +2,7 @@
 
 The version is in the plugin under **Help > Copy details for help**. Everything before 2.1.0 called itself 2.0.
 
-## 2.3.0 (2026-12-27)
+## 2.3.0 (December 2026)
 
 In short:
 

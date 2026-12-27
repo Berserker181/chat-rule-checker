@@ -739,7 +739,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 					controls.text(Report.slowText(slow), card, 200 + index)
 				end
 			end
-			controls.small("Each with the functions that it calls. From samples, so short ones can be missing.", card, 300)
+			controls.small("Each with the functions that it calls. Short functions can be counted in the one that calls them. From samples, so some can be missing.", card, 300)
 		end
 		controls.quiet(if showsNumbers then "Hide the numbers" else "Show the numbers", card, 301, function()
 			showsNumbers = not showsNumbers
