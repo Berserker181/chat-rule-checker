@@ -96,6 +96,10 @@ project file builds, checked with `sharp-luau game`: 93 of 123 (76%), and 88 of 
 say "Maybe", in 186 games. So it can't be compared with the first three. In the second and third together, files in a game
 had 110 of 129 (85%), the others 35 of 53 (66%). A new measurement should use this way.
 
+The fifth asks the same as the fourth, after `getfenv` and `setfenv` got a rule of their own: 97 of the 115 that don't say "Maybe"
+(84%, likely 77 to 90%) in 113 other games, and 100 of all 125 (80%). `hidden-code` had 10 of 11, before 10 of 16. Both are too few to
+prove that anything is better.
+
 `node tests/run.mjs accuracy` compares them with the targets (98% right, 95% found) in `accuracy.md`. A target
 is only met if the worst case of the 95% range reaches it, and a rule with too few judged warnings is "not measured".
 
