@@ -132,9 +132,10 @@ Studio's. It refuses to run while another checker runs.
 
 ### The downloads for a Mac and for Linux
 
-They aren't in Git. GitHub builds them after every push (`.github/workflows/downloads.yml`) and starts each one on its own
-system. The tests also start the app on a Mac with an Intel chip. A release publishes what it built and started itself. To
-do the same by hand, on a Mac or on Linux:
+They aren't in Git. `test.yml` builds them after every push and starts each one on its own system, the app on a Mac with
+an Intel chip. A release publishes those very files. Macs with an Apple chip are scarce at GitHub, so `apple-chip.yml`
+tries the app there each night, and on branches whose name starts with `apple-chip`. If it said "not acquired by Runner",
+nothing was tested. To do the same by hand, on a Mac or on Linux:
 
     node build-downloads.mjs
     node tests/exe-start.mjs
@@ -224,17 +225,18 @@ nothing about Studio.
 
 `.github/workflows/test.yml` runs `ci` on Linux and `full` on Windows and a Mac after each push, and starts the Windows
 program the way a person does. `night.yml` runs `overnight` for two hours each night, and `bench`. None of them have
-Studio.
+Studio. A Mac that says "not acquired by Runner" got no computer and tested nothing: choose "Re-run failed jobs".
 
 ## A new release
 
 1. Put the new version into `sharp-luau/Cargo.toml`, and write what's new in `CHANGELOG.md`. The plugin gets its version
    from there.
 2. `node build-exe.mjs`, then `node tests/run.mjs ci`, and the self-test in the real Studio if the plugin changed.
-3. Push it, and wait for the tests on GitHub.
+3. Push it, and wait until all tests on GitHub have passed on exactly that commit.
 4. Push a tag such as `v2.1.0` on that commit. `release.yml` starts the program on Windows once more and publishes the
-   release with its checksums, together with the downloads for a Mac and for Linux, which it builds and starts first. It
-   stops if one of them fails, or if the tag, the version, the text or the program don't belong together.
+   release with its checksums, together with the downloads for a Mac and for Linux that those tests built and started. It
+   stops if the tests of that commit haven't passed, or if the tag, the version, the text or the program don't belong
+   together.
 
 ## How Studio behaves
 
