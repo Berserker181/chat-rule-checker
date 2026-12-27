@@ -100,6 +100,10 @@ The fifth asks the same as the fourth, after `getfenv` and `setfenv` got a rule 
 (84%, likely 77 to 90%) in 113 other games, and 100 of all 125 (80%). `hidden-code` had 10 of 11, before 10 of 16. Both are too few to
 prove that anything is better.
 
+One of the 18 that counted as wrong there was right, as a second look showed: two modules had the same name, and the person judging
+had read the other one. The numbers stay as they were noted, because only the `failing-line` warnings were looked at again. So
+follow `require` to its module before calling such a warning wrong.
+
 `node tests/run.mjs accuracy` compares them with the targets (98% right, 95% found) in `accuracy.md`. A target
 is only met if the worst case of the 95% range reaches it, and a rule with too few judged warnings is "not measured".
 

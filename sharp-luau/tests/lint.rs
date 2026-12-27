@@ -16,7 +16,11 @@ const FINDS: &[(&str, Severity, &str)] = &[
     ("TypeMismatch", Error, "print(Vector3.new() + 1)"),
     ("TypeMismatch", Error, "print(1 < 'a')"),
     ("TypeMismatch", Error, "Instance.new('Part').Changed:Connect(function(name) print(name >= 3) end)"),
-    ("TypeMismatch", Error, "return function(x) if x:IsA('Model') then x.Changed:Connect(function(name) print(name >= 3) end) end end"),
+    (
+        "TypeMismatch",
+        Error,
+        "return function(x) if x:IsA('Model') then x.Changed:Connect(function(name) print(name >= 3) end) end end",
+    ),
     ("TypeMismatch", Error, "Instance.new('IntValue').Changed:Connect(function(new) print(new >= '3') end)"),
     ("TypeMismatch", Warning, "print(#'a' == 'a')"),
     ("UnknownGlobal", Error, "pritn('hi')"),
@@ -319,4 +323,15 @@ fn a_local_without_a_register_is_told() {
     );
     assert!(is_full(&format!("local function own(a, b)\n{}end\nown()\n", both(199, 0))).is_some());
     assert!(is_full(&format!("for _, v in f() do\n{}end\n", both(199, 0))).is_some());
+}
+
+#[test]
+fn every_library_with_the_name_is_proposed() {
+    let told = |source: &str| check(source.as_bytes())[0].message.clone();
+    assert_eq!(told("print(floor(1.5))"), "'floor' does not exist here: did you mean 'math.floor' or 'vector.floor'?");
+    assert_eq!(
+        told("print(create(1))"),
+        "'create' does not exist here: did you mean 'buffer.create', 'coroutine.create', 'table.create' or 'vector.create'?"
+    );
+    assert_eq!(told("print(lshift(1, 2))"), "'lshift' does not exist here: did you mean 'bit32.lshift'?");
 }

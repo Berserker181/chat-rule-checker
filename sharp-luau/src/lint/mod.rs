@@ -1181,19 +1181,25 @@ impl<'a> Linter<'a> {
     /// What somebody who wrote a name that nothing declares may have meant.
     fn explain<'n>(&'n self, name: &str, locals: impl Iterator<Item = &'n str>) -> String {
         let known = self.api.globals.iter().filter(|(_, old)| old.is_none()).map(|(name, _)| *name);
-        let library = self.api.libraries.iter().find(|(library, members)| {
-            !self.api.types.contains_key(*library) && members.contains_key(name) && name.len() > 2
-        });
         match closest(name, locals.chain(known).chain(self.assigned.iter().map(|name| &**name))) {
             Some(hint) => format!("did you mean '{hint}'?"),
             None if self.api.enums.contains_key(name) => format!("did you mean 'Enum.{name}'?"),
             None if self.api.types.get(name).is_some_and(|ty| ty.service) => {
                 format!("get the service with game:GetService(\"{name}\") first")
             }
-            None => match library {
-                Some((library, _)) => format!("did you mean '{library}.{name}'?"),
-                None => "nothing in this script sets it".into(),
-            },
+            None => {
+                let libraries = self.api.libraries.iter().filter(|(library, members)| {
+                    !self.api.types.contains_key(*library) && members.contains_key(name) && name.len() > 2
+                });
+                // Several can have the name, and they are in no order.
+                let mut fitting: Vec<_> = libraries.map(|(library, _)| format!("'{library}.{name}'")).collect();
+                fitting.sort_unstable();
+                match fitting.split_last() {
+                    Some((only, [])) => format!("did you mean {only}?"),
+                    Some((last, others)) => format!("did you mean {} or {last}?", others.join(", ")),
+                    None => "nothing in this script sets it".into(),
+                }
+            }
         }
     }
 }

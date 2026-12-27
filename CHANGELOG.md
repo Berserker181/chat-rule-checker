@@ -14,6 +14,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Corrected:** scrambled code is also shown in scripts with the name of a test, such as `Vaccine.spec`.
 - **Corrected:** when a NumberValue or something like it changes, `Changed` gives its new value. The checker took it for a text if it didn't know what kind of thing it was, and said that comparing it with a number fails.
 - **Corrected:** an own function called `loadstring`, as in `function Actions.loadstring()`, is no longer taken for hidden code.
+- **Corrected:** the advice for an unknown name that several of Luau's libraries have, such as `create`, was a different one each time. Now it names them all.
 
 ## 2.3.0 (December 2026)
 
