@@ -310,6 +310,18 @@ Before, `require(script.Parent.Config)` led to every script called Config. Now t
 - **It looks again after every change,** also when only a thing in the game got another name. It pauses between two names, before and after a check, so that Studio doesn't freeze.
 - **What it can't know:** things that a free model or a script in a package makes under a calculated name. So it is "likely", and says "right now".
 
+## What the checks know about how games are written (2026-12-27)
+
+These came from judging what the checker says about 60 public projects. Each has a case in `tests/accuracy/regressions/`.
+
+- **Files that aren't the game.** A script called `.spec` or `.test` only keeps the entries about hidden code and broken scripts (`Script::is_test`). A file that only declares types gets no hints about its names.
+- **Joints.** The joints of avatars change in 2027, others don't. So `feb-2027` needs a sign that it is about an avatar: a player's character, `Humanoid`, or a joint that only avatars have. Scripts made for R6 say so in their name.
+- **Names that choose.** `weaponName`, `skinId` or `slot` pick something that the game looks up. Such text is "maybe typed", never "typed".
+- **Staff.** A handler that begins with `if not isStaff(player) then return end`, where that function looks at a group, a rank or a fixed list of ids (`facts::STAFF`), isn't open to every player.
+- **Modules from outside.** `@lune/fs` is never a script of the game. `@shared/Config` is one only if a module with that end of its path exists.
+- **Objects of a class.** What `Cart.new()` gives has the functions of `Cart` and every name that is set anywhere in that module (`links::Module::objects`). That is only used if the class is a simple one: `Cart.__index = Cart`, no other class behind it, no names made while it runs. The variable must have one value, or be a table that only ever gets such objects.
+- **Endless loops** in `CharacterAdded` count as stacking only if no line in them needs a part of the old character, because that would end them with an error.
+
 ## The panel (2026-12-25)
 
 - **Studio's colours, not ours.** Surfaces, lines and text are mixed from the theme's own background and text colours, and repainted when the theme changes. Text is moved towards black or white until it has a contrast of at least 4.5 to 1.

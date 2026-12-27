@@ -408,6 +408,14 @@ fn compare<'a>(p: &Parsed<'a>, func: &Func, index: At, all: &mut Checked<'a>) {
             all.mark(name, bits, index);
         }
     }
+    // "if bet < 50 then return end" stops the negative ones too. Which side is the good one is worked out later.
+    let is_least = |at: At| {
+        util::number(p.value(at)).is_some_and(|number| p.kind(at) == Some(Kind::Number) && number > 1.0)
+            || p.is_name(at) && p.code(at).to_ascii_lowercase().starts_with("min")
+    };
+    if !is_equal && is_least(index + 1) {
+        all.mark(left, HAS_SIGN, index);
+    }
 }
 
 /// Does the code do something else when this call says no, as in: if not isPrice(price) then return end

@@ -267,6 +267,40 @@ fn is_object_field(name: &str) -> bool {
 fn names_text(key: &str) -> bool {
     has(key, util::TEXT)
 }
+/// Does the name say that it picks one of the things that the game has, such as skinId, slot or weaponName? A hacker can
+/// send any text there too, but the game looks it up, and nobody types it.
+pub fn names_choice(name: &str) -> bool {
+    let start = |at: usize| name[..at].rfind(|c: char| c == '_').map_or(0, |found| found + 1);
+    let is_capital = |at: usize| name.as_bytes()[at].is_ascii_uppercase();
+    // The last word of weaponName, WEAPON_NAME or weapon_name, and what is in front of it.
+    let word_before = |end: usize| {
+        let trimmed = name[..end].trim_end_matches('_').len();
+        let mut at = trimmed;
+        while at > start(trimmed) && !(at < trimmed && is_capital(at) && !(at > 0 && is_capital(at - 1))) {
+            at -= 1;
+        }
+        (at, name[at..trimmed].to_ascii_lowercase())
+    };
+    if !name.is_ascii() {
+        return false;
+    }
+    let (at, last) = word_before(name.len());
+    if CHOICES.contains(&&*last) {
+        return true;
+    }
+    last == "name" && THINGS.contains(&&*word_before(at).1)
+}
+/// Words for which one of a list is meant.
+const CHOICES: &[&str] = &[
+    "id", "ids", "uid", "uuid", "guid", "key", "kind", "slot", "type", "index", "action", "mode", "category", "rarity",
+    "enum", "code", "hash", "event", "command",
+];
+/// Things that have a name in the game which nobody types.
+const THINGS: &[&str] = &[
+    "item", "type", "crate", "box", "skin", "map", "tool", "weapon", "gun", "slot", "class", "stat", "level", "zone",
+    "emote", "animation", "category", "ability", "skill", "product", "remote", "event", "asset", "model", "sound",
+];
+
 pub fn getter_key(name: Option<&str>, method: Option<&str>) -> Key {
     format!("(){}.{}", name.unwrap_or(""), method.unwrap_or("")).into()
 }
@@ -362,6 +396,7 @@ pub fn trace<'a>(
         if !matches!(sort, Sort::Other) && !player_like(name.text) {
             let text = match sort {
                 Sort::Number => Text::No,
+                Sort::Text if names_choice(name.text) => Text::Maybe,
                 Sort::Text => Text::Yes,
                 _ if has(name.text, util::TEXT) => Text::Yes,
                 _ => Text::Maybe,
@@ -369,8 +404,8 @@ pub fn trace<'a>(
             let known = Known {
                 text,
                 given: text,
-                amount: text != Text::Yes,
-                counts: text != Text::Yes,
+                amount: text != Text::Yes && !matches!(sort, Sort::Text),
+                counts: text != Text::Yes && !matches!(sort, Sort::Text),
                 params: bit(position),
                 names: vec![name],
                 ..Known::default()
@@ -658,7 +693,7 @@ impl<'a> Tracer<'_, 'a> {
             return None;
         }
         let mut result = Known::default();
-        let (mut joins, mut filtered, mut any) = (false, false, false);
+        let (mut joins, mut says_text, mut filtered, mut any) = (false, false, false, false);
         // In "{ seller = player, blurb = text }" only blurb is what the player sent.
         let mut parts: Vec<&'a str> = Vec::new();
         let opening = if p.code(first) == "{" {
@@ -722,7 +757,8 @@ impl<'a> Tracer<'_, 'a> {
             let outer = if index < asks_until { &asks } else { outer };
             let Some(used) = self.use_of(index, (first, last), outer) else { continue };
             any = true;
-            let Used { known, key, text, amount, field, is_indexed, sent, proven: so } = used;
+            let Used { known, key, text, amount, field, is_indexed, sent, proven: so, is_choice } = used;
+            says_text |= text != Text::No && !is_choice;
             if text != Text::No {
                 proven = Some(match proven {
                     None => so,
@@ -814,7 +850,7 @@ impl<'a> Tracer<'_, 'a> {
         if filtered {
             (result.text, result.given) = (Text::No, Text::No);
             (result.amount, result.counts) = (false, false);
-        } else if result.text != Text::No && joins {
+        } else if result.text != Text::No && joins && says_text {
             result.text = Text::Yes;
             result.given = if result.given == Text::No { Text::No } else { Text::Yes };
         }
@@ -999,7 +1035,11 @@ impl<'a> Tracer<'_, 'a> {
             return None;
         }
         let mut text = known.text;
-        if let (Text::Maybe, Some(field)) = (text, field) {
+        let is_choice = names_choice(field.unwrap_or(value)) || names_choice(last_field);
+        if is_choice && text == Text::Yes {
+            text = Text::Maybe;
+        }
+        if let (Text::Maybe, Some(field), false) = (text, field, is_choice) {
             if is_object_field(last_field) && self.checked.type_of(p.name(index), value) != "table" {
                 text = Text::No;
             } else if has(field, util::TEXT) || has(last_field, util::TEXT) {
@@ -1009,7 +1049,7 @@ impl<'a> Tracer<'_, 'a> {
         if self.checked.has_types() {
             let path: String = (index..=cursor).map(|at| p.value(at)).collect();
             match self.checked.type_of(p.name(index), &path) {
-                "string" if text != Text::No => text = Text::Yes,
+                "string" if text != Text::No && !is_choice => text = Text::Yes,
                 "number" | "boolean" => text = Text::No,
                 _ => {}
             }
@@ -1054,7 +1094,7 @@ impl<'a> Tracer<'_, 'a> {
         } else if text != Text::No && outer.is_text {
             text = Text::Yes;
         }
-        Some(Used { known, key, text, amount, field, is_indexed, sent, proven })
+        Some(Used { known, key, text, amount, field, is_indexed, sent, proven, is_choice })
     }
 
     // What happens to the values ----------------------------------------------------------------
@@ -1383,7 +1423,9 @@ impl<'a> Tracer<'_, 'a> {
         if let Some(known) = &known {
             if matches!(value, "=" | "..=") {
                 if name == "Text" && known.text != Text::No
-                    || matches!(name, "Value" | "DisplayName") && known.text == Text::Yes
+                    || name == "Name" && known.text == Text::Yes && self.is_team(target - 2)
+                    || name == "DisplayName" && known.text == Text::Yes
+                    || name == "Value" && known.text == Text::Yes && !self.is_in_script(target)
                 {
                     self.show(index, known);
                 } else {
@@ -1414,6 +1456,29 @@ impl<'a> Tracer<'_, 'a> {
                 self.found.items.push(Harmed { index, picked: picked.unwrap_or_default(), key });
             }
         }
+    }
+
+    /// "script.Title.Value": nobody else sees what is in a script, unless it is read there.
+    fn is_in_script(&self, target: At) -> bool {
+        let first = self.p.path_start(target);
+        self.p.code(first) == "script" && self.p.code(first + 2) != "Parent"
+    }
+
+    /// Is this a team? The player list shows everybody its name: player.Team, game:GetService("Teams").Red
+    fn is_team(&self, index: At) -> bool {
+        let p = self.p;
+        if p.code(index) == "Team" && p.is_part(index) && super::util::is_player_name(p.code(index - 2)) {
+            return true;
+        }
+        let end = p.open_of(index).filter(|_| p.code(index) == "]").map_or(index, |open| open - 1);
+        let first = p.path_start(end);
+        let is_service = |at: At| match p.code(at) {
+            "Teams" => p.is_part(at) && at == first + 2 && p.code(first) == "game",
+            ")" => p.text(at - 1) == Some("Teams") && p.code(at - 3) == "GetService",
+            _ => p.paths.get(p.name(at)) == Some(&"Teams") && at == first,
+        };
+        let last = if end == index { index.saturating_sub(2) } else { end };
+        (first..=last).any(is_service)
     }
 
     /// "self.fields[key] = value" puts it in a table that was made here.
@@ -1704,7 +1769,9 @@ impl<'a> Tracer<'_, 'a> {
                         None
                     }
                 });
-                self.found.kicks.push(Harmed { index, picked: picked.unwrap_or_default(), key: None });
+                if let Some(picked) = picked {
+                    self.found.kicks.push(Harmed { index, picked, key: None });
+                }
             }
             "TakeDamage" => {
                 if let Some(picked) = self.is_chosen(index - 2) {
@@ -1734,10 +1801,13 @@ impl<'a> Tracer<'_, 'a> {
         let value = p.code(index);
         let first = usize::from(value != "FireAllClients");
         // Sending a player's own text back to them is fine.
-        let to_self = value == "FireClient"
-            && arguments
-                .first()
-                .is_some_and(|range| range.first == range.last && p.name(range.first) == func.param_name(1));
+        // A helper such as "reply(remote, player, text)" gets that player from the one who calls it.
+        let is_self = |range: &Range| {
+            let name = p.name(range.first);
+            range.first == range.last
+                && (name == func.param_name(1) || player_like(name.text) && func.has_param(name).is_some())
+        };
+        let to_self = value == "FireClient" && arguments.first().is_some_and(is_self);
         // What goes through a remote called "chat" is almost certainly text, whatever its name.
         let is_chat =
             value != "SetAttribute" && p.is_name(index - 2) && has_any(p.code(index - 2), &["chat", "message"]);
@@ -1778,6 +1848,8 @@ struct Used<'a> {
     is_indexed: bool,
     sent: bool,
     proven: Option<Proven<'a>>,
+    /// Going by its name, it only says which of the game's things is meant.
+    is_choice: bool,
 }
 
 /// The record of a function in the script that is being read.

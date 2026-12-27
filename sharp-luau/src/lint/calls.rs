@@ -405,7 +405,12 @@ impl Linter<'_> {
         }
         match self.infer(object) {
             Type::Object(ty, _) => {
-                if self.api.member(ty, name).is_some_and(|member| member.is_method()) {
+                // "Player.Move(player, direction)" gives the object itself.
+                let gives_object = args.first().is_some_and(|first| match self.infer(first) {
+                    Type::Object(first, _) => self.api.types[first].is_class,
+                    first => first == Type::Unknown,
+                });
+                if !gives_object && self.api.member(ty, name).is_some_and(|member| member.is_method()) {
                     let message = format!("'{name}' is a method, so it has to be called with a colon: ':{name}(...)'");
                     self.error("MethodCall", span, message);
                 }

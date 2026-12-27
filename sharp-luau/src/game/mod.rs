@@ -52,7 +52,7 @@ use given::{Giver, Linked, Look, Slot};
 use learn::Learned;
 use parse::Parsed;
 use places::{Aims, Places};
-use rules::{rule, Rule};
+use rules::{rule, Label, Rule};
 use side::Runs;
 use timings::Part;
 use util::{Map, Set};
@@ -77,6 +77,20 @@ pub struct Script<'a> {
     pub source: &'a str,
     /// Where and whether it runs. The default says nothing, for scripts that aren't in a game.
     pub runs: Runs,
+}
+
+impl Script<'_> {
+    /// Is this a test for a tool such as TestEZ or Jest, going by the ending that they look for? It never runs for
+    /// players, wants some errors, and uses names that the tool sets.
+    fn is_test(&self) -> bool {
+        let is_one = |name: &str| [".spec", ".test", "_spec", "_test"].iter().any(|end| name.ends_with(end));
+        self.path.or(self.name).is_some_and(is_one)
+    }
+    /// Does the name say that it is only for R6 avatars, as in "R6Ragdoll"? Their joints stay as they are.
+    fn is_for_r6(&self) -> bool {
+        let name = self.path.or(self.name).and_then(|path| path.rsplit('.').next()).unwrap_or_default();
+        name.contains("R6") && !name.contains("R15")
+    }
 }
 
 /// A place that a problem goes through.
@@ -460,6 +474,12 @@ fn check_one<'a>(
         if mistake.rule == "broken-script" {
             break; // One mistake often causes more of these further down.
         }
+    }
+    if scripts[index].is_for_r6() {
+        found.retain(|finding| finding.rule.name != "feb-2027");
+    }
+    if scripts[index].is_test() {
+        found.retain(|finding| finding.rule.label == Label::Hidden || finding.rule.name == "broken-script");
     }
     found
 }

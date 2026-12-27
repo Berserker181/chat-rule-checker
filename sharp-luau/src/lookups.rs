@@ -247,7 +247,7 @@ impl<'t> Reader<'t> {
         let is_fixed = match base {
             Base::Game => steps.first().is_some_and(|place| PLACES.contains(&&*place.name)) && steps.len() > 1,
             Base::Script => true,
-            Base::Unknown => false,
+            Base::Alias | Base::Unknown => false,
         };
         if is_fixed && steps.len() > before {
             self.found.paths.push(Path { base, steps, before, line: lines.line(place.0) });

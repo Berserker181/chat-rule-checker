@@ -80,6 +80,14 @@ impl<'a> Checking<'_, 'a> {
 
     fn is_guarded(&self, guards: &Guards, index: At) -> bool {
         let (p, world) = (self.p, self.world());
+        // The command tool Cmdr runs these modules inside xpcall: return function(context, ...)
+        let is_command = |number: &usize| {
+            let func = &p.functions[*number];
+            func.param(1) == "context" && p.code(func.start - 1) == "return"
+        };
+        if p.module.is_some_and(|name| name.ends_with("Server")) && p.around(index).any(|number| is_command(&number)) {
+            return true;
+        }
         p.around(index).any(|number| guards.functions.contains(&number) || world.is_protected(own(number)))
     }
 
@@ -111,6 +119,28 @@ impl<'a> Checking<'_, 'a> {
         !(from..=last).any(|at| p.code(at) == p.code(ok))
     }
 
+    /// "if not ok then warn(problem) end" is all that happens after a failed load, and the script saves later. Gives the
+    /// place of that "if".
+    fn only_tells(&self, ok: At, from: At, inside: At) -> Option<At> {
+        let p = self.p;
+        let last = p.enclosing(inside).map_or(p.size(), |func| func.last);
+        let mut all = (from..=last).filter(|at| p.name(*at) == p.name(ok) && p.is_name(*at) && !p.is_part(*at));
+        let (at, None) = (all.next()?, all.next()) else { return None };
+        if (p.code(at - 2), p.code(at - 1), p.code(at + 1)) != ("if", "not", "then") {
+            return None;
+        }
+        let mut next = at + 2;
+        while matches!(p.code(next), "warn" | "print") && p.code(next + 1) == "(" {
+            next = p.end_of(next + 1) + 1;
+        }
+        let saves = |at: At| matches!(p.code(at), "SetAsync" | "UpdateAsync");
+        // A save inside the same pcall is skipped too. And somebody has to use what was loaded.
+        let is_safe = (inside..=from).any(saves);
+        let is_used = (inside..=from).any(|at| p.code(at) == "=")
+            || (next..=last).any(|at| p.is_name(at) && p.name(at) == p.name(ok + 2));
+        (is_used && next > at + 2 && p.code(next) == "end" && !is_safe && (1..=p.size()).any(saves)).then_some(at - 2)
+    }
+
     /// Does the name at `index` only get a value there, as in "local ok, data" or "ok, data = ..."?
     fn is_set_at(&self, index: At) -> bool {
         let p = self.p;
@@ -134,9 +164,15 @@ impl<'a> Checking<'_, 'a> {
             && p.is_name(back - 2)
             && p.code(back - 3) == ","
             && p.is_name(back - 4)
-            && self.is_ignored(back - 4, close, back)
         {
-            self.report(Problem::new("ignored-load-error", p.line(back)));
+            if self.is_ignored(back - 4, close, back) {
+                self.report(Problem::new("ignored-load-error", p.line(back)));
+            } else if let Some(told) = self.only_tells(back - 4, close, back) {
+                let why = "After a failed load this only writes a message and goes on. The player starts from zero, and \
+                           saving then wipes their real progress.";
+                let problem = Problem::new("ignored-load-error", p.line(told));
+                self.report(Problem { why: Some(why.into()), ..problem });
+            }
         }
     }
 
@@ -372,6 +408,8 @@ impl<'a> Checking<'_, 'a> {
                 if is_stuck && self.loop_kind(index) == Some(Kind::Freezes) {
                     let after = if value == "while" { self.body_of(index) } else { index };
                     self.report_freeze(index, after);
+                } else if is_stuck {
+                    self.check_endless(index);
                 }
             } else if p.code(index - 1) != "." || p.code(index + 1) != ":" {
                 continue;
@@ -384,6 +422,28 @@ impl<'a> Checking<'_, 'a> {
             }
         }
     }
+    /// A loop without an end that starts with every new character. An error ends it too: "character.Head" is gone with
+    /// the old character.
+    fn check_endless(&mut self, index: At) {
+        let p = self.p;
+        let Some(func) = p.enclosing(index) else { return };
+        let event = p.code(func.start - 4);
+        if p.code(func.start - 1) != "(" || !matches!(event, "CharacterAdded" | "CharacterAppearanceLoaded") {
+            return;
+        }
+        let character = func.param(1);
+        let last = p.flow.loop_at(p.place_of(index)).map_or(func.last, |one| p.last_before(one.end));
+        let can_fail = |at: At| {
+            p.code(at) == character
+                && p.code(at + 1) == "."
+                && !matches!(p.code(at + 2), "Parent" | "Name" | "PrimaryPart" | "Archivable" | "WorldPivot")
+        };
+        if !character.is_empty() && !(index..=last).any(can_fail) {
+            let todo = "End the loop when the character is gone, for example with: while character.Parent do";
+            self.report(Problem { todo: Some(todo.into()), ..Problem::new("stacking-loop", p.line(index)) });
+        }
+    }
+
     fn report_freeze(&mut self, index: At, after: At) {
         let edits = vec![self.insert_after(after, " task.wait()".into())];
         self.report(Problem { edits, ..Problem::new("freezing-loop", self.p.line(index)) });
@@ -498,10 +558,17 @@ impl<'a> Checking<'_, 'a> {
                         }
                     }
                 }
-                "InvokeClient" if p.code(index - 1) == ":" && p.code(index + 1) == "(" => {
+                "InvokeClient"
+                    if p.code(index - 1) == ":" && p.code(index + 1) == "(" && !self.is_own_invoke(index) =>
+                {
                     self.report(Problem::new("invoke-client", p.line(index)));
                 }
-                "PromptProductPurchaseFinished" if p.code(index + 1) == ":" && p.code(index + 3) == "(" => {
+                // On the player's device it only shows something. Giving is up to the server.
+                "PromptProductPurchaseFinished"
+                    if p.code(index + 1) == ":"
+                        && p.code(index + 3) == "("
+                        && !p.mentions.contains("LocalPlayer") =>
+                {
                     if let Some(func) = p.function_here(index + 4).map(|func| &p.functions[func]) {
                         let gives = |at: At| p.is_name(at) && (p.code(at) == "Clone" || is_money(p.code(at)));
                         if (func.first..=func.last).any(gives) {

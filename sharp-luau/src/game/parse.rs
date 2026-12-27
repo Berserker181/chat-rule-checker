@@ -188,6 +188,8 @@ pub struct Parsed<'a> {
     /// Which module each "local X = require(...)" name stands for, and which one made each object.
     pub aliases: Names<'a, Target<'a>>,
     made_by: Names<'a, Target<'a>>,
+    /// The same for the names of tables that only hold such objects: "carts[player] = Cart.new(player)".
+    made_in: Names<'a, Target<'a>>,
     /// The names of what is taken out of a module: "local Shop = All.Shop".
     taken: Names<'a, Target<'a>>,
     pub loop_names: Names<'a, ()>,
@@ -713,6 +715,7 @@ impl<'a> Parsed<'a> {
             paths: Names::default(),
             aliases: Names::default(),
             made_by: Names::default(),
+            made_in: Names::default(),
             taken: Names::default(),
             loop_names: Names::default(),
             loop_table: Names::default(),
@@ -1126,6 +1129,40 @@ impl<'a> Parsed<'a> {
         });
         // local pet = Pet.new(...)
         self.made_by = self.assigned.filter_map(|range| self.made_at(*range));
+        let mut others: Set<Name> = Set::default();
+        for index in 1..=self.size() {
+            // carts[player] = Cart.new(player), but carts.first = 5 can be anything.
+            let holder = match (self.code(index), self.code(index - 1), self.open_of(index - 1)) {
+                ("=", "]", Some(open)) if self.is_name(open - 1) && !self.is_part(open - 1) => open - 1,
+                ("=", _, _) if self.is_part(index - 1) && self.is_name(index - 3) && !self.is_part(index - 3) => {
+                    index - 3
+                }
+                _ => continue,
+            };
+            let (name, value) = (self.name(holder), self.first_value(index + 1, self.size()));
+            if name.variable == 0 || value.is_some_and(|value| self.single(value) == "nil") {
+                continue;
+            }
+            match value.and_then(|value| self.made_at(value)).filter(|_| self.code(index - 1) == "]") {
+                Some(made) if self.made_in.get(name).is_none_or(|other| *other == made) => {
+                    self.made_in.insert(name, made);
+                }
+                _ => _ = others.insert(name),
+            }
+        }
+        others.into_iter().for_each(|name| self.made_in.remove(name));
+    }
+
+    /// The object that a call at `index` belongs to, if it surely is what a function of a module made: "cart:put()" and
+    /// "carts[player]:put()".
+    pub fn object_at(&self, index: At) -> Option<Target<'a>> {
+        let owner = self.receiver_of(index).filter(|owner| owner.variable > 0)?;
+        let is_only = |at: At| self.name(at) == owner && self.is_name(at) && !self.is_part(at);
+        match self.code(index - 2) {
+            "]" => self.made_in.get(owner).filter(|_| self.open_of(index - 2).is_some_and(|open| is_only(open - 1))),
+            _ => self.made_by.get(owner).filter(|_| is_only(index - 2)),
+        }
+        .copied()
     }
 
     /// What a function of a module makes in "Pet.new(...)" or "All.Pet.new(...)".
@@ -1239,6 +1276,7 @@ impl<'a> Parsed<'a> {
             return (self.itself(), last);
         }
         let name = match self.text(last) {
+            Some(path) if crate::ways::is_foreign(path) => None,
             Some(path) => after_slash(path),
             None => self.name_ending(last),
         };
@@ -1764,6 +1802,27 @@ impl<'a> Parsed<'a> {
         !(func.first..=index).any(|at| self.code(at) == "=" && self.code(at + 1) == "true")
     }
 
+    /// "last[player] = os.clock()", and nothing in this function reads "last".
+    fn only_notes_time(&self, func: &Func, clock: At) -> bool {
+        let first = self.path_start(clock);
+        let target = first - 2;
+        if self.code(first - 1) != "=" || !self.starts_statement(self.end_of(clock + 1) + 1) {
+            return false;
+        }
+        let holder = match self.open_of(target).filter(|_| self.code(target) == "]") {
+            Some(open) => self.path_start(open - 1),
+            None => self.path_start(target),
+        };
+        let is_changed_only = self.starts_statement(holder) && holder < target;
+        let last = match self.open_of(target).filter(|_| self.code(target) == "]") {
+            Some(open) => open - 1,
+            None => target,
+        };
+        // The last name before the brackets: "TextGuard.last[player]" is about "last".
+        let name = self.code(last);
+        is_changed_only && (func.first..=func.last).filter(|at| self.code(*at) == name).count() == 1
+    }
+
     fn find_facts(&self, file: &mut File<'a>) {
         let remote_uses = file.hears_players.then(|| self.remote_uses());
         for (number, func) in self.real_functions().iter().enumerate() {
@@ -1778,7 +1837,10 @@ impl<'a> Parsed<'a> {
                 if is_filter_name(name) {
                     record.own |= facts::FILTERS;
                 }
-                if self.has(index, util::LIMIT) || is_clock(name) && is_call || name == "DateTime" {
+                if self.has(index, util::LIMIT)
+                    || is_clock(name) && is_call && !self.only_notes_time(func, index)
+                    || name == "DateTime"
+                {
                     record.own |= facts::LIMITS;
                     file.limited = true;
                 }
@@ -1810,6 +1872,16 @@ impl<'a> Parsed<'a> {
                 };
                 if self.has(index, util::ADMIN) || is_role() || name == "UserId" && self.checks_who(func, index) {
                     record.own |= facts::ADMIN;
+                }
+                let is_listed = || {
+                    let is_known = |at: At| self.kind(at) == Some(Kind::Number) || self.code(at + 2) == "CreatorId";
+                    let fixed = self.code(index + 1) == "==" && is_known(index + 2);
+                    fixed || self.code(self.outer_open(index) - 1) == "find"
+                };
+                if is_call && matches!(name, "GetRankInGroup" | "GetRoleInGroup" | "IsInGroup")
+                    || name == "UserId" && is_listed()
+                {
+                    record.own |= facts::STAFF;
                 }
                 if self.has(index, util::PAYS) {
                     record.own |= facts::PAID;

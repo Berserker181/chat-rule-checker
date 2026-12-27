@@ -44,5 +44,5 @@ end
 return Joints
 --@@ ReplicatedStorage.OnlyOld (ModuleScript)
 return function(thing)
-	return thing:IsA("Motor6D") --! feb-2027: confirmed
+	return thing:IsA("Motor6D") --! feb-2027: unclear | nothing says whose joints these are
 end

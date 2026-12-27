@@ -24,3 +24,5 @@ add	G Version!version	dump	The same.
 add	G Wait!task.wait	dump	The same.
 add	G Workspace!workspace	dump	The same.
 add	EnumItem :IsA=boolean	dump	Works in games, and the type definitions of Luau's language server have it.
+add	RBXScriptSignal :connect=RBXScriptConnection!Connect	dump	The old spelling of Connect, which still works.
+add	RBXScriptSignal :wait!Wait	dump	The old spelling of Wait, which still works.

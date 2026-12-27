@@ -170,7 +170,7 @@ impl<'a> Places<'a> {
         let name = last.rsplit('.').next().unwrap_or(last);
         let same = self.by_name.get(name).map_or(&[][..], Vec::as_slice);
         let all = || same.iter().map(|(number, _)| *number).collect();
-        if need.base != Base::Unknown {
+        if !matches!(need.base, Base::Unknown | Base::Alias) {
             let end = self.end(need, own);
             let found = end.as_ref().and_then(|end| self.by_path.get(&*end.path));
             if let Some(found) = found {
@@ -194,6 +194,10 @@ impl<'a> Places<'a> {
         match (found.next(), found.next()) {
             // The others can't be meant, because their names on the way are different ones.
             (Some((only, _)), None) => Meaning { maybe: vec![*only], is_certain: need.is_certain, is_missing: false },
+            // "@tools/src/gate" isn't the module "gate" of another folder.
+            (None, _) if need.base == Base::Alias && need.steps.len() > 1 => {
+                Meaning { is_missing: self.has_tree, ..Meaning::default() }
+            }
             _ => Meaning { maybe: all(), ..Meaning::default() },
         }
     }

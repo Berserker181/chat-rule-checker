@@ -289,6 +289,16 @@ impl Linter<'_> {
         }
     }
 
+    /// Is this a path that starts at something of Roblox, such as "workspace.Map.Doors"?
+    fn is_inside(&self, expr: &Expr) -> bool {
+        let ExprKind::Field(object, ..) = &expr.ungrouped().kind else { return false };
+        match self.infer(object) {
+            Type::Object(ty, _) => self.api.inherits(ty, "Instance"),
+            Type::Unknown => self.is_inside(object),
+            _ => false,
+        }
+    }
+
     fn infer_call(&self, call: &Call) -> Type {
         let class = || match &call.args.first()?.kind {
             ExprKind::Str(name) => self.api.types.get_key_value(std::str::from_utf8(name).ok()?).map(|(name, _)| *name),
@@ -297,6 +307,10 @@ impl Linter<'_> {
         if let Some((method, _)) = &call.method {
             let receiver = self.infer(&call.func);
             let Type::Object(ty, _) = receiver else {
+                // "workspace.Doors" is something in the workspace, whatever it is.
+                if matches!(&**method, "GetChildren" | "GetDescendants") && self.is_inside(&call.func) {
+                    return Type::Table;
+                }
                 let text = matches!(&**method, "upper" | "lower" | "sub" | "gsub" | "rep" | "reverse" | "format");
                 return if receiver == Type::Str && text { Type::Str } else { Type::Unknown };
             };

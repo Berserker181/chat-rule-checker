@@ -345,9 +345,12 @@ impl<'t> Look<'t> {
                 BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => TRUE | FALSE,
                 BinOp::And => self.kinds(a) & NO | self.kinds(b),
                 BinOp::Or => self.kinds(a) & !NO | self.kinds(b),
-                BinOp::Concat if (self.kinds(a) | self.kinds(b)) & !(TEXT | NUMBER) == 0 => TEXT,
-                _ if self.kinds(a) | self.kinds(b) == NUMBER => NUMBER,
-                _ => ANY,
+                // Ask only once: a text of thirty parts would be looked at a thousand million times otherwise.
+                _ => match (op, self.kinds(a) | self.kinds(b)) {
+                    (BinOp::Concat, both) if both & !(TEXT | NUMBER) == 0 => TEXT,
+                    (_, NUMBER) => NUMBER,
+                    _ => ANY,
+                },
             },
             ExprKind::IfElse(parts) => self.kinds(&parts[1]) | self.kinds(&parts[2]),
             _ => self.flow.value(expr).map_or(ANY, |value| value.kinds),

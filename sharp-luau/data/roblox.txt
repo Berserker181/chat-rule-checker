@@ -828,7 +828,7 @@ D Path2DControlPoint .Position=UDim2 .LeftTangent=UDim2 .RightTangent=UDim2
 D PathWaypoint .Action=Enum.PathWaypointAction .Position=Vector3 .Label=string
 D PhysicalProperties ^AcousticAbsorption=number ^Density=number ^Friction=number ^Elasticity=number ^FrictionWeight=number ^ElasticityWeight=number
 D RBXScriptConnection :Disconnect .Connected=boolean
-D RBXScriptSignal :Connect=RBXScriptConnection :ConnectParallel=RBXScriptConnection :Once=RBXScriptConnection :Wait
+D RBXScriptSignal :Connect=RBXScriptConnection :ConnectParallel=RBXScriptConnection :Once=RBXScriptConnection :Wait :connect=RBXScriptConnection!Connect :wait!Wait
 D Random :NextInteger=number :NextNumber=number :Shuffle :NextUnitVector=Vector3 :Clone=Random
 D Ray :ClosestPoint=Vector3 :Distance=number ^Unit=Ray ^Origin=Vector3 ^Direction=Vector3 ^unit=Ray
 D RaycastParams :AddToFilter .ExcludeInstances={Instance}? .IncludeInstances={Instance}? .IgnoreWater=boolean .CollisionGroup=string .RespectCanCollide=boolean .BruteForceAllSlow=boolean .Margin=number .SizeGradient=number .FilterDescendantsInstances .FilterType=Enum.RaycastFilterType

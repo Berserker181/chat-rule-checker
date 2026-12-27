@@ -14,6 +14,7 @@ regressions/checks-on-every-path	client-amount	ServerScriptService.SwitchedOff:8
 regressions/checks-with-names	client-amount	ServerScriptService.Market:18	player.leaderstats.Coins.Value += amount
 regressions/checks-with-names	client-delete	ServerScriptService.Market:32	item:Destroy()
 regressions/checks-with-names	client-delete	ServerScriptService.Market:37	item:Destroy()
+regressions/choices	unfiltered-text	ServerScriptService.Shop:12	remotes.Renamed:FireAllClients(player, petName)
 regressions/closing-saves	no-shutdown-save	ServerScriptService.Players:4	Players.PlayerRemoving:Connect(function(player)
 regressions/command-loader	client-kick	ServerScriptService.Commands.VoteKick:3	target:Kick("You were voted out.")
 regressions/command-loader	client-amount	ServerScriptService.Commands.Coins:3	player.leaderstats.Coins.Value += amount
@@ -30,6 +31,9 @@ regressions/formatting-numbers	scrambled-code	ServerScriptService.CodesAtOnce:2	
 regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:30	store:SetAsync("later", 1)
 regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:37	store:SetAsync("job", 1)
 regressions/guarded-saves	ignored-load-error	ServerScriptService.CheckedNowhere:4	ready, notes = pcall(function()
+regressions/joints	feb-2027	ServerScriptService.Ragdoll:4	if joint:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Hammer:6	local waist = character.UpperTorso:FindFirstChildWhichIsA("Motor6D")
+regressions/joints	feb-2027	StarterPlayer.StarterCharacterScripts.Fall:4	if joint:IsA("Motor6D") then
 regressions/library-environments	hidden-code	ServerScriptService.Computed:1	local names = getfenv()
 regressions/library-environments	hidden-code	ServerScriptService.Direct:1	getfenv()["require"](6677889911)
 regressions/library-environments	hidden-code	ServerScriptService.Plain:1	getfenv(0).loadstring("print(1)")()
@@ -41,6 +45,7 @@ regressions/library-environments	hidden-code	ServerScriptService.Handed:1	local 
 regressions/library-environments	hidden-code	ServerScriptService.Loads:1	local run = loadstring
 regressions/library-environments	hidden-code	ServerScriptService.LoadsSafely:1	local ok, fn = pcall(loadstring, "return 1")
 regressions/library-environments	failing-line	ReplicatedStorage.Spec.Vectors:9	return Vector3.new(1, 2, 3) * nil
+regressions/limits-on-copies	client-amount	ServerScriptService.Casino:61	player.leaderstats.Coins.Value += math.floor(value)
 regressions/loops-that-end	freezing-loop	ServerScriptService.Stuck:2	while always do
 regressions/loops-that-end	freezing-loop	ServerScriptService.Same:1	while 1 == 1 do
 regressions/loops-that-end	freezing-loop	ServerScriptService.NotFalse:1	while not false do
@@ -50,11 +55,21 @@ regressions/modules-with-one-name	missing-function	ServerScriptService.Pets:4	pr
 regressions/modules-with-one-name	unfiltered-text	ServerScriptService.Signs:6	workspace.Sign.Label.Text = given
 regressions/modules-with-one-name	client-delete	ServerScriptService.Builder:8	model:Destroy()
 regressions/modules-with-one-name	unheard-remote	StarterPlayer.StarterPlayerScripts.Clicks:3	ReplicatedStorage.Remotes.Pets.Feed:FireServer()
+regressions/more-found	no-minute-limit	ServerScriptService.Speech:9	remotes.Speak.OnServerEvent:Connect(function(player, words)
+regressions/more-found	unfiltered-text	ServerScriptService.Speech:13	remotes.Heard:FireClient(other, words)
+regressions/more-found	unfiltered-text	ServerScriptService.Speech:17	game:GetService("Teams").Red.Name = name
+regressions/more-found	stacking-loop	ServerScriptService.Stars:4	while true do
+regressions/more-found	failing-line	ServerScriptService.Count:2	print("doors: " .. doors)
+regressions/more-found	ignored-load-error	ServerScriptService.Saves:7	if not ok then
+regressions/names-of-your-own	invoke-client	ReplicatedStorage.Bridge:7	return self.remote:InvokeClient(player, ...)
+regressions/names-of-your-own	may-2027	ServerScriptService.Talk:7	player.Chatted:Connect(print)
+regressions/names-of-your-own	client-kick	ServerScriptService.Bans:9	Players:BanAsync({ UserIds = { id }, Duration = 60, DisplayReason = "Speed", PrivateReason...
+regressions/names-of-your-own	invoke-client	ServerScriptService.Ask:3	return control:InvokeClient(player, value)
+regressions/names-of-your-own	missing-function	ReplicatedStorage.door:2	return Hinge.turn()
 regressions/names-that-fool	old-chat-call	ServerScriptService.RealChat:1	game:GetService("Chat"):Chat(workspace.Npc.Head, "Hello")
 regressions/names-that-fool	old-chat-call	ServerScriptService.RealChat:3	chat:Chat(workspace.Npc.Head, "Hello")
 regressions/names-that-fool	may-2027	StarterGui.RealSend:2	channel:SendAsync("hi")
 regressions/names-that-fool	feb-2027	ReplicatedStorage.Joints:6	return thing:IsA("Motor6D")
-regressions/names-that-fool	feb-2027	ReplicatedStorage.OnlyOld:2	return thing:IsA("Motor6D")
 regressions/names-the-game-knows	unfiltered-text	ServerScriptService.Main:19	show(name)
 regressions/names-the-game-knows	unfiltered-text	ServerScriptService.Main:70	Catalog.write(player, id)
 regressions/names-the-game-knows	unfiltered-text	ServerScriptService.Main:93	show(request.note)
@@ -77,6 +92,10 @@ regressions/nil-on-every-path	failing-line	ServerScriptService.WrongWay:4	stats.
 regressions/nil-on-every-path	failing-line	ServerScriptService.OrInstead:3	if character ~= nil or character.Parent ~= workspace then
 regressions/nil-on-every-path	failing-line	ServerScriptService.TooEarly:2	print(round.Name)
 regressions/nil-on-every-path	failing-line	ServerScriptService.EveryBranch:8	door.Transparency = 1
+regressions/objects	missing-function	ServerScriptService.Carts:6	cart:take("apple")
+regressions/objects	wrong-call	ServerScriptService.Carts:9	cart.put("apple")
+regressions/objects	missing-function	ServerScriptService.Carts:24	carts[player]:sell("bread")
+regressions/objects	wrong-call	ServerScriptService.Carts:25	carts[player].put("bread")
 regressions/old-names	failing-line	ServerScriptService.Old:12	Game:GetChildern()
 regressions/old-names	failing-line	ServerScriptService.Old:13	Gane.Players:GetPlayers()
 regressions/only-these-words	unfiltered-text	ServerScriptService.Build:16	show(place)
@@ -89,6 +108,9 @@ regressions/only-these-words	unfiltered-text	ServerScriptService.Build:62	show(k
 regressions/only-your-own	client-hit	ServerScriptService.Deaths:17	pet.Humanoid:TakeDamage(10)
 regressions/only-your-own	client-hit	ServerScriptService.Deaths:21	target.Humanoid.Health = 0
 regressions/only-your-own	client-hit	ServerScriptService.Deaths:25	target.Humanoid.Health = 0
+regressions/other-files	failing-line	ReplicatedStorage.Controls:3	player.Move(Vector3.new(0, 0, -1), true)
+regressions/other-files	hidden-code	ReplicatedStorage.Profiles.spec:7	loadstring("return 1")()
+regressions/other-files	unprotected-save	ServerScriptService.Vars:3	return store:GetAsync(key) or ""
 regressions/packages-and-paths	load-loop	ReplicatedStorage.Selfish:1	local again = require(script)
 regressions/packages-and-paths	missing-function	StarterGui.ChatBar:6	Whisper.Stop()
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:6	guild.motto = words
@@ -120,16 +142,23 @@ unclear/judgement-calls	sends-data	ServerScriptService.OwnStats:1	game:GetServic
 unclear/judgement-calls	hidden-code	ServerScriptService.Loader:2	require(id)
 validation/beginner-simulator	unheard-remote	StarterGui.ScreenGui.Click.LocalScript:11	game.ReplicatedStorage.OpenSettngs:FireServer()
 validation/beginner-simulator	client-amount	ServerScriptService.ClickServer:2	plr.leaderstats.Clicks.Value = plr.leaderstats.Clicks.Value + amount
+validation/beginner-simulator	ignored-load-error	ServerScriptService.Stats:14	if not ok then
 validation/beginner-simulator	freezing-loop	Workspace.Fire.Script:2	while running do
+validation/character-parkour	stacking-loop	ServerScriptService.Trail:3	while true do
 validation/character-parkour	client-amount	ServerScriptService.Grapple:13	victim.Humanoid.Health = victim.Humanoid.Health - damage
 validation/character-parkour	feb-2027	ServerScriptService.Ragdoll:3	if joint.ClassName == "Motor6D" then
+validation/components-ecs	missing-function	ServerScriptService.Loop:16	world:remove(3)
 validation/components-ecs	stacking-loop	StarterPlayer.StarterPlayerScripts.Hit:8	game:GetService("RunService").RenderStepped:Connect(function()
 validation/events-bindables	client-amount	ServerScriptService.Flags:13	captured:Fire(player, points)
+validation/events-bindables	unfiltered-text	ServerScriptService.Flags:16	player.Team.Name = name
 validation/events-bindables	client-kick	ServerScriptService.Flags:26	target:Kick()
 validation/events-bindables	may-2027	ServerScriptService.Commands:2	player.Chatted:Connect(function(message)
 validation/events-bindables	old-chat-call	StarterGui.Flags.Client:8	game:GetService("StarterGui"):SetCore("ChatMakeSystemMessage", { Text = "Welcome!" })
 validation/framework-roact-shop	client-amount	ServerScriptService.Economy:24	player.leaderstats.Donated.Value += amount
 validation/framework-roact-shop	failing-line	StarterGui.App.Main:25	Packets.Trade.sendToServer(1)
+validation/gui-chat-filter	no-minute-limit	ServerScriptService.Houses:9	remotes.Doormat.OnServerEvent:Connect(function(player, words)
+validation/gui-chat-filter	unfiltered-text	ServerScriptService.Houses:13	remotes.ShowLetter:FireClient(receiver, player.Name, words)
+validation/gui-chat-filter	unfiltered-text	ServerScriptService.Houses:16	remotes.ShowShout:FireAllClients(player.DisplayName, words)
 validation/gui-chat-filter	short-limit	ServerScriptService.Billboard:3	local COOLDOWN = 5
 validation/gui-chat-filter	blank-filter	ServerScriptService.Billboard:14	workspace.Billboard.Gui.Label.Text = result:GetChatForUserAsync(player.UserId)
 validation/gui-chat-filter	may-2027	StarterPlayer.StarterPlayerScripts.ChatWindow:4	script.Log.Text ..= "\n" .. message.Text
@@ -145,8 +174,11 @@ validation/npc-shopkeepers	off-screen-code	Workspace.FreeLamp.Lamp.Script:2	lamp
 validation/npc-shopkeepers	self-copy	Workspace.FreeCar.Main.Spread:3	local twin = me:Clone()
 validation/npc-shopkeepers	feb-2027	ServerScriptService.Joints:5	if thing:IsA("Motor6D") then
 validation/oop-inventory	free-item	ServerScriptService.Backpacks:24	item.Parent = player.Backpack
+validation/oop-inventory	wrong-call	ServerScriptService.Backpacks:25	packs[player].add(item)
+validation/oop-inventory	missing-function	ServerScriptService.Backpacks:34	packs[player]:repair(item)
 validation/oop-inventory	client-delete	ServerScriptService.Backpacks:38	item:Destroy()
 validation/procedural-terrain	freezing-loop	ServerScriptService.Terrain.Smooth:2	repeat
+validation/procedural-terrain	failing-line	ServerScriptService.Terrain.Count:2	print("trees: " .. parts)
 validation/procedural-terrain	failing-line	ServerScriptService.Terrain.Count:3	print(("tree"):rep(2) + 1)
 validation/promise-http	sends-data	ServerScriptService.Analytics:5	return HttpService:RequestAsync({
 validation/promise-http	hidden-code	ServerScriptService.Loader:5	loadstring(code)()

@@ -17,6 +17,9 @@ pub enum Base {
     Game,
     /// The script itself.
     Script,
+    /// The folder that a project calls "@Packages" or so. Nobody says which one that is, but the way on from there is
+    /// known.
+    Alias,
     /// Somewhere. Then only the last names are known.
     Unknown,
 }
@@ -145,8 +148,17 @@ impl<'t> Ways<'_, 't> {
     }
 }
 
+/// Whether this is a library of a program that runs Luau outside of Roblox, such as "@lune/fs". Then no module of the
+/// game is meant.
+pub fn is_foreign(text: &str) -> bool {
+    ["@lune/", "@lute/", "@std/"].iter().any(|program| text.starts_with(program))
+}
+
 /// `require("./Shop")`, as Luau reads it.
 fn to_text(text: &str, steps: &mut Vec<Arc<str>>) -> Base {
+    if is_foreign(text) {
+        return Base::Unknown;
+    }
     let mut parts = text.split('/').peekable();
     let base = match parts.peek().copied() {
         Some("." | "..") => {
@@ -155,6 +167,7 @@ fn to_text(text: &str, steps: &mut Vec<Arc<str>>) -> Base {
         }
         Some("@self") => Base::Script,
         Some("@game") => Base::Game,
+        Some(name) if name.starts_with('@') => Base::Alias,
         _ => Base::Unknown,
     };
     if base != Base::Unknown && text.split('/').next() != Some("..") {
@@ -168,7 +181,7 @@ fn to_text(text: &str, steps: &mut Vec<Arc<str>>) -> Base {
         }
     }
     if base == Base::Unknown {
-        // "@alias/Shop" or just "Shop".
+        // Just "Shop", or "Folder/Shop", which no version of Roblox reads.
         steps.drain(..steps.len().saturating_sub(1));
     }
     base

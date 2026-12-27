@@ -1,11 +1,12 @@
 //! Finds mistakes between scripts: calling a function that isn't there, modules stuck waiting for each
 //! other, and remotes that nobody listens to. It stays quiet whenever a module is too clever to be sure.
 
+use std::cell::LazyCell;
 use std::sync::Arc;
 
 use super::checker::{Checking, Edit, Problem};
 use super::facts::{At, Call, File, FileId, Step, Target};
-use super::parse::{Parsed, Range};
+use super::parse::{Name, Parsed, Range};
 use super::timings::{self, Part};
 use super::token::Kind;
 use super::util::{has_any, Map, Set};
@@ -47,6 +48,9 @@ pub struct Module<'a> {
     pub extends: Vec<Target<'a>>,
     /// The types that it exports.
     pub types: Vec<(Arc<str>, Typed<'a>)>,
+    /// If what "Module.new()" makes has the functions of the module and nothing unknown: the names of all that is put
+    /// into something here.
+    pub objects: Option<Vec<&'a str>>,
 }
 
 /// Who listens to a remote.
@@ -158,7 +162,50 @@ fn describe<'a>(p: &Parsed<'a>, file: &File<'a>) -> Module<'a> {
         }
     }
     info.open |= made != 1;
+    if !info.open && info.extends.is_empty() {
+        info.objects = objects_of(p, name);
+    }
     info
+}
+
+/// The names of everything that the script puts into a table, if its class is a simple one:
+/// `Cart.__index = Cart` and `setmetatable(self, Cart)`, and no name that is only known when it runs.
+fn objects_of<'a>(p: &Parsed<'a>, class: &str) -> Option<Vec<&'a str>> {
+    let (mut fields, mut finds_itself, mut is_made) = (Vec::new(), false, false);
+    for index in 1..=p.size() {
+        match p.code(index) {
+            "setmetatable" => {
+                let given = p.arguments(index + 1);
+                let is_own = given.len() == 2 && p.single(given[1]) == class;
+                // "setmetatable(self, { __index = ... })" could give it anything.
+                if !is_own {
+                    return None;
+                }
+                is_made = true;
+            }
+            "rawset" => return None,
+            "=" if p.code(index - 1) == "]" => {
+                let open = p.open_of(index - 1)?;
+                if matches!(p.code(open - 1), "self" | "object") || p.code(open - 1) == class {
+                    return None;
+                }
+            }
+            "=" if p.is_name(index - 1) => {
+                let name = p.code(index - 1);
+                if name == "__index" {
+                    if p.code(index + 1) != class {
+                        return None;
+                    }
+                    finds_itself = true;
+                }
+                fields.push(name);
+            }
+            _ => {}
+        }
+    }
+    fields.sort_unstable();
+    fields.dedup();
+    (finds_itself && is_made).then_some(fields)
 }
 
 /// The remote that a message is sent through at `index`.
@@ -304,7 +351,28 @@ impl<'a> Checking<'_, 'a> {
         let _timer = timings::part(Part::Links);
         self.check_circle();
         let p = self.p;
+        // How often each variable gets a value.
+        let changes: LazyCell<Map<Name, usize>, _> = LazyCell::new(|| {
+            let mut all = Map::default();
+            for equals in (2..p.size()).filter(|at| p.code(*at) == "=") {
+                // "a, b = b, a"
+                let mut at = equals - 1;
+                while p.is_name(at) && !p.is_part(at) {
+                    *all.entry(p.name(at)).or_default() += 1;
+                    at -= if p.code(at - 1) == "," { 2 } else { break };
+                }
+            }
+            all
+        });
         for index in 1..=p.size() {
+            if matches!(p.code(index + 1), "." | ":") && p.is_name(index + 2) && p.code(index + 3) == "(" {
+                let is_in_table = p.code(index) == "]";
+                if let Some(object) = p.object_at(index + 2) {
+                    if is_in_table || changes.get(&p.name(index)) == Some(&1) {
+                        self.check_made_call(index, object);
+                    }
+                }
+            }
             if p.is_name(index) {
                 let is_call = p.is_name(index + 2) && p.code(index + 3) == "(";
                 let separator = p.code(index + 1);
@@ -365,7 +433,11 @@ impl<'a> Checking<'_, 'a> {
         Problem { todo: Some(todo), edits: vec![edit], ..Problem::new("wrong-call", self.p.line(index)) }
     }
     fn wrong_dot(&self, index: At) -> Problem {
-        let (name, called) = (self.p.code(index), self.p.code(index + 2));
+        let (p, called) = (self.p, self.p.code(index + 2));
+        // The "carts[player]" of carts[player].put().
+        let first = p.open_of(index).map_or(index, |open| open - 1);
+        let ends = p.token(first).zip(p.token(index));
+        let name = ends.map_or("", |(first, last)| &p.source[first.start()..last.end()]);
         self.swap(index, ":", format!("Write {name}:{called}(...) instead of {name}.{called}(...)."))
     }
 
@@ -426,6 +498,54 @@ impl<'a> Checking<'_, 'a> {
             let right = if separator == "." { ":" } else { "." };
             let todo = format!("Write {name}{right}{called}(...) instead of {name}{separator}{called}(...).");
             self.report(self.swap(index, right, todo));
+        }
+    }
+
+    /// "cart:sell()" and "cart.put(thing)" after "local cart = Cart.new()".
+    fn check_made_call(&mut self, index: At, object: Target<'a>) {
+        let (p, game) = (self.p, self.game.expect("only called with a game"));
+        let (separator, called) = (p.code(index + 1), p.code(index + 2));
+        let is_new = object.steps().last().is_some_and(|(way, makes)| {
+            makes && matches!(way.to_ascii_lowercase().as_str(), "new" | "create")
+        });
+        let reached = game.reach(object);
+        let (true, None) = (is_new, reached.part) else { return };
+        let Some(info) = game.only_module(reached.module) else { return };
+        let Some(fields) = &info.objects else { return };
+        // This script may build another class on it, or give it more functions.
+        let owner = p.name(p.open_of(index).unwrap_or(index + 1) - 1);
+        let is_changed = (1..=p.size()).any(|at| {
+            p.code(at) == "setmetatable" && p.name(at + 2) == owner
+                || p.code(at) == called && p.is_part(at) && p.code(at + 1) == "="
+        });
+        if is_changed {
+            return;
+        }
+        let word = reached.module.name;
+        match info.defs.get(called) {
+            None => {
+                if fields.binary_search(&called).is_err() && !game.is_patched(reached.module, called) {
+                    let meant = closest(called, &info.defs);
+                    let todo = meant.map(|meant| format!("Did you mean \"{meant}\"? If not, add \"{called}\" to {word}."));
+                    let why = format!(
+                        "An object of {word} has no function called \"{called}\", so this line stops the script with an error."
+                    );
+                    let line = p.line(index);
+                    self.report(Problem { why: Some(why), todo, ..Problem::new("missing-function", line) });
+                }
+            }
+            Some(Def { method: true, params: Some(params) }) if separator == "." => {
+                let given = p.arguments(index + 3);
+                let passes_object = given.first().is_some_and(|first| p.name(first.first) == owner);
+                if fields.binary_search(&called).is_err()
+                    && given.len() <= params.len()
+                    && !passes_object
+                    && !is_rest(p, &given)
+                {
+                    self.report(self.wrong_dot(index));
+                }
+            }
+            Some(_) => {}
         }
     }
 
