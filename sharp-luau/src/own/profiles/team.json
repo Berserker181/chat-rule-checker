@@ -1,0 +1,8 @@
+{
+	"rules": [
+		{ "label": "Tidy up", "order": "last" }
+	],
+	"limits": {
+		"functions": { "effort": 40, "lines": 200, "levels": 6 }
+	}
+}

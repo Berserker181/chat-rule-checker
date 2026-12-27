@@ -19,13 +19,43 @@ const DEEPEST: usize = 64;
 impl Json {
     /// Reads a whole text, or says what is wrong with it.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let mut reader = Reader { text, at: 0 };
+        let mut reader = Reader::new(text);
         let value = reader.value(0)?;
         reader.space();
         if reader.at < text.len() {
             return Err(reader.problem("more text after the end"));
         }
         Ok(value)
+    }
+
+    /// The same for a text that a person wrote: also says at which byte each value begins, or each name with its value.
+    /// They are in the order of the text, so a value comes right before what is in it. See [`Json::len`].
+    pub fn parse_with_places(text: &str) -> Result<(Self, Vec<usize>), (usize, String)> {
+        let mut reader = Reader { places: Some(Vec::new()), ..Reader::new(text) };
+        let value = reader.value(0).map_err(|_| reader.problem_apart())?;
+        reader.space();
+        if reader.at < text.len() {
+            return Err((reader.at, "more text after the end".into()));
+        }
+        Ok((value, reader.places.unwrap_or_default()))
+    }
+
+    /// How many values are in this one, with itself.
+    pub fn len(&self) -> usize {
+        1 + match self {
+            Self::List(items) => items.iter().map(Self::len).sum(),
+            Self::Map(entries) => entries.iter().map(|(_, value)| value.len()).sum::<usize>(),
+            _ => 0,
+        }
+    }
+
+    /// Nothing is in it, and it isn't something by itself either.
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::List(items) => items.is_empty(),
+            Self::Map(entries) => entries.is_empty(),
+            _ => false,
+        }
     }
 
     /// The value with this name in a map.
@@ -136,11 +166,25 @@ fn write_text(text: &str, out: &mut String) {
 struct Reader<'a> {
     text: &'a str,
     at: usize,
+    /// Where each value begins, if somebody wants to know.
+    places: Option<Vec<usize>>,
+    /// The first thing that was wrong.
+    wrong: Option<(usize, String)>,
 }
 
-impl Reader<'_> {
-    fn problem(&self, what: &str) -> String {
+impl<'a> Reader<'a> {
+    fn new(text: &'a str) -> Self {
+        Self { text, at: 0, places: None, wrong: None }
+    }
+
+    fn problem(&mut self, what: &str) -> String {
+        self.wrong.get_or_insert_with(|| (self.at, what.to_owned()));
         format!("{what} (at byte {})", self.at)
+    }
+
+    /// The same with the place apart from the words.
+    fn problem_apart(&mut self) -> (usize, String) {
+        self.wrong.take().unwrap_or_default()
     }
 
     fn peek(&self) -> Option<u8> {
@@ -166,6 +210,18 @@ impl Reader<'_> {
             return Err(self.problem("too many lists inside each other"));
         }
         self.space();
+        let at = self.at;
+        self.note(at);
+        self.inner_value(depth)
+    }
+
+    fn note(&mut self, at: usize) {
+        if let Some(places) = &mut self.places {
+            places.push(at);
+        }
+    }
+
+    fn inner_value(&mut self, depth: usize) -> Result<Json, String> {
         match self.peek() {
             Some(b'"') => Ok(Json::Text(self.string()?)),
             Some(b'[') => {
@@ -192,11 +248,16 @@ impl Reader<'_> {
                 }
                 loop {
                     self.space();
+                    let at = self.at;
                     let name = self.string()?;
                     if !self.skip(b':') {
                         return Err(self.problem("expected ':'"));
                     }
+                    let number = self.places.as_ref().map(Vec::len);
                     entries.push((name, self.value(depth + 1)?));
+                    if let (Some(places), Some(number)) = (&mut self.places, number) {
+                        places[number] = at;
+                    }
                     if self.skip(b'}') {
                         return Ok(Json::Map(entries));
                     }
@@ -208,7 +269,7 @@ impl Reader<'_> {
             Some(b'-' | b'0'..=b'9') => {
                 let rest = &self.text[self.at..];
                 let is_part = |c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E');
-                let number = &rest[..rest.find(|c| !is_part(c)).unwrap_or(rest.len())];
+                let number = rest[..rest.find(|c| !is_part(c)).unwrap_or(rest.len())].to_owned();
                 let value = number.parse().map_err(|_| self.problem("not a number"))?;
                 self.at += number.len();
                 Ok(Json::Number(value))
@@ -276,7 +337,7 @@ impl Reader<'_> {
     fn hex(&mut self) -> Result<u32, String> {
         let digits = self.text.get(self.at..self.at + 4).filter(|text| text.bytes().all(|b| b.is_ascii_hexdigit()));
         let code = digits.and_then(|digits| u32::from_str_radix(digits, 16).ok());
-        let code = code.ok_or_else(|| self.problem("expected four hexadecimal digits"))?;
+        let Some(code) = code else { return Err(self.problem("expected four hexadecimal digits")) };
         self.at += 4;
         Ok(code)
     }
@@ -301,6 +362,21 @@ mod tests {
         assert_eq!(text.get("a").and_then(Json::text), Some("\n\t/é😀"));
         assert_eq!(Json::parse("1e3").expect("valid").index(), Some(1000));
         assert_eq!(Json::parse("1.5").expect("valid").index(), None);
+    }
+
+    #[test]
+    fn says_where_each_value_is() {
+        let text = "{\n \"a\": [1, {\"b\": null}],\n \"c\" : 2 }";
+        let (value, places) = Json::parse_with_places(text).expect("valid");
+        assert_eq!(places.len(), value.len());
+        let at = |place: usize| &text[places[place]..];
+        assert!(at(1).starts_with("\"a\""));
+        assert!(at(2).starts_with('1'));
+        assert!(at(3).starts_with("{\"b\""));
+        assert!(at(4).starts_with("\"b\""));
+        assert!(at(5).starts_with("\"c\""));
+        assert_eq!(Json::parse_with_places("[1,\n 2 3]"), Err((7, "expected ',' or ']'".into())));
+        assert_eq!(Json::parse_with_places("[] x"), Err((3, "more text after the end".into())));
     }
 
     #[test]

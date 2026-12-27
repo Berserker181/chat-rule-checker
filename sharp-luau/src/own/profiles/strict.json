@@ -1,0 +1,10 @@
+{
+	"hints": true,
+	"rules": [
+		{ "label": "Hackable", "order": "first" },
+		{ "label": "Hidden code", "order": "first" }
+	],
+	"limits": {
+		"functions": { "effort": 20, "lines": 100, "levels": 4, "parameters": 6 }
+	}
+}

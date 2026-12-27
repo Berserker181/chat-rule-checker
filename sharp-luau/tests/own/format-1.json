@@ -1,0 +1,1 @@
+{"chatRuleChecker":1,"values":{"watch":true,"models":true,"playtest":true,"textSize":"Large","tips":true,"motion":true,"filters":false,"evaluate":true,"names":false,"depth":"Balanced","measure":false,"hints":false},"off":["free-item"],"views":[{"name":"Mine","text":"shop","labels":["Bug"],"new":false,"fixable":true}],"ignored":["0123456789abcdef"]}

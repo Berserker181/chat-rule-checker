@@ -1,0 +1,8 @@
+{
+	"rules": [
+		{ "label": "Check this", "sure": "look", "order": "last" },
+		{ "label": "May 2027", "order": "last" },
+		{ "label": "Tidy up", "show": false },
+		{ "label": "Bug", "order": "first" }
+	]
+}

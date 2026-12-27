@@ -68,11 +68,12 @@ use std::time::Duration;
 use crate::budget::Budget;
 use crate::diag::LineMap;
 use crate::game::rules::{self, Rule, RULES};
-use crate::game::session::{Counts, Session, Stopped};
+use crate::game::session::{Counts, Item, Session, Stopped};
 use crate::game::{self, gaps, timings, Edit, Finding, Place, Refused, Verdict};
 use crate::hints::Hints;
 use crate::json::{map, Json};
 use crate::lookups::{Asked, Lookups};
+use crate::own::{self, apply::Own};
 use crate::playtest::fits::fits;
 use crate::room::Mode;
 use crate::ways::Base;
@@ -135,6 +136,8 @@ struct Check {
     lookups: Lookups,
     /// What could be tidied up, for a plugin that wants to show it.
     hints: Hints,
+    /// What the person set for this game.
+    own: Own,
 }
 
 impl Check {
@@ -309,6 +312,10 @@ impl Server {
             let mut playtests = self.playtests.lock().unwrap_or_else(PoisonError::into_inner);
             return if path == "/report" { playtests.keep(&body) } else { playtests.give(&body) };
         }
+        if path == "/settings" {
+            let Some(text) = body.get("text").and_then(Json::text) else { return refuse(400, MISSING) };
+            return Ok(own::apply::answer(text, body.get("old").and_then(Json::text)));
+        }
         let name = body.get("check").and_then(Json::text);
         // Nobody needs an answer about a game that changed since.
         if ["/scripts", "/check", "/finish"].contains(&path) {
@@ -325,7 +332,7 @@ impl Server {
         if path == "/start" {
             return self.begin(&mut checks, &body);
         }
-        if !["/scripts", "/check", "/fix", "/finish", "/snapshot"].contains(&path) {
+        if !["/scripts", "/check", "/fix", "/finish", "/snapshot", "/describe"].contains(&path) {
             return refuse(404, "The checker program doesn't know this request.");
         }
         let Some(position) = checks.iter().position(|check| Some(check.name.as_str()) == name) else {
@@ -347,6 +354,7 @@ impl Server {
                 Ok(answer)
             }
             "/snapshot" => Ok(check.snapshot.show()),
+            "/describe" => describe(check, &body),
             _ => {
                 let mut budget = Budget::with_mode(mode(check, &body)?);
                 (budget.steps, budget.memory) = (self.steps, LARGEST_GAME);
@@ -536,8 +544,10 @@ fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn
         findings.push(Json::Map(entry));
     }
     let wants = |name| matches!(body.get(name), Some(Json::Bool(true)));
+    let settings = body.get("settings").and_then(Json::text);
+    check.own.take(settings.unwrap_or_default());
     let sources = || scripts.items.iter().map(|item| (item.number, item.source.clone())).collect::<Vec<_>>();
-    if wants("hints") {
+    if check.own.settings().hints.map_or(wants("hints"), |(is_on, _)| is_on) {
         let told: HashSet<(usize, u32)> = check.findings.iter().map(|one| (one.place.script, one.place.line)).collect();
         for (number, hints) in check.hints.ask(&sources(), &budget) {
             // A real problem on the same line is worth more.
@@ -601,6 +611,10 @@ fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn
         Json::Map(entries)
     };
     findings.extend(items.into_iter().map(join));
+    let own = match settings {
+        Some(text) if !text.is_empty() => Some(use_own(check, body, &scripts, &mut findings, &budget)?),
+        _ => None,
+    };
     let plural = |count: usize, what: &str| format!("{count} {what}{}", if count == 1 { "" } else { "s" });
     let count = scripts.items.len();
     let (all, problems) = (plural(count, "script"), plural(findings.len(), "problem"));
@@ -645,6 +659,7 @@ fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn
         ("ways", ways),
         ("work", work(counts, &budget)),
     ];
+    answer.extend(own.map(|own| ("own", own)));
     if wants("gaps") {
         answer.push(("gaps", tell_gaps(&done.gaps, &scripts)));
         answer.push(("calls", map([("all", done.calls.0.into()), ("open", done.calls.1.into())])));
@@ -689,6 +704,41 @@ fn edits(all: &[Edit]) -> Option<(String, Json)> {
         ])
     };
     (!all.is_empty()).then(|| ("edits".to_owned(), Json::List(all.iter().map(edit).collect())))
+}
+
+/// The last step: what the person set for this game.
+fn use_own(
+    check: &mut Check,
+    body: &Json,
+    scripts: &Scripts,
+    findings: &mut Vec<Json>,
+    budget: &Arc<Budget>,
+) -> Answer {
+    // The places of which the plugin sent everything.
+    let complete = body.get("complete").and_then(Json::list).unwrap_or_default();
+    let complete = complete.iter().filter_map(|place| place.text().map(str::to_owned)).collect();
+    let about = if check.own.needs_facts() { check.session.facts().unwrap_or_default() } else { Vec::new() };
+    let source = |item: &Item| (item.number, item.source.clone(), scripts.about(item.number).1);
+    let sources: Vec<_> = scripts.items.iter().map(source).collect();
+    let now = own::apply::Now { things: check.snapshot.things(), about, sources: &sources, complete };
+    check.own.apply(findings, now, budget).or_else(|_| out_of_step())
+}
+
+/// A first description of a module that somebody wants to use as a library: see [`own::library`].
+fn describe(check: &Check, body: &Json) -> Answer {
+    let scripts = check.snapshot.read(body)?;
+    let number = body.get("script").and_then(Json::index);
+    let is_it = |item: &&Item| Some(item.number) == number;
+    let Some(item) = scripts.items.iter().find(is_it) else { return refuse(400, MISSING) };
+    let (path, source) = (item.path.to_string(), item.source.clone());
+    // Deeply nested code needs a deep stack.
+    let thread = std::thread::Builder::new().stack_size(game::STACK);
+    let draft =
+        thread.spawn(move || own::library::draft(&path, &source).map(|one| own::library::file(one).to_string()));
+    match draft.ok().and_then(|thread| thread.join().ok()).flatten() {
+        Some(text) => Ok(map([("text", text.as_str().into())])),
+        None => refuse(400, "This script gives nothing that can be described: it has to give back a table with names."),
+    }
 }
 
 /// What there is to say about a rule and a thing in the game.

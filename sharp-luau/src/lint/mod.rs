@@ -23,7 +23,7 @@ use crate::loops::{self, Act, Kind};
 use crate::parser::{parse, Parsed};
 use crate::possible::{What, FALSE, NILS};
 use crate::simpler::{self, Simpler};
-use crate::types::{Meant, Types};
+use crate::types::{Book, Meant, Types};
 use infer::Type;
 use roblox::{api, closest, Api};
 
@@ -207,6 +207,27 @@ fn add_hints(source: &[u8], parsed: &Parsed, found: &mut Vec<Diagnostic>) {
     }
 }
 
+/// What doesn't fit the descriptions that somebody wrote of the modules that this script requires, by the places of the
+/// calls. These are hints: nobody knows whether a description is right.
+pub fn described<'a>(source: &'a [u8], parsed: &'a Parsed, books: HashMap<u32, &'a Book<'a>>) -> Vec<Diagnostic> {
+    if books.is_empty() || !parsed.errors.is_empty() {
+        return Vec::new();
+    }
+    let mut linter = Linter::new(source, parsed);
+    linter.is_second = true;
+    linter.books = books;
+    linter.written = parsed.ast.functions();
+    linter.find_local_functions();
+    linter.find_books();
+    linter.look();
+    let (ignored, _) = directives(source);
+    let mut found = linter.found;
+    found.retain(|one| !ignored.contains(&one.rule));
+    found.sort_by_key(|one| one.span.start);
+    found.dedup_by(|b, a| a.span == b.span && a.message == b.message);
+    found
+}
+
 /// Reads `--!nolint` comments, with or without the name of a rule.
 fn directives(source: &[u8]) -> (HashSet<&'static str>, Vec<Diagnostic>) {
     let mut ignored = HashSet::new();
@@ -341,7 +362,10 @@ struct Linter<'a> {
     /// What the functions around the current position give back.
     returns: Vec<Option<&'a TypeNote>>,
     /// Where the type is written that led to what is looked at now.
-    leans_on: Cell<Option<u32>>,
+    leans_on: Cell<Option<declared::Lean<'a>>>,
+    /// Descriptions of modules, by the places of the calls that require them. With any, only what follows from these is
+    /// told.
+    books: HashMap<u32, &'a Book<'a>>,
     /// Each variable and field that some condition asks about, and those that get a value, with the first place. Only
     /// made in the second look.
     asked: OnceCell<HashMap<String, u32>>,
@@ -387,6 +411,7 @@ impl<'a> Linter<'a> {
             meant: vec![None; ast.locals.len()],
             returns: vec![None],
             leans_on: Cell::new(None),
+            books: HashMap::new(),
             asked: OnceCell::new(),
             are_there: HashSet::new(),
             told: HashSet::new(),
@@ -431,7 +456,11 @@ impl<'a> Linter<'a> {
         if self.is_second {
             let Some(at) = self.leans_on.get() else { return }; // The first look finds it too.
             severity = Severity::Warning;
-            message += &format!(" (According to the type on line {})", self.lines.line(at));
+            message += &match at {
+                declared::Lean::Here(_) if !self.books.is_empty() => return,
+                declared::Lean::Here(at) => format!(" (According to the type on line {})", self.lines.line(at)),
+                declared::Lean::Book(name) => format!(" (According to your description of {name})"),
+            };
         }
         self.found.push(Diagnostic { severity, rule, message, span, because: Vec::new() });
     }

@@ -35,6 +35,7 @@ pub mod loops;
 pub mod measure;
 pub mod notes;
 mod number;
+pub mod own;
 pub mod parser;
 pub mod paths;
 pub mod picture;

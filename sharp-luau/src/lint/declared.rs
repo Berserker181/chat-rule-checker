@@ -10,7 +10,22 @@ use super::{did_you_mean, Linter};
 use crate::ast::*;
 use crate::diag::{Diagnostic, Severity, Span};
 use crate::possible::{What, FALSE, FUNCTION, NILS, NUMBER, OTHER, TABLE, TEXT, TRUE};
-use crate::types::{count, Field, Meant, Thing};
+use crate::types::{count, Book, Field, Meant, Thing};
+
+/// The type that a hint is because of.
+#[derive(Clone, Copy)]
+pub(super) enum Lean<'a> {
+    /// At this place of the script.
+    Here(u32),
+    /// In somebody's description of a library.
+    Book(&'a str),
+}
+
+impl<'a> Lean<'a> {
+    fn on(meant: &Meant<'a>) -> Self {
+        meant.book.map_or(Self::Here(meant.note.span.start), |book| Self::Book(book.name))
+    }
+}
 
 /// A function of the script, or only its type.
 pub(super) enum Signature<'a> {
@@ -32,8 +47,36 @@ impl<'a> Linter<'a> {
                 _ => None,
             },
             ExprKind::Index(object, _) => Some(self.types.items(&self.declared(object)?)?.1),
-            ExprKind::Call(call) => self.result(call, 0),
+            ExprKind::Call(call) => match self.books.get(&expr.span.start) {
+                Some(book) => book.meant(),
+                None => self.result(call, 0),
+            },
             _ => None,
+        }
+    }
+
+    /// Notes which variables stand for a described module, for types such as `Signal.Signal`.
+    pub(super) fn find_books(&mut self) {
+        let mut found = Vec::new();
+        self.ast.main.body.each_stat(&mut |stat| {
+            let StatKind::Local { vars, values } = &stat.kind else { return };
+            for (var, value) in vars.iter().zip(values) {
+                if let Some(book) = self.books.get(&value.ungrouped().span.start) {
+                    found.push((*var, *book));
+                }
+            }
+        });
+        self.types.books = found.into_iter().map(|(var, book)| (&*self.ast.locals[var].name, book)).collect();
+    }
+
+    /// Reports a call for nothing: the description says that the function changes nothing, and nobody takes its result.
+    pub(super) fn unused_of_book(&mut self, call: &Call, span: Span) {
+        let ExprKind::Field(object, name, _) = &call.func.kind else { return };
+        let Some(meant) = self.declared(object) else { return };
+        let is_module = |book: &&Book| book.gives.is_some_and(|gives| std::ptr::eq(gives, meant.note));
+        if meant.book.filter(is_module).is_some_and(|book| book.pure.contains(&&**name)) {
+            self.leans_on.set(Some(Lean::on(&meant)));
+            self.warn("UnusedResult", span, format!("'{name}' only gives back a result, and nothing uses it here"));
         }
     }
 
@@ -133,7 +176,7 @@ impl<'a> Linter<'a> {
     /// The next hint is because of this type.
     fn lean_on(&self, meant: &Meant<'a>) {
         if self.leans_on.get().is_none() {
-            self.leans_on.set(Some(meant.note.span.start));
+            self.leans_on.set(Some(Lean::on(meant)));
         }
     }
 
@@ -190,10 +233,45 @@ impl<'a> Linter<'a> {
         }
         let Some(meant) = self.declared(object) else { return };
         let Field::Missing(names) = self.types.field(&meant, name) else { return };
-        if let Some(hint) = closest(name, names) {
+        let hint = closest(name, names);
+        // Whoever describes a library wants to hear about everything that isn't in the description.
+        if hint.is_some() || meant.book.is_some() {
             self.lean_on(&meant);
-            let message = format!("The type of this table has no '{name}'{}", did_you_mean(Some(hint)));
+            let message = format!("The type of this table has no '{name}'{}", did_you_mean(hint));
             self.warn("UnknownMember", span, message);
+        }
+    }
+
+    /// Reports a method that isn't in the description of a library, and a call with too few values for what it says.
+    pub(super) fn described_call(&mut self, call: &Call) {
+        if self.books.is_empty() {
+            return;
+        }
+        self.leans_on.set(None);
+        if let Some((name, span)) = &call.method {
+            if self.declared(&call.func).is_some_and(|meant| meant.book.is_some()) {
+                self.declared_field(&call.func, name, *span);
+            }
+        }
+        if call.args.last().is_some_and(Expr::is_multi) {
+            return;
+        }
+        let Some(Signature::Meant(meant)) = self.signature(call).filter(|_| self.leans_on.get().is_none()) else {
+            return;
+        };
+        let (Some(_), Some(Thing::Function(form))) = (meant.book, self.types.one(&meant)) else { return };
+        let own = usize::from(call.method.is_some());
+        let given = call.args.len() + own;
+        let is_needed = |at: &usize| self.types.param(&form, *at).is_some_and(|wanted| !self.can_miss(&wanted));
+        let TypeKind::Function { params, .. } = &form.note.kind else { return };
+        // "...string" can be nothing.
+        let is_open = |note: &TypeNote| matches!(note.kind, TypeKind::Rest(_) | TypeKind::Generic(_));
+        let least = params.iter().take_while(|note| !is_open(note)).count();
+        if let Some(last) = (given..least).rev().find(is_needed) {
+            self.leans_on.set(Some(Lean::on(&meant)));
+            let values = |count: usize| if count == 1 { "1 value".to_owned() } else { format!("{count} values") };
+            let message = format!("This needs {}, but gets {}", values(last + 1 - own), values(given - own));
+            self.warn("TypeMismatch", call.func.span, message);
         }
     }
 
@@ -206,7 +284,7 @@ impl<'a> Linter<'a> {
         if let Signature::Meant(meant) = &signature {
             if let Some(forms) = self.types.forms(meant) {
                 if self.forms_for(&forms, call).is_some_and(|fitting| fitting.is_empty()) {
-                    self.leans_on.set(Some(meant.note.span.start));
+                    self.leans_on.set(Some(Lean::on(meant)));
                     let given: Vec<_> = call.args.iter().map(|arg| self.infer(arg).describe()).collect();
                     let given = given.join(" and ");
                     let message = format!("This function has {} forms, and none of them takes {given}", forms.len());
@@ -258,7 +336,7 @@ impl<'a> Linter<'a> {
         missing.retain(|name| !has(name) && !comes_later(name));
         if let [first, more @ ..] = &missing[..] {
             let more = if more.is_empty() { String::new() } else { format!(" and {} more", more.len()) };
-            self.leans_on.set(Some(wanted.note.span.start));
+            self.leans_on.set(Some(Lean::on(wanted)));
             let message = format!("This table has no '{first}'{more}, which its type '{}' needs", wanted.note);
             self.warn("TypeMismatch", value.span, message);
         }
@@ -291,7 +369,7 @@ impl<'a> Linter<'a> {
             let values_of = |count: usize| if count == 1 { "1 value".into() } else { format!("{count} values") };
             let wanted = values_of(if values.len() < least { least } else { most.unwrap_or(least) });
             let message = format!("This function gives back {wanted}, but here it is {}", values.len());
-            self.leans_on.set(Some(returns.span.start));
+            self.leans_on.set(Some(Lean::Here(returns.span.start)));
             self.warn("TypeMismatch", span, message);
         }
     }
@@ -311,7 +389,7 @@ impl<'a> Linter<'a> {
         {
             return;
         }
-        self.leans_on.set(Some(note.span.start));
+        self.leans_on.set(Some(Lean::Here(note.span.start)));
         self.warn("TypeMismatch", expr.span, format!("This is {}, so it can't be '{note}'", given.describe()));
     }
 
@@ -350,7 +428,7 @@ impl<'a> Linter<'a> {
                 return;
             }
         }
-        self.leans_on.set(Some(meant.note.span.start));
+        self.leans_on.set(Some(Lean::on(&meant)));
         let name = if matches!(expr.kind, ExprKind::Call(_)) { name } else { format!("'{name}'") };
         let message = format!("{name} can be nil, and then {} fails; ask first whether it is there", doing());
         self.warn("TypeMismatch", expr.span, message);
@@ -417,31 +495,12 @@ impl<'a> Linter<'a> {
             }
         });
         let mut names: Vec<(&'a str, Span)> = Vec::new();
-        while let Some(note) = notes.pop() {
-            match &note.kind {
-                TypeKind::Name { module, name, args } => {
-                    if module.is_none() {
-                        names.push((name, note.span));
-                    }
-                    notes.extend(args);
-                }
-                TypeKind::Optional(inner) | TypeKind::Rest(inner) => notes.push(inner),
-                TypeKind::Union(all) | TypeKind::Both(all) | TypeKind::Pack(all) => notes.extend(all),
-                TypeKind::Table(fields) => {
-                    for field in fields {
-                        notes.push(&field.value);
-                        if let TypeKey::Of(key) = &field.key {
-                            notes.push(key);
-                        }
-                    }
-                }
-                TypeKind::Function { generics: own, params, returns } => {
-                    generics.extend(own.iter().map(|one| &*one.name));
-                    notes.extend(params);
-                    notes.push(returns);
-                }
-                TypeKind::Nil | TypeKind::Bool(_) | TypeKind::Text(_) | TypeKind::Typeof(_) | TypeKind::Generic(_) => {}
-            }
+        for note in notes {
+            note.each(&mut |note| match &note.kind {
+                TypeKind::Name { module: None, name, .. } => names.push((name, note.span)),
+                TypeKind::Function { generics: own, .. } => generics.extend(own.iter().map(|one| &*one.name)),
+                _ => {}
+            });
         }
         for (name, span) in names {
             if self.types.is_type(name) || generics.contains(name) {
@@ -485,7 +544,7 @@ impl<'a> Linter<'a> {
             }
             return;
         }
-        self.leans_on.set(Some(wanted.note.span.start));
+        self.leans_on.set(Some(Lean::on(wanted)));
         self.warn("TypeMismatch", value.span, format!("{}, but this is {}", says(&words), given.describe()));
     }
 
@@ -503,7 +562,7 @@ impl<'a> Linter<'a> {
         let shown = |text: &[u8]| String::from_utf8_lossy(text).into_owned();
         let (first, names) = (shown(&given[0]), words.iter().map(|word| shown(word)).collect::<Vec<_>>());
         let hint = did_you_mean(closest(&first, names.iter().map(String::as_str)));
-        self.leans_on.set(Some(wanted.note.span.start));
+        self.leans_on.set(Some(Lean::on(wanted)));
         let message = format!("{}, but this is \"{first}\"{hint}", says(&format!("'{}'", wanted.note)));
         self.warn("TypeMismatch", value.span, message);
     }
@@ -546,7 +605,7 @@ impl<'a> Linter<'a> {
             }
         }
         if let Some(problem) = problem {
-            self.leans_on.set(Some(wanted.note.span.start));
+            self.leans_on.set(Some(Lean::on(wanted)));
             self.warn("TypeMismatch", value.span, format!("{}, but {problem}", says(&format!("'{}'", wanted.note))));
         }
     }

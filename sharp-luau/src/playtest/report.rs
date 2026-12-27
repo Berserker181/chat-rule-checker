@@ -7,9 +7,9 @@ use super::trend::{judge, Answer, Context, Point, Trend, WARM_UP};
 use crate::json::{map, Json};
 
 /// A number that the plugin can read.
-struct Metric {
-    name: &'static str,
-    title: &'static str,
+pub struct Metric {
+    pub name: &'static str,
+    pub title: &'static str,
     /// Empty for numbers of things.
     unit: &'static str,
     /// Whether it should come back to where it was, so that growth says something.
@@ -34,7 +34,7 @@ const fn metric(
     Metric { name, title, unit, can_grow, tool }
 }
 
-const METRICS: &[Metric] = &[
+pub const METRICS: &[Metric] = &[
     metric("frame", "time per frame", "ms", false, FRAME_TOOL),
     metric("frame.worst", "longest frame", "ms", false, FRAME_TOOL),
     metric("heartbeat", "time for scripts and physics per frame", "ms", false, FRAME_TOOL),

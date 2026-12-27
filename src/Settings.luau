@@ -11,7 +11,7 @@ local MOST_VIEWS, LONGEST_TEXT = 20, 200
 -- Playtests to compare with, of one game. The oldest one makes room.
 local MOST_PLAYTESTS, LONGEST_PLAYTEST = 8, 20000
 -- Goes up when older versions could no longer read what `export` makes.
-local FORMAT = 1
+local FORMAT = 2
 local DEFAULTS = {
 	watch = true, -- Check again by itself when a script changes.
 	models = true, -- Look at models as they are added.

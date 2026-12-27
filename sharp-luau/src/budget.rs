@@ -108,6 +108,11 @@ pub fn between() {
     look();
 }
 
+/// How many steps were counted since the innermost [`within`] began.
+pub fn spent() -> u64 {
+    STEPS.get()
+}
+
 /// The limits of the check that runs now, for other threads that help with it.
 pub fn current() -> Option<Arc<Budget>> {
     BUDGET.with_borrow(Clone::clone)

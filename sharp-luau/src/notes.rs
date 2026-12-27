@@ -90,6 +90,31 @@ fn list<T: Display>(f: &mut Formatter, items: &[T], between: &str) -> fmt::Resul
 }
 
 impl TypeNote {
+    /// This one, and every type that is written in it.
+    pub fn each<'a>(&'a self, work: &mut dyn FnMut(&'a Self)) {
+        work(self);
+        match &self.kind {
+            TypeKind::Name { args, .. } => args.iter().for_each(|one| one.each(work)),
+            TypeKind::Optional(inner) | TypeKind::Rest(inner) => inner.each(work),
+            TypeKind::Union(all) | TypeKind::Both(all) | TypeKind::Pack(all) => {
+                all.iter().for_each(|one| one.each(work))
+            }
+            TypeKind::Table(fields) => {
+                for field in fields {
+                    if let TypeKey::Of(key) = &field.key {
+                        key.each(work);
+                    }
+                    field.value.each(work);
+                }
+            }
+            TypeKind::Function { params, returns, .. } => {
+                params.iter().for_each(|one| one.each(work));
+                returns.each(work);
+            }
+            TypeKind::Nil | TypeKind::Bool(_) | TypeKind::Text(_) | TypeKind::Typeof(_) | TypeKind::Generic(_) => {}
+        }
+    }
+
     /// Inside a union, an intersection or before a "?".
     fn is_long(&self) -> bool {
         matches!(self.kind, TypeKind::Union(_) | TypeKind::Both(_) | TypeKind::Function { .. })

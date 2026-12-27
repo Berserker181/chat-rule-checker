@@ -11,6 +11,7 @@ use super::{refuse, Refusal, MISSING};
 use crate::game::session::Item;
 use crate::game::side::Runs;
 use crate::json::{map, Json};
+use crate::own::facts;
 
 /// What Studio says about a thing, apart from what only scripts have.
 #[derive(Default)]
@@ -193,6 +194,28 @@ impl Snapshot {
         names.reverse();
         // The class, because a service can have another name.
         Some((names.join("."), &at.class))
+    }
+
+    /// Everything that is known, for the rules of a person. In the order of their places.
+    pub fn things(&self) -> Vec<facts::Thing> {
+        let thing = |(id, thing): (&usize, &Thing)| {
+            let nothing = Text::default();
+            let text = thing.script.as_ref();
+            let (path, _) = self.place(thing, text.unwrap_or(&nothing))?;
+            Some(facts::Thing {
+                id: *id,
+                class: thing.class.clone(),
+                name: thing.name.clone(),
+                path,
+                parent: thing.parent,
+                tags: thing.tags.clone(),
+                attributes: thing.attributes.clone(),
+                kind: text.and_then(|text| facts::Kind::of(&thing.class, text.context.as_deref())),
+            })
+        };
+        let mut all: Vec<_> = self.things.iter().filter_map(thing).collect();
+        all.sort_by(|one, other| (&one.path, one.id).cmp(&(&other.path, other.id)));
+        all
     }
 
     /// Everything that is known, apart from the texts. For tests, and for looking what went wrong.

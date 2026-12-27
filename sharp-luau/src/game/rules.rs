@@ -18,6 +18,8 @@ pub enum Label {
 }
 
 impl Label {
+    pub const ALL: [Self; 8] =
+        [Self::Fix, Self::Hack, Self::Hidden, Self::Bug, Self::Check, Self::Soon, Self::Later, Self::Tidy];
     pub fn name(self) -> &'static str {
         match self {
             Self::Fix => "Fix this",
@@ -44,6 +46,8 @@ pub enum Certainty {
 }
 
 impl Certainty {
+    pub const ALL: [Self; 3] = [Self::Sure, Self::Likely, Self::Look];
+
     /// The share of findings that should be real problems, if the rule promises one.
     pub fn promise(self) -> Option<f64> {
         match self {

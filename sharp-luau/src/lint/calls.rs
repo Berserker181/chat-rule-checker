@@ -394,6 +394,7 @@ impl Linter<'_> {
         call.args.iter().for_each(|arg| self.expr(arg));
         self.meant_to_fail -= u32::from(wants_error);
         self.declared_params(call);
+        self.described_call(call);
         if call.method.is_none() {
             if let Some(path) = self.builtin_path(&call.func) {
                 self.builtin_call(&path, call, span);
@@ -692,6 +693,9 @@ impl Linter<'_> {
     /// Reports a statement that computes something and throws it away.
     pub(super) fn unused_result(&mut self, expr: &Expr) {
         let ExprKind::Call(call) = &expr.kind else { return };
+        if !self.books.is_empty() {
+            return self.unused_of_book(call, expr.span);
+        }
         let name = match &call.method {
             Some((name, _)) => match self.infer(&call.func) {
                 Type::Str if &**name != "gsub" && self.api.libraries["string"].contains_key(&**name) => {

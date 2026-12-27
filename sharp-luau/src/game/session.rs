@@ -39,10 +39,12 @@ use super::{
 };
 use crate::budget::{self, within, Budget, Over};
 use crate::gives::Offer;
+use crate::own::facts::About;
 use crate::picture::Picture;
 use crate::room::Mode;
 use crate::ways::Need;
 
+mod about;
 #[cfg(test)]
 mod each_kind;
 
@@ -127,6 +129,7 @@ enum Job {
     Check { items: Vec<Item>, numbers: Vec<String>, budget: Arc<Budget>, reply: Sender<Result<Answer, Stopped>> },
     Fix { findings: Vec<Finding>, budget: Arc<Budget>, reply: Sender<Result<Vec<Tried>, Stopped>> },
     Links { reply: Sender<Result<Links, Stopped>> },
+    Facts { reply: Sender<Result<Vec<About>, Stopped>> },
 }
 
 /// One game that is checked again and again.
@@ -177,6 +180,14 @@ impl Session {
             return None;
         }
         self.ask(|reply| Job::Links { reply }).ok()
+    }
+
+    /// What each script gives and requires, for the rules of a person, as of the last check that got so far.
+    pub fn facts(&mut self) -> Option<Vec<About>> {
+        if self.jobs.is_none() || self.is_astray {
+            return None;
+        }
+        self.ask(|reply| Job::Facts { reply }).ok()
     }
 
     /// Checks the game with the new texts of some scripts.
@@ -369,6 +380,7 @@ impl<'a> Index<'a> {
                 Job::Check { ref items, ref budget, .. } if self.is_worn(items, budget) => return Some(job),
                 Job::Check { items, numbers, budget, reply } => _ = reply.send(self.check(items, numbers, &budget)),
                 Job::Fix { findings, budget, reply } => _ = reply.send(self.check_fixes(&findings, &budget)),
+                Job::Facts { reply } => _ = reply.send(self.facts().ok_or(Stopped::Cancelled)),
                 Job::Links { reply } => _ = reply.send(self.links().ok_or(Stopped::Cancelled)),
             }
             job = jobs.recv().ok()?;

@@ -1,0 +1,53 @@
+{
+	"chatRuleChecker": 2,
+	"values": { "watch": false, "textSize": "Large" },
+	"off": ["free-item"],
+	"views": [{ "name": "Mine", "text": "shop", "labels": ["Bug"], "new": false, "fixable": true }],
+	"ignored": ["0123456789abcdef"],
+	"game": {
+		"profile": "team",
+		"hints": true,
+		"rules": [
+			{ "rule": "unfiltered-text", "in": "ServerStorage.Tests", "show": false },
+			{ "label": "Check this", "sure": "look", "runs": ["client", "module"], "order": "last" },
+			{ "rule": "own-services", "order": "first" }
+		],
+		"limits": { "functions": { "lines": 150 }, "playtest": { "memory": 2000, "draw.calls": 500 } },
+		"own": [
+			{
+				"name": "services",
+				"title": "A service needs Start",
+				"why": "The loader calls it.",
+				"todo": "Add it.",
+				"where": { "in": "ServerScriptService.Services", "class": "ModuleScript" },
+				"must": { "exports": { "name": "Start", "is": "function", "params": { "most": 1 } } }
+			},
+			{
+				"name": "everything",
+				"where": { "all": [
+					{ "any": [{ "path": "A.*" }, { "isA": "BasePart" }, { "name": ["A*", "B"] }, { "style": "PascalCase" }] },
+					{ "not": { "attribute": { "name": "Old", "is": true } } },
+					{ "attribute": "Price" },
+					{ "tag": "Shop" },
+					{ "parent": { "class": "Folder" } },
+					{ "child": { "name": "Sign" } }
+				] },
+				"must": { "all": [
+					{ "runs": ["server", "module"] },
+					{ "exports": ["A", { "name": "B.C", "is": "yes or no" }] },
+					{ "everyExport": { "name": "On*", "params": 2 } },
+					{ "requires": { "in": "A" } },
+					{ "requiredBy": { "in": "B" } }
+				] }
+			}
+		],
+		"libraries": [
+			{
+				"module": "ReplicatedStorage.Packages.Signal",
+				"types": ["type Signal = { Connect: (self: Signal, listener: (...any) -> ()) -> () }"],
+				"gives": "{ new: () -> Signal }",
+				"changes": { "new": "nothing" }
+			}
+		]
+	}
+}

@@ -16,6 +16,42 @@ use crate::lint::roblox::{api, Api};
 pub struct Meant<'a> {
     pub note: &'a TypeNote,
     with: Option<Rc<With<'a>>>,
+    /// Where it is written, if that isn't the script itself.
+    pub book: Option<&'a Book<'a>>,
+}
+
+/// What somebody wrote about a library: its types, and the type of what it gives. See [`crate::own::library`].
+pub struct Book<'a> {
+    /// What people call the library.
+    pub name: &'a str,
+    aliases: HashMap<&'a str, Option<&'a Alias>>,
+    pub gives: Option<&'a TypeNote>,
+    /// Functions that change nothing: who calls one wants its result.
+    pub pure: Vec<&'a str>,
+}
+
+impl<'a> Book<'a> {
+    /// The type of what the library gives.
+    pub fn meant(&'a self) -> Option<Meant<'a>> {
+        Some(Meant { note: self.gives?, with: None, book: Some(self) })
+    }
+
+    pub fn new(name: &'a str, ast: &'a Ast, gives: &str, pure: Vec<&'a str>) -> Self {
+        let mut aliases = aliases_of(ast);
+        let gives = aliases.remove(gives).flatten().and_then(|alias| alias.value.as_ref());
+        Self { name, aliases, gives, pure }
+    }
+}
+
+/// The types of a script. Nothing for a name that two of them have, each in a part of the script.
+fn aliases_of(ast: &Ast) -> HashMap<&str, Option<&Alias>> {
+    let mut aliases = HashMap::new();
+    ast.main.body.each_stat(&mut |stat| {
+        if let StatKind::Type(alias) = &stat.kind {
+            aliases.entry(&*alias.name).and_modify(|one| *one = None).or_insert(Some(&**alias));
+        }
+    });
+    aliases
 }
 
 struct With<'a> {
@@ -23,6 +59,8 @@ struct With<'a> {
     given: &'a [TypeNote],
     /// What the names in `given` stand for.
     outer: Option<Rc<With<'a>>>,
+    /// Where `given` is written.
+    book: Option<&'a Book<'a>>,
 }
 
 /// One of the things that a value of some type can be.
@@ -63,32 +101,30 @@ pub struct Types<'a> {
     aliases: HashMap<&'a str, Option<&'a Alias>>,
     /// The T of `function f<T>(x: T)`. It can be anything.
     open: HashSet<&'a str>,
+    /// Descriptions of modules, by the names that this script has for them.
+    pub books: HashMap<&'a str, &'a Book<'a>>,
 }
 
 impl<'a> From<&'a TypeNote> for Meant<'a> {
     fn from(note: &'a TypeNote) -> Self {
-        Self { note, with: None }
+        Self { note, with: None, book: None }
     }
 }
 
 impl<'a> Meant<'a> {
     /// A type that is written inside this one.
     fn inner(&self, note: &'a TypeNote) -> Self {
-        Self { note, with: self.with.clone() }
+        Self { note, with: self.with.clone(), book: self.book }
     }
 }
 
 impl<'a> Types<'a> {
     pub fn new(ast: &'a Ast) -> Self {
-        let mut types = Self { api: api(), aliases: HashMap::new(), open: HashSet::new() };
+        let mut types = Self { api: api(), aliases: HashMap::new(), open: HashSet::new(), books: HashMap::new() };
         if ast.types.is_empty() {
             return types;
         }
-        ast.main.body.each_stat(&mut |stat| {
-            if let StatKind::Type(alias) = &stat.kind {
-                types.aliases.entry(&alias.name).and_modify(|one| *one = None).or_insert(Some(alias));
-            }
-        });
+        types.aliases = aliases_of(ast);
         let functions = ast.functions();
         let open = functions.into_iter().flatten().flat_map(|func| &func.generics).map(|one| &*one.name);
         types.open.extend(open);
@@ -226,6 +262,10 @@ impl<'a> Types<'a> {
             }
             TypeKind::Union(all) => return all.iter().for_each(|one| self.add_things(meant.inner(one), left, things)),
             TypeKind::Name { module: Some(module), name, args } => {
+                let book = self.books.get(&**module).filter(|_| meant.book.is_none());
+                if let Some(next) = book.and_then(|book| self.in_book(&meant, book, name, args)) {
+                    return self.add_things(next, left, things);
+                }
                 let is_enum = &**module == "Enum" && self.api.enums.contains_key(&**name);
                 if is_enum {
                     Thing::Object("EnumItem")
@@ -251,17 +291,21 @@ impl<'a> Types<'a> {
                 // One "..." in front can take several of them.
                 let is_clear = !with.names[..=at].iter().any(|one| one.is_pack);
                 let given = with.given.get(at).filter(|_| is_clear);
-                return Some(given.map(|note| Meant { note, with: with.outer.clone() }));
+                return Some(given.map(|note| Meant { note, with: with.outer.clone(), book: with.book }));
             }
+        }
+        if let Some(book) = meant.book {
+            return book.aliases.contains_key(name).then(|| self.in_book(meant, book, name, args));
         }
         if self.open.contains(name) {
             return Some(None);
         }
-        let alias = (*self.aliases.get(name)?).and_then(|alias| Some((alias, alias.value.as_ref()?)));
-        Some(alias.map(|(alias, value)| {
-            let with = With { names: &alias.generics, given: args, outer: meant.with.clone() };
-            Meant { note: value, with: Some(Rc::new(with)) }
-        }))
+        let alias = *self.aliases.get(name)?;
+        Some(alias.and_then(|alias| from_alias(meant, alias, args, None)))
+    }
+
+    fn in_book(&self, meant: &Meant<'a>, book: &'a Book<'a>, name: &str, args: &'a [TypeNote]) -> Option<Meant<'a>> {
+        from_alias(meant, (*book.aliases.get(name)?)?, args, Some(book))
     }
 
     fn built_in(&self, name: &str) -> Thing<'a> {
@@ -359,11 +403,22 @@ impl<'a> Types<'a> {
                 };
                 let note = given.get(at - at.min(last))?;
                 let is_plain = !matches!(note.kind, TypeKind::Rest(_) | TypeKind::Generic(_));
-                is_plain.then(|| Meant { note, with: with.outer.clone() })
+                is_plain.then(|| Meant { note, with: with.outer.clone(), book: with.book })
             }
             _ => (at <= last).then(|| around.inner(note)),
         }
     }
+}
+
+/// What a name stands for that was found as `alias`, when it is written in `meant` with these arguments.
+fn from_alias<'a>(
+    meant: &Meant<'a>,
+    alias: &'a Alias,
+    args: &'a [TypeNote],
+    book: Option<&'a Book<'a>>,
+) -> Option<Meant<'a>> {
+    let with = With { names: &alias.generics, given: args, outer: meant.with.clone(), book: meant.book };
+    Some(Meant { note: alias.value.as_ref()?, with: Some(Rc::new(with)), book })
 }
 
 /// How many values there are at least and at most, if every one of them is written down. `is_optional` tells whether a
