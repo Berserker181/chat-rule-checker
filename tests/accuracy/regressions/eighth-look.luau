@@ -63,3 +63,15 @@ local a, b = {}, {} a[1] = function(c) return c end; a[2] = function(c) return c
 script.Parent.Helper:Fire(getfenv()) --! unclear-names: confirmed | a harmful script can have the name of a test
 local word = ("eriuqer"):reverse() --! scrambled-code: confirmed
 print(word)
+--@@ ServerScriptService.OwnActions (ModuleScript)
+local Actions = {}
+function Actions.loadstring(player, source) --! hidden-code: fine | an own function with this name
+	return Actions.run(player, source)
+end
+function Actions:getfenv() --! hidden-code: fine; unclear-names: fine
+	return self.names
+end
+function Actions.run(player, source)
+	return loadstring(source)() --! hidden-code: confirmed
+end
+return Actions

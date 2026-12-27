@@ -121,7 +121,8 @@ fn is_from_a_loop(p: &Parsed, index: At) -> bool {
 pub(super) fn is_only_named(p: &Parsed, index: At) -> bool {
     let (name, previous, next) = (p.code(index), p.code(index - 1), p.code(index + 1));
     if next == "(" {
-        return previous == "function";
+        // function loadstring(text), and function Actions.loadstring(text)
+        return previous == "function" || p.code(p.chain_start(index) - 1) == "function";
     } else if matches!(previous, "." | ":") {
         // sandbox.loadstring = nil, but not getfenv().loadstring
         // Help.loadstring, after local Help = { loadstring = "runs a text" }
