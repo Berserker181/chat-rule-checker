@@ -606,7 +606,7 @@ pub const RULES: &[Rule] = &[
     Rule {
         name: "test-left-behind",
         sure: Certainty::Likely,
-        since: "2.2.0",
+        since: "2.3.0",
         on: true,
         label: Label::Check,
         title: "Something is left behind each time",
@@ -616,7 +616,7 @@ pub const RULES: &[Rule] = &[
     Rule {
         name: "test-keeps-growing",
         sure: Certainty::Look,
-        since: "2.2.0",
+        since: "2.3.0",
         on: true,
         label: Label::Check,
         title: "This keeps growing while nobody plays",
@@ -626,7 +626,7 @@ pub const RULES: &[Rule] = &[
     Rule {
         name: "test-slow-frames",
         sure: Certainty::Look,
-        since: "2.2.0",
+        since: "2.3.0",
         on: true,
         label: Label::Check,
         title: "The game was slow for a while",
@@ -636,7 +636,7 @@ pub const RULES: &[Rule] = &[
     Rule {
         name: "test-over-limit",
         sure: Certainty::Sure,
-        since: "2.2.0",
+        since: "2.3.0",
         on: true,
         label: Label::Check,
         title: "Above the limit that you set",
