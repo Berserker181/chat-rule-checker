@@ -80,6 +80,14 @@ impl<'a> Checking<'_, 'a> {
 
     fn is_guarded(&self, guards: &Guards, index: At) -> bool {
         let (p, world) = (self.p, self.world());
+        // The command tool Cmdr runs these modules inside xpcall: return function(context, ...)
+        let is_command = |number: &usize| {
+            let func = &p.functions[*number];
+            func.param(1) == "context" && p.code(func.start - 1) == "return"
+        };
+        if p.module.is_some_and(|name| name.ends_with("Server")) && p.around(index).any(|number| is_command(&number)) {
+            return true;
+        }
         p.around(index).any(|number| guards.functions.contains(&number) || world.is_protected(own(number)))
     }
 
@@ -498,7 +506,9 @@ impl<'a> Checking<'_, 'a> {
                         }
                     }
                 }
-                "InvokeClient" if p.code(index - 1) == ":" && p.code(index + 1) == "(" => {
+                "InvokeClient"
+                    if p.code(index - 1) == ":" && p.code(index + 1) == "(" && !self.is_own_invoke(index) =>
+                {
                     self.report(Problem::new("invoke-client", p.line(index)));
                 }
                 "PromptProductPurchaseFinished" if p.code(index + 1) == ":" && p.code(index + 3) == "(" => {

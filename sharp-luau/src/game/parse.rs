@@ -1239,6 +1239,7 @@ impl<'a> Parsed<'a> {
             return (self.itself(), last);
         }
         let name = match self.text(last) {
+            Some(path) if crate::ways::is_foreign(path) => None,
             Some(path) => after_slash(path),
             None => self.name_ending(last),
         };

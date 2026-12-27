@@ -1,5 +1,7 @@
 //! Finds code that someone may have hidden on purpose, such as a back door in a free model.
 
+use std::cell::LazyCell;
+
 use super::checker::{Checking, Problem};
 use super::facts::{self, At, OWN};
 use super::parse::{Name, Parsed, Range};
@@ -293,6 +295,13 @@ impl<'a> Checking<'_, 'a> {
         // Roblox's own way to run a script in parallel is to copy it into Actors.
         let runs_parallel =
             p.mentions.contains("GetActor") || (1..=p.size()).any(|index| p.text(index) == Some("Actor"));
+        // A module that only holds data, such as a map or a picture, can't unpack a text and run it.
+        let does_something = LazyCell::new(|| {
+            let is_call = |open: At| {
+                p.code(open) == "(" && is_called(p, open) && !(p.is_name(open - 1) && p.code(open - 2) == "function")
+            };
+            (1..=p.size()).any(is_call)
+        });
         let mut lookalikes: Set<&str> = Set::default();
         let (mut run, mut run_start) = (0, 0);
         // Where a list of codes starts.
@@ -307,7 +316,7 @@ impl<'a> Checking<'_, 'a> {
                 if is_lookalike(token.value) && lookalikes.insert(token.value) && lookalikes.len() == 6 {
                     found.push("scrambled-code");
                 }
-            } else if token.kind == Kind::Text && is_scrambled(token.value) {
+            } else if token.kind == Kind::Text && is_scrambled(token.value) && *does_something {
                 found.push("scrambled-code");
             }
 

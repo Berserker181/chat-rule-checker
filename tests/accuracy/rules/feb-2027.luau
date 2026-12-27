@@ -1,5 +1,6 @@
 --@@ found
-print(workspace.Rig.Torso.Neck:IsA("Motor6D"))
+local character = game.Players.LocalPlayer.Character
+print(character.Head.Neck:IsA("Motor6D"))
 --@@ quiet: both joints
 local neck = workspace.Rig.Torso.Neck
 print(neck:IsA("Motor6D") or neck:IsA("AnimationConstraint"))
@@ -20,7 +21,7 @@ if joint and joint:IsA("Motor6D") then
 	joint:Destroy()
 end
 --@@ still: every joint but one
-for _, part in workspace.Rig:GetDescendants() do
+for _, part in script.Parent.Character:GetDescendants() do
 	if part:IsA("Motor6D") and part.Name ~= "SwordJoint" then
 		part:Destroy()
 	end
@@ -55,5 +56,11 @@ local names = if workspace.Rig.Humanoid.RigType == Enum.HumanoidRigType.R15 then
 for _, part in workspace.Rig:GetDescendants() do
 	if part:IsA("Motor6D") then
 		print(names, part)
+	end
+end
+--@@ quiet: the joints of a door
+for _, part in workspace.Door:GetDescendants() do
+	if part:IsA("Motor6D") then
+		part:Destroy()
 	end
 end

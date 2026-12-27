@@ -1704,7 +1704,9 @@ impl<'a> Tracer<'_, 'a> {
                         None
                     }
                 });
-                self.found.kicks.push(Harmed { index, picked: picked.unwrap_or_default(), key: None });
+                if let Some(picked) = picked {
+                    self.found.kicks.push(Harmed { index, picked, key: None });
+                }
             }
             "TakeDamage" => {
                 if let Some(picked) = self.is_chosen(index - 2) {

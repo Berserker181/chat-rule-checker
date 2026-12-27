@@ -30,6 +30,9 @@ regressions/formatting-numbers	scrambled-code	ServerScriptService.CodesAtOnce:2	
 regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:30	store:SetAsync("later", 1)
 regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:37	store:SetAsync("job", 1)
 regressions/guarded-saves	ignored-load-error	ServerScriptService.CheckedNowhere:4	ready, notes = pcall(function()
+regressions/joints	feb-2027	ServerScriptService.Ragdoll:4	if joint:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Hammer:6	local waist = character.UpperTorso:FindFirstChildWhichIsA("Motor6D")
+regressions/joints	feb-2027	StarterPlayer.StarterCharacterScripts.Fall:4	if joint:IsA("Motor6D") then
 regressions/library-environments	hidden-code	ServerScriptService.Computed:1	local names = getfenv()
 regressions/library-environments	hidden-code	ServerScriptService.Direct:1	getfenv()["require"](6677889911)
 regressions/library-environments	hidden-code	ServerScriptService.Plain:1	getfenv(0).loadstring("print(1)")()
@@ -50,11 +53,13 @@ regressions/modules-with-one-name	missing-function	ServerScriptService.Pets:4	pr
 regressions/modules-with-one-name	unfiltered-text	ServerScriptService.Signs:6	workspace.Sign.Label.Text = given
 regressions/modules-with-one-name	client-delete	ServerScriptService.Builder:8	model:Destroy()
 regressions/modules-with-one-name	unheard-remote	StarterPlayer.StarterPlayerScripts.Clicks:3	ReplicatedStorage.Remotes.Pets.Feed:FireServer()
+regressions/names-of-your-own	invoke-client	ReplicatedStorage.Bridge:7	return self.remote:InvokeClient(player, ...)
+regressions/names-of-your-own	may-2027	ServerScriptService.Talk:7	player.Chatted:Connect(print)
+regressions/names-of-your-own	client-kick	ServerScriptService.Bans:9	Players:BanAsync({ UserIds = { id }, Duration = 60, DisplayReason = "Speed", PrivateReason...
+regressions/names-of-your-own	invoke-client	ServerScriptService.Ask:3	return control:InvokeClient(player, value)
 regressions/names-that-fool	old-chat-call	ServerScriptService.RealChat:1	game:GetService("Chat"):Chat(workspace.Npc.Head, "Hello")
 regressions/names-that-fool	old-chat-call	ServerScriptService.RealChat:3	chat:Chat(workspace.Npc.Head, "Hello")
 regressions/names-that-fool	may-2027	StarterGui.RealSend:2	channel:SendAsync("hi")
-regressions/names-that-fool	feb-2027	ReplicatedStorage.Joints:6	return thing:IsA("Motor6D")
-regressions/names-that-fool	feb-2027	ReplicatedStorage.OnlyOld:2	return thing:IsA("Motor6D")
 regressions/names-the-game-knows	unfiltered-text	ServerScriptService.Main:19	show(name)
 regressions/names-the-game-knows	unfiltered-text	ServerScriptService.Main:70	Catalog.write(player, id)
 regressions/names-the-game-knows	unfiltered-text	ServerScriptService.Main:93	show(request.note)
@@ -89,6 +94,9 @@ regressions/only-these-words	unfiltered-text	ServerScriptService.Build:62	show(k
 regressions/only-your-own	client-hit	ServerScriptService.Deaths:17	pet.Humanoid:TakeDamage(10)
 regressions/only-your-own	client-hit	ServerScriptService.Deaths:21	target.Humanoid.Health = 0
 regressions/only-your-own	client-hit	ServerScriptService.Deaths:25	target.Humanoid.Health = 0
+regressions/other-files	failing-line	ReplicatedStorage.Controls:3	player.Move(Vector3.new(0, 0, -1), true)
+regressions/other-files	hidden-code	ReplicatedStorage.Profiles.spec:7	loadstring("return 1")()
+regressions/other-files	unprotected-save	ServerScriptService.Vars:3	return store:GetAsync(key) or ""
 regressions/packages-and-paths	load-loop	ReplicatedStorage.Selfish:1	local again = require(script)
 regressions/packages-and-paths	missing-function	StarterGui.ChatBar:6	Whisper.Stop()
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:6	guild.motto = words

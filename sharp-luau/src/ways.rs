@@ -145,8 +145,17 @@ impl<'t> Ways<'_, 't> {
     }
 }
 
+/// Whether this is a library of a program that runs Luau outside of Roblox, such as "@lune/fs". Then no module of the
+/// game is meant.
+pub fn is_foreign(text: &str) -> bool {
+    ["@lune/", "@lute/", "@std/"].iter().any(|program| text.starts_with(program))
+}
+
 /// `require("./Shop")`, as Luau reads it.
 fn to_text(text: &str, steps: &mut Vec<Arc<str>>) -> Base {
+    if is_foreign(text) {
+        return Base::Unknown;
+    }
     let mut parts = text.split('/').peekable();
     let base = match parts.peek().copied() {
         Some("." | "..") => {

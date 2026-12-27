@@ -738,6 +738,21 @@ impl<'a> Checking<'_, 'a> {
             || p.real_functions().iter().any(|func| func.name == Some(call.name) && func.owner == call.receiver)
     }
 
+    /// Is this "function Net:InvokeClient(...)", or "Net:InvokeClient(...)" for a function that the game wrote? In
+    /// "self.remote:InvokeClient(...)" it's the one from Roblox.
+    pub(super) fn is_own_invoke(&self, index: At) -> bool {
+        let p = self.p;
+        let start = p.chain_start(index);
+        let (name, given) = (p.code(start), p.arguments(index + 1));
+        let is_player = |range: &Range| super::parse::player_like(p.code(range.last));
+        // Roblox's own wants the player first.
+        let has_other_first = !given.first().is_some_and(is_player) && given.iter().skip(1).any(is_player);
+        let has_owner = || name == "self" || p.aliases.contains(p.name(start)) || !p.owned_by(name).is_empty();
+        p.code(start - 1) == "function"
+            || has_other_first
+            || start == index - 2 && has_owner() && self.is_own_method(index)
+    }
+
     // Old features and the 2027 changes --------------------------------------------------------
 
     /// Is the joint in `joint:IsA("Motor6D")` one that only this game has, going by its name? Those stay as they are.
@@ -766,21 +781,41 @@ impl<'a> Checking<'_, 'a> {
         matches!(p.code(open - 1), "FindFirstChild" | "WaitForChild") && p.text(open + 1).is_some_and(is_own)
     }
 
-    /// Is this script only about R6 avatars? Their joints have names of their own, and stay as they are. A script that
-    /// also says a name of an R15 avatar is about both.
-    fn is_only_for_r6(p: &Parsed) -> bool {
+    /// Whose joints this script is about. Only those of R15 avatars change: the ones of doors, pets, statues and R6
+    /// avatars stay as they are. The name of a variable says nothing: local RightHip = Torso["Right Hip"].
+    fn joints_of(p: &Parsed) -> Joints {
         let is_r15 = |name: &str| {
             let part = name.trim_start_matches("Left").trim_start_matches("Right");
-            matches!(name, "R15" | "UpperTorso" | "LowerTorso" | "Waist" | "Root")
-                || (part != name && matches!(part, "Shoulder" | "Elbow" | "Wrist" | "Hip" | "Knee" | "Ankle"))
-                || matches!(part, "UpperArm" | "LowerArm" | "Hand" | "UpperLeg" | "LowerLeg" | "Foot")
+            matches!(name, "R15" | "UpperTorso" | "LowerTorso" | "Waist")
+                || (part != name
+                    && matches!(
+                        part,
+                        "Shoulder" | "Elbow" | "Wrist" | "Hip" | "Knee" | "Ankle" | "UpperArm" | "LowerArm" | "Hand"
+                    ))
+                || matches!(part, "UpperLeg" | "LowerLeg" | "Foot") && part != name
         };
-        let mut words = (1..=p.size()).map(|index| p.text(index).unwrap_or_else(|| p.code(index)));
-        let mut r6 = false;
-        !words.any(|word| {
+        let (mut r6, mut avatar) = (false, false);
+        for index in 1..=p.size() {
+            let Some(word) = p.text(index).or_else(|| p.is_part(index).then(|| p.code(index))) else {
+                avatar = avatar || p.is_name(index) && says_character(p.code(index));
+                continue;
+            };
+            if is_r15(word) {
+                return Joints::Avatars;
+            }
+            // A script inside an avatar: script.Parent:WaitForChild("Humanoid")
+            let is_inside = || {
+                let open = if p.text(index).is_some() { index - 3 } else { index - 1 };
+                p.code(open - 1) == "Parent" && p.code(open - 3) == "script"
+            };
             r6 |= is_r6_joint(word);
-            is_r15(word)
-        }) && r6
+            avatar = avatar || says_character(word) || word == "Humanoid" && is_inside();
+        }
+        match (r6, avatar) {
+            (true, _) => Joints::R6,
+            (false, true) => Joints::Avatars,
+            (false, false) => Joints::Others,
+        }
     }
 
     /// Is the joint in `joint:IsA("Motor6D")` found by its name? Or is it one of `named`, whose name the script asks for?
@@ -809,7 +844,7 @@ impl<'a> Checking<'_, 'a> {
     fn check_old(&mut self) {
         let _timer = timings::part(Part::Old);
         let p = self.p;
-        let only_r6 = LazyCell::new(|| Self::is_only_for_r6(p));
+        let joints = LazyCell::new(|| Self::joints_of(p));
         let named: LazyCell<Set<Name>, _> = LazyCell::new(|| {
             (1..=p.size()).filter(|at| p.code(at + 1) == "." && p.code(at + 2) == "Name").map(|at| p.name(at)).collect()
         });
@@ -834,13 +869,15 @@ impl<'a> Checking<'_, 'a> {
                     });
                     if matches!(finder, "IsA" | "FindFirstChildOfClass" | "FindFirstChildWhichIsA")
                         && !knows_new
+                        && *joints != Joints::Others
+                        && (finder == "IsA" || is_body(p, index - 4))
                         && !(finder == "IsA" && (self.is_own_joint(index - 4) || self.is_r6_by_name(index - 4)))
-                        && !(finder == "IsA" && *only_r6 && self.goes_by_name(index - 4, &named))
+                        && !(finder == "IsA" && *joints == Joints::R6 && self.goes_by_name(index - 4, &named))
                     {
                         self.report(Problem::new("feb-2027", line));
                     }
                 }
-                (Some("Motor6D"), "==" | "~=") if p.code(index - 2) == "ClassName" => {
+                (Some("Motor6D"), "==" | "~=") if p.code(index - 2) == "ClassName" && *joints != Joints::Others => {
                     self.report(Problem::new("feb-2027", line));
                 }
                 (Some("ChatMakeSystemMessage"), "(") if p.code(index - 2) == "SetCore" => {
@@ -861,7 +898,7 @@ impl<'a> Checking<'_, 'a> {
                 ("C0" | "C1", ".") if p.code(index + 1) == "=" => {
                     let is_joint =
                         is_avatar_joint(p.code(index - 2)) || p.name_ending(index - 2).is_some_and(is_avatar_joint);
-                    if is_joint && !*only_r6 {
+                    if is_joint && *joints == Joints::Avatars {
                         self.report(Problem::new("feb-2027", line));
                     }
                 }
@@ -869,6 +906,10 @@ impl<'a> Checking<'_, 'a> {
                     self.report(Problem::new("old-chat-call", line));
                 }
                 ("SendAsync", ":") if !self.is_own_method(index) => self.report(later(value, line)),
+                // "Remotes.Chatted.OnServerEvent" is a remote with that name.
+                ("Chatted", ".")
+                    if (p.code(index + 2).starts_with("On") && p.code(index + 1) == ".")
+                        || p.code(index + 2).starts_with("Fire") => {}
                 ("Chatted" | "OnIncomingMessage" | "PrefixText", ".") => {
                     self.report(later(value, line));
                 }
@@ -928,6 +969,39 @@ fn listens(name: &str) -> bool {
             | "onserverevent"
             | "onserverinvoke"
     )
+}
+
+/// Whose joints a script is about.
+#[derive(Clone, Copy, PartialEq)]
+enum Joints {
+    /// Those of players, which are R15 avatars in most games.
+    Avatars,
+    /// Those of R6 avatars, whose joints have names of their own.
+    R6,
+    /// Nothing says that it is about avatars at all.
+    Others,
+}
+
+/// Is the thing that ends at `index` an avatar or a part of one, going by its names?
+fn is_body(p: &Parsed, index: At) -> bool {
+    let is_part = |name: &str| {
+        says_character(name)
+            || name.ends_with("Torso")
+            || name.ends_with("Arm")
+            || name.ends_with("Leg")
+            || matches!(name, "Head" | "HumanoidRootPart")
+    };
+    let name = p.name_ending(index).unwrap_or_default();
+    let is_named = |at: At| is_part(p.text(at).unwrap_or_else(|| p.code(at)));
+    is_part(name)
+        || (p.chain_start(index)..=index).any(is_named)
+        || p.assigned.get(p.name(index)).is_some_and(|value| (value.first..=value.last).any(is_named))
+}
+
+/// Does this name or text speak of an avatar?
+fn says_character(word: &str) -> bool {
+    let word = word.to_ascii_lowercase();
+    word == "char" || word.contains("character") || word.contains("avatar")
 }
 
 /// The names of joints that only R6 avatars have.

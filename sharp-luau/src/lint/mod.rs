@@ -110,6 +110,9 @@ pub fn errors_in(source: &[u8], parsed: &Parsed) -> Vec<Diagnostic> {
 
 /// What a check of a game shows: the errors, the code that never runs, and the connections that pile up.
 pub fn mistakes_in(source: &[u8], parsed: &Parsed) -> Vec<Diagnostic> {
+    if !parsed.errors.is_empty() && describes_types(source) {
+        return Vec::new();
+    }
     let mut found = find(source, parsed, true);
     found.retain(|d| d.severity == Severity::Error || d.rule == "ImpossibleCondition");
     if parsed.errors.is_empty() {
@@ -117,6 +120,15 @@ pub fn mistakes_in(source: &[u8], parsed: &Parsed) -> Vec<Diagnostic> {
         found.sort_by_key(|d| d.span.start);
     }
     found
+}
+
+/// Is this a file for editors that only describes types, with lines such as "declare function warn(...any)"? It never
+/// runs.
+fn describes_types(source: &[u8]) -> bool {
+    source.split(|byte| *byte == b'\n').any(|line| {
+        let rest = line.strip_prefix(b"declare ").unwrap_or_default();
+        [&b"function "[..], b"class ", b"extern type "].iter().any(|start| rest.starts_with(start))
+    })
 }
 
 fn find(source: &[u8], parsed: &Parsed, only_errors: bool) -> Vec<Diagnostic> {
