@@ -17,6 +17,9 @@ pub enum Base {
     Game,
     /// The script itself.
     Script,
+    /// The folder that a project calls "@Packages" or so. Nobody says which one that is, but the way on from there is
+    /// known.
+    Alias,
     /// Somewhere. Then only the last names are known.
     Unknown,
 }
@@ -164,6 +167,7 @@ fn to_text(text: &str, steps: &mut Vec<Arc<str>>) -> Base {
         }
         Some("@self") => Base::Script,
         Some("@game") => Base::Game,
+        Some(name) if name.starts_with('@') => Base::Alias,
         _ => Base::Unknown,
     };
     if base != Base::Unknown && text.split('/').next() != Some("..") {
@@ -177,7 +181,7 @@ fn to_text(text: &str, steps: &mut Vec<Arc<str>>) -> Base {
         }
     }
     if base == Base::Unknown {
-        // "@alias/Shop" or just "Shop".
+        // Just "Shop", or "Folder/Shop", which no version of Roblox reads.
         steps.drain(..steps.len().saturating_sub(1));
     }
     base

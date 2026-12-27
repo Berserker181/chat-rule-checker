@@ -23,3 +23,14 @@ end
 remotes.Note.OnServerEvent:Connect(function(player, note)
 	tell(remotes, player, note) --! unfiltered-text: fine | goes back to the one who sent it
 end)
+remotes.Inspect.OnServerEvent:Connect(function(player, id, action) --! no-minute-limit: fine | nobody types an id or an action
+	local TextService = game:GetService("TextService")
+	print(action, id, TextService:FilterStringAsync(workspace.Sign.Value, player.UserId))
+end)
+--@@ StarterGui.Shop (LocalScript)
+local player = game:GetService("Players").LocalPlayer
+game:GetService("MarketplaceService").PromptProductPurchaseFinished:Connect(function(id, product, bought) --! wrong-receipt: fine | only shows something to the player
+	if bought then
+		player.PlayerGui.Shop.Coins.Text = "Thank you!"
+	end
+end)

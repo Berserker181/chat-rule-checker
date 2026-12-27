@@ -511,7 +511,12 @@ impl<'a> Checking<'_, 'a> {
                 {
                     self.report(Problem::new("invoke-client", p.line(index)));
                 }
-                "PromptProductPurchaseFinished" if p.code(index + 1) == ":" && p.code(index + 3) == "(" => {
+                // On the player's device it only shows something. Giving is up to the server.
+                "PromptProductPurchaseFinished"
+                    if p.code(index + 1) == ":"
+                        && p.code(index + 3) == "("
+                        && !p.mentions.contains("LocalPlayer") =>
+                {
                     if let Some(func) = p.function_here(index + 4).map(|func| &p.functions[func]) {
                         let gives = |at: At| p.is_name(at) && (p.code(at) == "Clone" || is_money(p.code(at)));
                         if (func.first..=func.last).any(gives) {

@@ -260,6 +260,7 @@ impl<'a> Checking<'_, 'a> {
             return;
         }
         let (p, func) = (self.p, &self.p.functions[number]);
+        let trust = Trust { is_admin: trust.is_admin || self.is_for_staff(func), ..trust };
         let only_text = trust.is_admin || trust.is_checked;
         let found = trace(p, self.file, number, trust.skip, self.game, false);
         // Where text is shown: the place, what is known about it, and the way there.
@@ -386,6 +387,31 @@ impl<'a> Checking<'_, 'a> {
         }
     }
 
+    /// Does the function begin with "if not isStaff(player) then return end", for a function that compares who it is?
+    fn is_for_staff(&self, func: &Func<'a>) -> bool {
+        let p = self.p;
+        let mut at = func.first;
+        while at < func.last {
+            let word = p.code(at);
+            let (called, end) = (at + 2, p.end_of(at));
+            let asks = word == "if" && p.code(at + 1) == "not" && p.code(called + 1) == "(" && p.is_name(called);
+            if asks
+                && p.name(called + 2) == func.param_name(1)
+                && p.code(called + 4) == "then"
+                && (called..end).any(|at| p.code(at) == "return")
+            {
+                let world = self.world();
+                let found = world.candidates(&p.call_at(called), OWN);
+                if found.exact && found.len() == 1 && world.record(found[0]).own & facts::STAFF != 0 {
+                    return true;
+                }
+            }
+            let is_block = matches!(word, "if" | "for" | "while" | "do" | "function" | "repeat" | "(" | "{" | "[");
+            at = if is_block { end.max(at) + 1 } else { at + 1 };
+        }
+        false
+    }
+
     fn store_reaches(&self, store: &facts::Store<'a>, harm: Harm) -> super::follow::Way {
         let key: &Key = &store.key;
         self.world().store_reaches(store, key, harm, OWN, &mut Seen::default())
@@ -464,7 +490,9 @@ impl<'a> Checking<'_, 'a> {
     fn check_limit(&mut self, number: usize, trust: Trust) {
         let _timer = timings::part(Part::Limits);
         let (p, func, world) = (self.p, &self.p.functions[number], self.world());
-        if func.params.len() < 2 || trust.limited || !world.has(own(number), facts::FILTERS) {
+        // Nobody types an id or an action.
+        let is_typed = func.params.iter().skip(1).any(|name| !super::trace::names_choice(name));
+        if !is_typed || trust.limited || !world.has(own(number), facts::FILTERS) {
             return;
         }
         if !world.has(own(number), facts::LIMITS) {

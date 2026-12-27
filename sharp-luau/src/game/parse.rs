@@ -1812,6 +1812,16 @@ impl<'a> Parsed<'a> {
                 if self.has(index, util::ADMIN) || is_role() || name == "UserId" && self.checks_who(func, index) {
                     record.own |= facts::ADMIN;
                 }
+                let is_listed = || {
+                    let is_known = |at: At| self.kind(at) == Some(Kind::Number) || self.code(at + 2) == "CreatorId";
+                    let fixed = self.code(index + 1) == "==" && is_known(index + 2);
+                    fixed || self.code(self.outer_open(index) - 1) == "find"
+                };
+                if is_call && matches!(name, "GetRankInGroup" | "GetRoleInGroup" | "IsInGroup")
+                    || name == "UserId" && is_listed()
+                {
+                    record.own |= facts::STAFF;
+                }
                 if self.has(index, util::PAYS) {
                     record.own |= facts::PAID;
                 }

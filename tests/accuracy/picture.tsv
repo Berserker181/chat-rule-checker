@@ -45,6 +45,7 @@ regressions/library-environments	hidden-code	ServerScriptService.Handed:1	local 
 regressions/library-environments	hidden-code	ServerScriptService.Loads:1	local run = loadstring
 regressions/library-environments	hidden-code	ServerScriptService.LoadsSafely:1	local ok, fn = pcall(loadstring, "return 1")
 regressions/library-environments	failing-line	ReplicatedStorage.Spec.Vectors:9	return Vector3.new(1, 2, 3) * nil
+regressions/limits-on-copies	client-amount	ServerScriptService.Casino:61	player.leaderstats.Coins.Value += math.floor(value)
 regressions/loops-that-end	freezing-loop	ServerScriptService.Stuck:2	while always do
 regressions/loops-that-end	freezing-loop	ServerScriptService.Same:1	while 1 == 1 do
 regressions/loops-that-end	freezing-loop	ServerScriptService.NotFalse:1	while not false do
@@ -58,6 +59,7 @@ regressions/names-of-your-own	invoke-client	ReplicatedStorage.Bridge:7	return se
 regressions/names-of-your-own	may-2027	ServerScriptService.Talk:7	player.Chatted:Connect(print)
 regressions/names-of-your-own	client-kick	ServerScriptService.Bans:9	Players:BanAsync({ UserIds = { id }, Duration = 60, DisplayReason = "Speed", PrivateReason...
 regressions/names-of-your-own	invoke-client	ServerScriptService.Ask:3	return control:InvokeClient(player, value)
+regressions/names-of-your-own	missing-function	ReplicatedStorage.door:2	return Hinge.turn()
 regressions/names-that-fool	old-chat-call	ServerScriptService.RealChat:1	game:GetService("Chat"):Chat(workspace.Npc.Head, "Hello")
 regressions/names-that-fool	old-chat-call	ServerScriptService.RealChat:3	chat:Chat(workspace.Npc.Head, "Hello")
 regressions/names-that-fool	may-2027	StarterGui.RealSend:2	channel:SendAsync("hi")

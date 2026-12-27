@@ -51,3 +51,11 @@ end
 workspace.Button.Triggered:Connect(function(player)
 	print(InvokeClient(player, 1))
 end)
+--@@ ReplicatedStorage.gate (ModuleScript)
+local Gate = require("@verify/src/gate") --! load-loop: fine | another module, in a folder with the short name "verify"
+return Gate.open() --! missing-function: fine
+--@@ ReplicatedStorage.door (ModuleScript)
+local Hinge = require("@shared/parts/hinge")
+return Hinge.turn() --! missing-function: confirmed | the module is there, and has no such function
+--@@ ReplicatedStorage.parts.hinge (ModuleScript)
+return { swing = print }

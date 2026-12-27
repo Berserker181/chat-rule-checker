@@ -30,6 +30,8 @@ pub const WAITS: Facts = 1 << 10;
 pub const OWNER: Facts = 1 << 11;
 /// It can stop with an error, or calls whatever it is given. So nobody can say that it always comes back at once.
 pub const OPEN: Facts = 1 << 12;
+/// It asks for the group rank of somebody, or compares their UserId with those in a list or with a fixed one.
+pub const STAFF: Facts = 1 << 13;
 
 /// Which kind of harm a value can do. `Pick` is how the last ones travel.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
