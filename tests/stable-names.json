@@ -102,6 +102,7 @@
 	],
 	"settings": [
 		"ChatRuleChecker_Game_",
+		"ChatRuleChecker_History_",
 		"ChatRuleChecker_Ignored_",
 		"ChatRuleChecker_Off",
 		"ChatRuleChecker_Plan_",
@@ -112,11 +113,13 @@
 		"evaluate",
 		"filters",
 		"hints",
+		"history",
 		"measure",
 		"models",
 		"motion",
 		"names",
 		"playtest",
+		"rename",
 		"textSize",
 		"tips",
 		"watch"
