@@ -33,7 +33,11 @@ const FINDS: &[(&str, Severity, &str)] = &[
     ("ReadOnlyMember", Error, "Instance.new('Part').ClassName = 'x'"),
     ("ArgumentCount", Error, "table.insert({})"),
     ("ArgumentCount", Warning, "local function f(a) return a end f(1, 2)"),
-    ("FailingCall", Error, "local function first(list) return list[1].Name end print(first({}))"),
+    (
+        "FailingCall",
+        Error,
+        "local function first(name) return ({ Bow = {} })[string.lower(name)].Name end print(first('Bow'))",
+    ),
     ("FormatString", Error, "print(string.format('%d %d', 1))"),
     ("FormatString", Error, "print(('%y'):format(1))"),
     ("FormatString", Error, "print(string.find('x', '[a'))"),

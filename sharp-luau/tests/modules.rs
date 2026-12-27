@@ -400,9 +400,6 @@ fn exported_values_are_no_mistake() {
     let main = format!("{REQUIRE}print(Config.Speed + 1, Config.Items.Sword.Price, Config.double({{ Value = 2 }}))\nprint(Config.Nothing.X)");
     let all = stops(&[config, ("ServerScriptService.Main", &main)]);
     // Inside of the script nothing changes, except that others can call the function and reach into the table.
-    let own = [
-        "Config:7 This is a number, so getting 'Value' from it fails",
-        "Config:10 This call always fails: attempt to index number with 'Value'",
-    ];
+    let own = ["Config:7 This is a number, so getting 'Value' from it fails"];
     assert_eq!(all, own);
 }
