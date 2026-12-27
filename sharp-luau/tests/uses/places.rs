@@ -693,3 +693,26 @@ print(script.Parent.Parent.StarterCharacterScripts) --! possible reads
 "#,
     );
 }
+
+/// What a player sees is a copy of what is in StarterGui.
+#[test]
+fn a_copy_is_never_exact() {
+    holds(
+        "thing StarterGui.Shop",
+        r#"
+== StarterPlayer.StarterPlayerScripts.Main (LocalScript)
+print(game.StarterGui.Shop) --! exact reads
+print(game.Players.LocalPlayer.PlayerGui.Shop) --! worked out reads
+"#,
+    );
+}
+
+/// `workspace` is a name of its own for a service, and no text that is put together.
+#[test]
+fn a_service_is_not_put_together() {
+    let mut game = Small::new("\n== ServerScriptService.Main (Script)\nprint(workspace, game.Workspace)\n");
+    let about = game.about("thing Workspace");
+    let places = game.ask(&about).places;
+    assert_eq!(places.len(), 2);
+    assert!(places.iter().all(|place| !place.is_built));
+}
