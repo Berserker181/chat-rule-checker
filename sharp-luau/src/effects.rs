@@ -629,7 +629,7 @@ impl<'t> Look<'t> {
     /// The function of this script that an expression certainly is.
     fn known_function(&self, expr: &Expr) -> Option<FunctionId> {
         match &expr.ungrouped().kind {
-            ExprKind::Local(id) => self.named.get(id).copied().or_else(|| self.flow.callee(*id)),
+            ExprKind::Local(id) => self.named.get(id).copied().or_else(|| self.flow.callee_of(*id)),
             ExprKind::Function(func) => Some(func.id),
             _ => None,
         }

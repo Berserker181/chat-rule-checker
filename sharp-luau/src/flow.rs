@@ -422,7 +422,7 @@ impl Flow {
     }
 
     /// The function that a variable always stands for, if it is only ever called.
-    pub(crate) fn callee(&self, variable: LocalId) -> Option<FunctionId> {
+    pub fn callee_of(&self, variable: LocalId) -> Option<FunctionId> {
         self.callee[variable]
     }
 
