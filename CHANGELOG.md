@@ -34,7 +34,7 @@ Everything that changed:
 - **Wrong types are found** that Studio refuses too, such as `{ number, string }`, `A & B | C` without brackets, or a comma after the last type in `Map<string,>`.
 - **A check has to be on every path.** A check that only runs in one branch, or before the value changes, no longer counts for the dangerous line below.
 - **Frozen loops are judged by what can really happen.** A loop is only called a freeze if it never waits and never ends. If it calls something the checker can't see, nothing is claimed.
-- **More certain mistakes:** a value that is nil on every path, and code behind a condition that never changes.
+- **More certain mistakes:** a value that is nil on every path to the line that uses it.
 - **Fewer false alarms about unfiltered text.** A name that the game looked up first (`if not Items[id] then return end`) is no longer called text that a player typed, also when a function of another script does the check. What a function gives back only counts as the player's text if the text can come out of it. In 50 public projects 6 of 18 reports are left.
 - **What the server knows about a player is no longer taken for something the player sent.** After `local state = states[player]`, the first value in `actions[name](state, amount)` is the server's own. The amount still counts as the player's.
 - **"Players can delete anything in your game" now asks you to look** instead of calling it likely: in public games it was mostly about things that the server had just made.
