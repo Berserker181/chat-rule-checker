@@ -14,12 +14,12 @@ builds the plugin and runs every test that doesn't need Studio. It is the same a
 | `full` | Every test, the self-test in the stand-in, Luau's official scripts, and whether the Windows program is up to date | 1 min |
 | `studio` | Makes the self-test for the real Studio, waits for you to open it, and counts its steps. Windows only | 3 min |
 | `conformance` | Luau's official scripts. `--only "calls gc"` runs some of them | 2 s |
-| `agreement` | Our interpreter against official Luau: 20,000 expressions, 155 examples, 331,252 results at special numbers, 100,000 random expressions, and 10,000 random programs. `--rounds N --seed N` | 1 min, and 2 min to build Luau once |
+| `agreement` | Our interpreter against official Luau: 20,000 expressions, 155 examples, 331,252 results at special numbers, 100,000 random expressions, 10,000 random programs, and 1,000 random scripts before and after they were written in a simpler way. `--rounds N --seed N` | 1 min, and 2 min to build Luau once |
 | `programs` | Only the random programs of `agreement`, and more of them: 40,000. `--rounds N --seed N` | 1 min |
 | `ulua` | The option `ulua`: all Rust tests with it, and which scripts official Luau, our parser and Ulua's can read. Public projects, Luau's own scripts, and 25,000 damaged ones of each. `--rounds N --seed N` | 20 s, and 4 min for the tests |
 | `browser` | The experiment in `browser/`: the checker as WebAssembly says in Chrome and Firefox what the program says, word for word, for 60 public projects, damaged ones, and all hints | 2 min for each browser |
 | `sequences` | Random work in one to three made-up windows: edits, new names, moves, models, undo, circles, broken text, restarts, late and lost messages. After each part, what the program says after checking only the changes has to be the same as from a program that was just started. 10,000 sequences. `--rounds N --seed N` | 2 min |
-| `random` | 1,000 such sequences, 10,000 random scripts and 30,000 random functions that really run in our interpreter, random clicks and edits in the plugin, random changes in the labelled games, 60,000 damaged scripts, and 15,000 damaged official ones. `--rounds N --seed N` | 2 min |
+| `random` | 1,000 such sequences, 10,000 random scripts and 30,000 random functions that really run in our interpreter, 2,000 random scripts that are written in a simpler way, random clicks and edits in the plugin, random changes in the labelled games, 60,000 damaged scripts, and 15,000 damaged official ones. `--rounds N --seed N` | 2 min |
 | `accuracy` | How often each rule is right and what it misses: labelled examples and games, and 55 public projects that are downloaded once. See [tests/accuracy](../tests/accuracy/README.md) | 10 s, the first time some minutes |
 | `bench` | Times and memory. `--large` goes up to 20,000 scripts, `--compare FILE` compares with an earlier `bench.json`, and fails if something takes more than double | 1 min |
 | `overnight` | Constant garbage collection, new random numbers and edits, again and again. `--hours 8` | as long as you say |
@@ -159,6 +159,9 @@ Studio's. It refuses to run while another checker runs.
 | `sharp-luau/tests/gains.rs` | One planted mistake for each thing that the interpreter can do, with every setting, and the same code without the mistake. `-- --nocapture` prints the table |
 | `sharp-luau/tests/because.rs` | The reasons for a value: which lines, in which order, with which words |
 | `sharp-luau/tests/effects.rs` | What a function changes and whether it can fail, by hand and with random functions that really run |
+| `sharp-luau/tests/simpler.rs` | Simpler ways to write something: each kind, with twins that only look like it, and new texts that are wrong on purpose |
+| `sharp-luau/tests/simpler_hold.rs` | Random scripts run before and after each rewrite, with "not a number", minus zero and tables that say what they are asked. Results, order and errors have to be equal. `ROUNDS`, `SEED`, and `PAIRS=FOLDER` for official Luau |
+| `sharp-luau/tests/measure.rs`, `module_numbers.rs` | Numbers about functions and modules, compared with counts by hand, and for modules with random games after random edits |
 | `sharp-luau/tests/loops.rs` | The five kinds of loops, with loops that look alike and are another kind |
 | `sharp-luau/tests/work.rs` | How much a check does: scripts read, functions followed, and steps. The numbers have to be exactly the same |
 | `sharp-luau/tests/memory.rs` | That the table of `--timings` finds at least nine tenths of the memory |

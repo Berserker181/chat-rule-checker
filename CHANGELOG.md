@@ -15,6 +15,13 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - It says "keeps growing", not "leak": a store that fills up on purpose looks the same. A number that Studio doesn't give is shown as "not measured", never as 0.
 - **Errors that didn't fit are counted.** A playtest with thousands of errors says how many were left out, and nothing is shown twice. This works without the setting.
 
+### Simpler code (off at first)
+
+- **With Settings > "Also show what I could tidy up", the panel also points out code that can be written in a simpler way:** `yes == true`, `not (a == b)`, an `if` with nothing in it but another `if`, both branches the same, `tostring` of a text, and `if a == b then return true end return false`.
+- **Most of them can be changed for you.** You see the new text first, and undo works as for a fix. It is only offered if it does the same as far as the checker can tell. If not, the hint says why.
+- **It never mixes with real problems:** it has its own buttons, and "Fix all" leaves it out. `--!nolint SimplerCode` at the top of a script turns it off there.
+- For programmers: `sharp-luau check --tidy` shows the same, and `sharp-luau measure` lists the functions that are hardest to follow, with what was counted.
+
 ### Checks
 
 - **A false alarm is gone:** after `local price, item = make()` and `item.name = "Sword"`, the checker could say that `item.name` is nil.
