@@ -44,6 +44,8 @@ pub struct Calling<'t> {
     pub around: Span,
     /// Nothing else there uses a table that somebody here makes. So it doesn't matter who comes first.
     pub is_alone: bool,
+    /// It is in "a, b = 1, f()", where Luau can give 'a' its value before it calls 'f'.
+    pub is_among_changes: bool,
 }
 
 /// What Luau's own functions do to the table that they get first.
@@ -121,6 +123,7 @@ pub struct Acts<'t> {
     lends_to: Option<&'t Expr>,
     /// The statement or the condition that is looked at.
     around: Span,
+    is_among_changes: bool,
     /// Where variables are used that can have a table which somebody here makes, and where functions begin that can.
     mentions: Vec<u32>,
 }
@@ -163,6 +166,7 @@ impl<'t> Acts<'t> {
             has_modules: imports.is_some_and(|imports| !imports.is_empty()),
             lends_to: None,
             around: Span::default(),
+            is_among_changes: false,
             mentions: Vec::new(),
         };
         let calls = Calls::new(ast);
@@ -222,9 +226,9 @@ impl<'t> Acts<'t> {
 
     fn function(&mut self, func: &'t Function) {
         self.params[func.id] = &func.params;
-        let around = self.around;
+        let (around, is_among_changes) = (self.around, self.is_among_changes);
         self.block(&func.body, func.id);
-        self.around = around;
+        (self.around, self.is_among_changes) = (around, is_among_changes);
     }
 
     /// Finds the calls that nothing else in the same statement interferes with.
@@ -361,6 +365,7 @@ impl<'t> Acts<'t> {
         // Leaks happen before the variables of the same statement change.
         let before = end.saturating_sub(1);
         self.around = stat.span;
+        self.is_among_changes = matches!(&stat.kind, StatKind::Assign { targets, .. } if targets.len() > 1);
         match &stat.kind {
             StatKind::Local { vars, values } => {
                 for (at, value) in values.iter().enumerate() {
@@ -531,7 +536,7 @@ impl<'t> Acts<'t> {
     }
 
     fn call(&mut self, call: &'t Call, span: Span, is_loop: bool, f: FunctionId, at: u32) {
-        let calling = Calling { call, span, around: self.around, is_alone: false };
+        let calling = Calling { call, span, around: self.around, is_alone: false, is_among_changes: self.is_among_changes };
         if let (Some(edit), Some(ExprKind::Local(_) | ExprKind::Field(..) | ExprKind::Index(..))) =
             (Edit::of(call).filter(|_| self.can_hold(&call.args[0])), call.args.first().map(|table| &table.kind))
         {

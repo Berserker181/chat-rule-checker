@@ -515,13 +515,15 @@ impl Writer {
     fn look_at(&mut self, name: &str) {
         let place = self.places + 1;
         self.places += 3;
-        self.line(&format!("check({place}, {name})"));
-        let fields = [self.random.one(&[".a", "[1]"]), self.random.one(&[".b", ".a"])];
-        let (one, two) = (place + 1, place + 2);
-        self.line(&format!(
-            "if type({name}) == 'table' then check({one}, {name}{}) check({two}, {name}{}) end",
-            fields[0], fields[1]
-        ));
+        let fields = [self.random.one(&[".a", "[1]"]), self.random.one(&[".b", ".a", "[1]", "[2]"])];
+        let inside = format!("check({}, {name}{}) check({}, {name}{})", place + 1, fields[0], place + 2, fields[1]);
+        // Whoever gets a table can change it, so mostly nobody gets it here.
+        let text = if self.random.below(6) == 0 {
+            format!("check({place}, {name}) if type({name}) == 'table' then {inside} end")
+        } else {
+            format!("if type({name}) == 'table' then {inside} else check({place}, {name}) end")
+        };
+        self.line(&text);
     }
 
     /// A function that calls another one, which it gets.
@@ -678,7 +680,8 @@ impl Writer {
         for _ in 0..4 + self.random.below(5) {
             let call = {
                 let (name, table) = (self.random.below(names.len()), self.random.one(&[&t, &t, &u]).to_owned());
-                let second = [format!("'{}'", key(&mut self.random)), x.clone(), t.clone()][self.random.below(3)].clone();
+                let second =
+                    [format!("'{}'", key(&mut self.random)), x.clone(), t.clone()][self.random.below(3)].clone();
                 format!("{}({table}, {second})", names[name])
             };
             let (field, value) = (key(&mut self.random), plain(&mut self.random));

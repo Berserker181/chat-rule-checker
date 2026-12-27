@@ -221,6 +221,7 @@ fn a_call_changes_variables() {
         "local a = 1\nlocal function change() a = 2 return 0 end\nif a == 1 and change() then\n\tprint(a) --> between 1 and 2\nend",
         // Luau does the first part before the second one.
         "local a, b = 1, 2\nlocal function change() a = 'x' return 3 end\na, b = 5, change()\nprint(a) --> a number or text\nprint(b) --> 3",
+        "local a, b, c = 1, 2, f()\nlocal function look()\n\tprint(a) --> anything\n\tprint(b) --> 2\n\treturn 3\nend\na, c = c, look()",
         // What was asked before it doesn't count any more.
         "local a = f()\nlocal function change() a = g() end\nif a == nil then return end\nchange()\nif a == nil then print(a) --> nil\nend",
         "local a = f()\nlocal function change() a = g() end\nlocal is = a == nil\nchange()\nif is then print(a) --> anything\nend",

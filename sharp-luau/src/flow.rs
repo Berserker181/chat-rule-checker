@@ -1659,7 +1659,7 @@ impl<'t, 'p> Walk<'t, 'p> {
                 }
                 if let Some(found) = found {
                     let mut args = vec![Value::ALL; self.acts.params[function].len()];
-                    args.extend(shared.iter().map(|(variable, _)| outside(self.get(state, *variable))));
+                    args.extend(shared.iter().map(|(variable, _)| self.seen_by(*variable, calling, state)));
                     found.calls.push((function, args));
                 }
                 // It can stop at any place, so each value that somebody ever gives to them is possible.
@@ -1798,6 +1798,18 @@ impl<'t, 'p> Walk<'t, 'p> {
         is_it.then_some(function)
     }
 
+    /// What a function finds in a variable around it when it is called.
+    fn seen_by(&self, variable: u32, calling: Calling, state: &State) -> Value {
+        let is_there = |change: &Change| {
+            change.variable == variable && change.start <= calling.span.start && calling.span.end <= change.end
+        };
+        // In "a, b = c, f()", 'a' can have its new value already.
+        if calling.is_among_changes && self.paths.changes.iter().any(is_there) {
+            return Value::ALL;
+        }
+        outside(self.get(state, variable))
+    }
+
     /// A function of the script is called of which every call is known.
     fn call_own(&self, calling: Calling<'t>, state: &mut State, found: &mut Option<&mut Found>, lost: &mut Vec<u32>) {
         let call = calling.call;
@@ -1861,7 +1873,7 @@ impl<'t, 'p> Walk<'t, 'p> {
             for function in callees {
                 let mut args = args[..self.acts.params[*function].len()].to_vec();
                 let shared = self.shared.of(*function).iter();
-                args.extend(shared.map(|(variable, _)| outside(self.get(state, *variable))));
+                args.extend(shared.map(|(variable, _)| self.seen_by(*variable, calling, state)));
                 found.calls.push((*function, args));
             }
         }
