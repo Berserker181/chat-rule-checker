@@ -34,6 +34,8 @@ pub enum Thing<'a> {
     Bool,
     Number,
     Text,
+    /// This very text. Only [`Types::words`] asks for these, for all others it is a [`Thing::Text`].
+    Word(&'a [u8]),
     /// Something that Roblox makes: a class, a data type such as `Vector3`, or `EnumItem`.
     Object(&'static str),
     Table(Meant<'a>),
@@ -95,9 +97,101 @@ impl<'a> Types<'a> {
 
     /// Everything that a value of this type can be.
     pub fn things(&self, meant: &Meant<'a>) -> Vec<Thing<'a>> {
+        let mut things = self.exact_things(meant);
+        for thing in &mut things {
+            if matches!(thing, Thing::Word(_)) {
+                *thing = Thing::Text;
+            }
+        }
+        things
+    }
+
+    fn exact_things(&self, meant: &Meant<'a>) -> Vec<Thing<'a>> {
         let (mut things, mut left) = (Vec::new(), FAR);
         self.add_things(meant.clone(), &mut left, &mut things);
         things
+    }
+
+    /// The only texts that a value of this type can be, if it can't be every text: `"easy" | "hard"`.
+    pub fn words(&self, meant: &Meant<'a>) -> Option<Vec<&'a [u8]>> {
+        let things = self.exact_things(meant);
+        let is_other =
+            |thing: &Thing| matches!(thing, Thing::Text | Thing::Any | Thing::Both(_) | Thing::Elsewhere(..));
+        if things.iter().any(is_other) {
+            return None;
+        }
+        let words = things.iter().filter_map(|thing| if let Thing::Word(word) = thing { Some(*word) } else { None });
+        let words: Vec<_> = words.collect();
+        (!words.is_empty()).then_some(words)
+    }
+
+    /// Whether the type says that there may be no value.
+    pub fn is_optional(&self, meant: &Meant<'a>) -> bool {
+        let things = self.things(meant);
+        let is_nil = |thing: &Thing| matches!(thing, Thing::Nil);
+        things.iter().any(is_nil)
+            && !things.iter().all(is_nil)
+            && !things.iter().any(|thing| matches!(thing, Thing::Any))
+    }
+
+    /// The fields that a table of this type always has, unless the type says more about it than that.
+    pub fn needed(&self, meant: &Meant<'a>) -> Vec<&'a str> {
+        let Some(Thing::Table(table)) = self.one(meant) else { return Vec::new() };
+        let TypeKind::Table(fields) = &table.note.kind else { return Vec::new() };
+        let is_needed = |field: &&'a TypeField| {
+            let things = self.things(&table.inner(&field.value));
+            !things.iter().any(|thing| matches!(thing, Thing::Nil | Thing::Any | Thing::Elsewhere(..)))
+        };
+        let names = fields.iter().filter(is_needed).filter_map(|field| match &field.key {
+            TypeKey::Name(name) => Some(&**name),
+            _ => None,
+        });
+        names.collect()
+    }
+
+    /// The forms of a function that can be called in several ways: `((number) -> number) & ((string) -> string)`.
+    pub fn forms(&self, meant: &Meant<'a>) -> Option<Vec<Meant<'a>>> {
+        let Some(Thing::Both(both)) = self.one(meant) else { return None };
+        let TypeKind::Both(parts) = &both.note.kind else { return None };
+        let is_function = |part: &Meant<'a>| matches!(self.one(part), Some(Thing::Function(_)));
+        let forms: Vec<_> = parts.iter().map(|part| both.inner(part)).collect();
+        forms.iter().all(is_function).then_some(forms)
+    }
+
+    /// Whether a name stands for a type here, as far as this can tell.
+    pub fn is_type(&self, name: &str) -> bool {
+        const OTHERS: [&str; 24] = [
+            "nil",
+            "boolean",
+            "number",
+            "string",
+            "any",
+            "unknown",
+            "never",
+            "thread",
+            "buffer",
+            "table",
+            "vector",
+            "userdata",
+            "integer",
+            "keyof",
+            "rawkeyof",
+            "index",
+            "rawget",
+            "getmetatable",
+            "setmetatable",
+            "getfenv",
+            "types",
+            "class",
+            "object",
+            "extern",
+        ];
+        OTHERS.contains(&name) || self.aliases.contains_key(name) || self.api.types.contains_key(name)
+    }
+
+    /// The names of the types that this script and Luau have.
+    pub fn names(&self) -> impl Iterator<Item = &'a str> + '_ {
+        self.aliases.keys().copied().chain(["boolean", "number", "string", "unknown", "thread", "buffer"])
     }
 
     /// What a value of this type is if it isn't nil, unless it can be one of several things.
@@ -121,7 +215,7 @@ impl<'a> Types<'a> {
         let thing = match &meant.note.kind {
             TypeKind::Nil => Thing::Nil,
             TypeKind::Bool(_) => Thing::Bool,
-            TypeKind::Text(_) => Thing::Text,
+            TypeKind::Text(text) => Thing::Word(text),
             TypeKind::Table(_) => Thing::Table(meant),
             TypeKind::Function { .. } => Thing::Function(meant),
             TypeKind::Both(_) => Thing::Both(meant),
@@ -230,25 +324,57 @@ impl<'a> Types<'a> {
     pub fn param(&self, meant: &Meant<'a>, at: usize) -> Option<Meant<'a>> {
         let Some(Thing::Function(function)) = self.one(meant) else { return None };
         let TypeKind::Function { params, .. } = &function.note.kind else { return None };
-        let is_plain = |note: &TypeNote| !matches!(note.kind, TypeKind::Rest(_) | TypeKind::Generic(_));
-        params.get(at).filter(|note| is_plain(note)).map(|note| function.inner(note))
+        self.of_several(&function, params, at)
     }
 
     /// The type of one of the values that a function gives back, counted from 0, if the value is a function.
     pub fn result(&self, meant: &Meant<'a>, at: usize) -> Option<Meant<'a>> {
         let Some(Thing::Function(function)) = self.one(meant) else { return None };
         let TypeKind::Function { returns, .. } = &function.note.kind else { return None };
-        nth(returns, at).map(|note| function.inner(note))
+        self.nth(&function.inner(returns), at)
+    }
+
+    /// The type of one value of several, counted from 0.
+    pub fn nth(&self, pack: &Meant<'a>, at: usize) -> Option<Meant<'a>> {
+        match &pack.note.kind {
+            TypeKind::Pack(all) => self.of_several(pack, all, at),
+            _ => self.of_several(pack, std::slice::from_ref(pack.note), at),
+        }
+    }
+
+    /// The same for a list of types, whose last one can stand for more than one value.
+    fn of_several(&self, around: &Meant<'a>, all: &'a [TypeNote], at: usize) -> Option<Meant<'a>> {
+        let last = all.len().checked_sub(1)?;
+        let note = &all[at.min(last)];
+        match &note.kind {
+            TypeKind::Rest(inner) => Some(around.inner(inner)),
+            TypeKind::Generic(name) => {
+                let with = around.with.as_ref()?;
+                let place = with.names.iter().position(|one| one.is_pack && one.name == *name)?;
+                // Only the last one, because the ones before it could have any number of types.
+                let given = with.given.get(place..).filter(|_| place + 1 == with.names.len())?;
+                let given = match given {
+                    [TypeNote { kind: TypeKind::Pack(inner), .. }] => &inner[..],
+                    _ => given,
+                };
+                let note = given.get(at - at.min(last))?;
+                let is_plain = !matches!(note.kind, TypeKind::Rest(_) | TypeKind::Generic(_));
+                is_plain.then(|| Meant { note, with: with.outer.clone() })
+            }
+            _ => (at <= last).then(|| around.inner(note)),
+        }
     }
 }
 
-/// The type of one value of several, counted from 0.
-pub fn nth(pack: &TypeNote, at: usize) -> Option<&TypeNote> {
-    match &pack.kind {
-        TypeKind::Pack(all) => {
-            all.get(at).filter(|note| !matches!(note.kind, TypeKind::Rest(_) | TypeKind::Generic(_)))
-        }
-        TypeKind::Rest(_) | TypeKind::Generic(_) => None,
-        _ => (at == 0).then_some(pack),
-    }
+/// How many values there are at least and at most, if every one of them is written down. `is_optional` tells whether a
+/// value may be missing.
+pub fn count<'a>(pack: &'a TypeNote, is_optional: &dyn Fn(&'a TypeNote) -> bool) -> (usize, Option<usize>) {
+    let all = match &pack.kind {
+        TypeKind::Pack(all) => &all[..],
+        _ => std::slice::from_ref(pack),
+    };
+    let is_plain = |note: &TypeNote| !matches!(note.kind, TypeKind::Rest(_) | TypeKind::Generic(_));
+    let plain = all.iter().take_while(|note| is_plain(note)).count();
+    let least = all[..plain].iter().rposition(|note| !is_optional(note)).map_or(0, |last| last + 1);
+    (least, (plain == all.len()).then_some(plain))
 }

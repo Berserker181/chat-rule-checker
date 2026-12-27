@@ -97,6 +97,28 @@ const FINDS: &[(&str, &str, &str)] = &[
     ("TypeMismatch", "type A = {B: {C: number}} local a: A = {B = {C = true}} print(a)", "'C' takes a number"),
     ("TypeMismatch", "local n: number = 5 n = 'five' print(n)", "'n' takes a number"),
     ("TypeMismatch", "local function count(): number return 'five' end print(count())", "gives back a number"),
+    ("TypeMismatch", "local function give(...: number) return ... end give('a')", "'...' takes a number"),
+    // It can be nil, and nobody asked.
+    ("TypeMismatch", "return function(p: Player?) p:Kick() end", "'p' can be nil"),
+    ("TypeMismatch", "return function(n: number?) return n + 1 end", "calculating with it fails"),
+    ("TypeMismatch", "return function(n: string?) return 'a' .. n end", "joining it to text fails"),
+    ("TypeMismatch", "type Data = {Owner: Player?} return function(d: Data) d.Owner:Kick() end", "'Owner' can be nil"),
+    ("TypeMismatch", "type Node = {Next: Node?} return function(n: Node) return n.Next.Next end", "'Next' can be nil"),
+    // How many values there are.
+    ("TypeMismatch", "return function(): (number, string) return 1 end", "gives back 2 values, but here it is 1"),
+    ("TypeMismatch", "return function(): () return 1 end", "gives back 0 values, but here it is 1"),
+    // What a table lacks.
+    ("TypeMismatch", "type I = {Name: string, Price: number} local i: I = {Name = 'Bow'} print(i)", "no 'Price'"),
+    ("TypeMismatch", "type I = {Price: number} local function use(i: I) return i end use({})", "no 'Price'"),
+    // One of a few texts, casts, forms, and names of types.
+    ("TypeMismatch", "local function give(a: 'Buy' | 'Sell') return a end give('Bui')", "did you mean 'Buy'"),
+    ("TypeMismatch", "return 'five' :: number", "This is a string, so it can't be 'number'"),
+    (
+        "TypeMismatch",
+        "return function(get: ((number) -> string) & ((string) -> number)) return get(true) end",
+        "none of them takes a boolean",
+    ),
+    ("UnknownMember", "return function(n: nunber) return n end", "There is no type named 'nunber'"),
 ];
 
 const SILENT: &[&str] = &[
@@ -142,7 +164,6 @@ const SILENT: &[&str] = &[
     "local function give(t: {number}) return t end give({1, 2}) give({})",
     "local function give(k: Enum.KeyCode) return k end give(Enum.KeyCode.E)",
     "local function give(v: Vector3) return v end give(Vector3.new() * 2)",
-    "local function give(...: number) return ... end give('a')",
     "local x: number print(x)",
     // The type says what it is before the check, and the check says more.
     "return function(p: Player?) if p == nil then return end p:Kick() end",
@@ -152,7 +173,29 @@ const SILENT: &[&str] = &[
     "local function get(): Player local p = (Instance.new('Folder') :: any) :: Player return p end get()",
     // A type that goes round in a circle.
     "type A = B type B = A return function(a: A) return a.x end",
-    "type Node = {Next: Node?} return function(n: Node) return n.Next.Next.Next end",
+    "type Node = {Next: Node?} return function(n: Node) return n.Next end",
+    // Asked before it is used, also before it was copied, or it gets a value.
+    "return function(p: Player?) if p then p:Kick() end end",
+    "return function(p: Player?) assert(p) p:Kick() end",
+    "return function(p: Player?) local q = p and p.Name return q end",
+    "type Data = {Owner: Player?} return function(d: Data) if d.Owner then d.Owner:Kick() end end",
+    "type Data = {Owner: Player?} return function(d: Data) if not d.Owner then return end local p = d.Owner p:Kick() end",
+    "type Data = {Price: number?} return function(d: Data) d.Price = 5 return d.Price + 1 end",
+    "local s: string? = nil return function() if s == nil then s = 'x' end local t = s return #t end",
+    // Every value is there, or more of them can be.
+    "type Item = {Name: string, Price: number} local i: Item = {Name = 'Bow', Price = 5} print(i)",
+    "type Class = {New: () -> number, A: number} local M: Class = {A = 1} function M.New() return 1 end return M",
+    "type Class = {New: () -> number} local M: Class = {} :: any return M",
+    "type Class = {New: () -> number} local M = {} :: Class return M",
+    "return function(): any return 1, 2 end",
+    "return function(): (number, string?) return 1 end",
+    "return function(): ...number return 1, 2, 3 end",
+    "local function two() return 1, 2 end return function(): (number, number) return two() end",
+    // Said to be anything on the way.
+    "return ({UserId = 1} :: any) :: Player",
+    // One of its forms takes it.
+    "return function(get: ((number) -> string) & ((string) -> number)) return get(5) end",
+    "local function run(f: (number) -> ()) f(1) end run(function(n: number) end) run(function() end)",
 ];
 
 #[test]
@@ -200,6 +243,13 @@ fn a_hint_shows_the_type() {
     let found = check(b"local M = {}\nfunction M.kick(player: Player)\n\tplayer:Kik()\nend\nreturn M");
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].message, "Player has no method 'Kik'; did you mean 'Kick'? (According to the type on line 2)");
+}
+
+/// Ten uses of the same thing in a function are one mistake.
+#[test]
+fn what_can_be_nil_is_said_once() {
+    let found = check(b"return function(p: Player?)\n\tprint(p.Name, p.UserId)\n\tp:Kick()\nend");
+    assert_eq!(found.len(), 1, "{found:?}");
 }
 
 /// Both looks go past the same places. What the second one has nothing to say about stays as the first one left it.

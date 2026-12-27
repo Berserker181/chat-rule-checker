@@ -166,6 +166,7 @@ fn add_hints(source: &[u8], parsed: &Parsed, found: &mut Vec<Diagnostic>) {
     linter.is_second = true;
     linter.written = parsed.ast.functions();
     linter.find_local_functions();
+    linter.unknown_types();
     linter.look();
     let known: HashMap<_, _> = found.iter().enumerate().map(|(at, one)| ((one.rule, one.span), at)).collect();
     for hint in linter.found {
@@ -314,6 +315,13 @@ struct Linter<'a> {
     returns: Vec<Option<&'a TypeNote>>,
     /// Where the type is written that led to what is looked at now.
     leans_on: Cell<Option<u32>>,
+    /// Each variable and field that some condition asks about, and those that get a value, with the first place. Only
+    /// made in the second look.
+    asked: OnceCell<HashMap<String, u32>>,
+    /// Variables that got a value after somebody asked whether it is there.
+    are_there: HashSet<LocalId>,
+    /// What was already said to be nil perhaps, for each function.
+    told: HashSet<(u32, String)>,
     /// Facts about the global functions of the script.
     global_functions: HashMap<Rc<str>, LocalFacts>,
     /// The script changes its environment, so globals cannot be known.
@@ -351,6 +359,9 @@ impl<'a> Linter<'a> {
             meant: vec![None; ast.locals.len()],
             returns: vec![None],
             leans_on: Cell::new(None),
+            asked: OnceCell::new(),
+            are_there: HashSet::new(),
+            told: HashSet::new(),
             global_functions: HashMap::new(),
             dynamic: false,
             meant_to_fail: 0,
@@ -702,7 +713,7 @@ impl<'a> Linter<'a> {
             }
             StatKind::Return(values) => {
                 values.iter().for_each(|value| self.expr(value));
-                self.declared_results(values);
+                self.declared_results(values, stat.span);
             }
             StatKind::Break | StatKind::Continue | StatKind::Type(_) | StatKind::Error => {}
         }
@@ -983,7 +994,8 @@ impl<'a> Linter<'a> {
     fn failing_calls(&mut self) {
         for (span, failure) in self.flow.failures() {
             let is_told = self.found.iter().any(|one| {
-                let is_inside = |at: u32| one.span.start <= at && at <= one.span.end;
+                // Luau names the place behind the dot, and the problem is what stands before it.
+                let is_inside = |at: u32| one.span.start <= at && at <= one.span.end + 1;
                 one.severity == Severity::Error
                     && (failure.at.is_some_and(is_inside) || span.start <= one.span.start && one.span.end <= span.end)
             });

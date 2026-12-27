@@ -58,3 +58,51 @@ a library that has no such function	1
 a variable that doesn't exist	1
 text that is joined with a yes or no	1,2
 a call of a number	2
+an optional field that may be missing	2,3
+an optional field after a question	-
+an optional field that is set first	2,4
+an optional field that leaves first	-
+an optional field with and	-
+a field of an optional table	3
+an optional function that is called	2
+an optional function that is asked about	-
+an optional value with assert	-
+an optional value that gets another one	-
+an optional value in a loop	5
+an optional value that is joined	1,2
+an optional value that is compared	2
+an optional value inside another function	5
+an optional result	4
+a function that takes something else	1
+a function that gives back something else than its type	1
+a function without types that gives back something else	2
+a function that takes more than its type	1
+a function that takes less than its type	-
+a function that fits its type	-
+a function given to another one that doesn't fit	7
+a function in a table that doesn't fit	4
+a text for a parameter of a few texts	5
+a text in a list of a few texts	2
+a field of a few texts	2
+a comparison with a text that isn't one of them	-
+a few texts or a number	2
+a function that gives back one of a few texts	2
+a list of any types	-
+a list of any types with a wrong one	6
+a list of results	-
+a list of results used wrongly	4
+a function with two forms	-
+a function with two forms and neither fits	3
+a function with two forms and the wrong result	2,3
+a table with a field that can be missing	-
+a table that gets a field later	-
+a table given without a field	5
+a result without a field	3
+nothing instead of a value	3
+too many results	2
+a result that can be missing	2
+a cast to a wider type	-
+a cast of a table	-
+a cast of a table to a number	1
+a type that a library has	-
+a type with a mistake in its name	2

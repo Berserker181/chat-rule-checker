@@ -125,7 +125,7 @@ impl Linter<'_> {
         self.declared_type(expr).unwrap_or_else(|| self.infer_value(expr))
     }
 
-    fn infer_value(&self, expr: &Expr) -> Type {
+    pub(super) fn infer_value(&self, expr: &Expr) -> Type {
         match &expr.kind {
             ExprKind::Nil => Type::Nil,
             ExprKind::Bool(_) => Type::Bool,
@@ -374,6 +374,15 @@ impl Linter<'_> {
         self.leans_on.set(None);
         let before = self.found.len();
         self.look_at_operands(op, a, b, span);
+        if self.found.len() == before && !matches!(op, BinOp::And | BinOp::Or | BinOp::Eq | BinOp::Ne) {
+            let what = match op {
+                BinOp::Concat => "joining it to text",
+                BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => "comparing its size",
+                _ => "calculating with it",
+            };
+            [a, b].iter().for_each(|side| self.may_be_nil(side, &|| what.into()));
+            return;
+        }
         let can_fail = !matches!(op, BinOp::And | BinOp::Or | BinOp::Eq | BinOp::Ne);
         if self.found.len() == before || !can_fail {
             return;

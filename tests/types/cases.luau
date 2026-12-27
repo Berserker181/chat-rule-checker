@@ -309,3 +309,288 @@ local function use(n: number)
 	return n()
 end
 return use
+--- an optional field that may be missing
+type Item = { Name: string, Price: number? }
+local function cost(item: Item)
+	return item.Price + 1
+end
+return cost
+--- an optional field after a question
+type Item = { Name: string, Price: number? }
+local function cost(item: Item)
+	if item.Price then
+		return item.Price + 1
+	end
+	return 0
+end
+return cost
+--- an optional field that is set first
+type Item = { Name: string, Price: number? }
+local function cost(item: Item)
+	item.Price = 5
+	return item.Price + 1
+end
+return cost
+--- an optional field that leaves first
+type Item = { Name: string, Price: number? }
+local function cost(item: Item)
+	if not item.Price then
+		return 0
+	end
+	return item.Price + 1
+end
+return cost
+--- an optional field with and
+type Item = { Name: string, Price: number? }
+local function cost(item: Item)
+	return item.Price and item.Price + 1
+end
+return cost
+--- a field of an optional table
+type Item = { Name: string, Price: number }
+local function cost(item: Item?)
+	return item.Price
+end
+return cost
+--- an optional function that is called
+local function run(done: (() -> ())?)
+	done()
+end
+return run
+--- an optional function that is asked about
+local function run(done: (() -> ())?)
+	if done then
+		done()
+	end
+end
+return run
+--- an optional value with assert
+local function show(name: string?)
+	assert(name, "no name")
+	return name:upper()
+end
+return show
+--- an optional value that gets another one
+local function show(name: string?)
+	name = name or "nobody"
+	return name:upper()
+end
+return show
+--- an optional value in a loop
+local function show(name: string?)
+	while not name do
+		name = "x"
+	end
+	return name:upper()
+end
+return show
+--- an optional value that is joined
+local function show(name: string?)
+	return "Hello " .. name
+end
+return show
+--- an optional value that is compared
+local function big(size: number?)
+	return size > 5
+end
+return big
+--- an optional value inside another function
+local function show(name: string?)
+	if not name then
+		return
+	end
+	return function()
+		return name:upper()
+	end
+end
+return show
+--- an optional result
+local function find(id: number): string?
+	return if id > 5 then "x" else nil
+end
+return find(1):upper()
+--- a function that takes something else
+local change: (number) -> number = function(text: string): number
+	return #text
+end
+return change
+--- a function that gives back something else than its type
+local change: (number) -> number = function(n: number): string
+	return "x"
+end
+return change
+--- a function without types that gives back something else
+local change: (number) -> number = function(n)
+	return "x"
+end
+return change
+--- a function that takes more than its type
+local change: (number) -> number = function(a: number, b: number): number
+	return a + b
+end
+return change
+--- a function that takes less than its type
+local change: (number, number) -> number = function(a: number): number
+	return a
+end
+return change
+--- a function that fits its type
+local change: (number, string?) -> number = function(a: number, b: string?): number
+	return a
+end
+return change
+--- a function given to another one that doesn't fit
+local function twice(f: (number) -> number)
+	return f(f(5))
+end
+local function name(text: string): string
+	return text
+end
+return twice(name)
+--- a function in a table that doesn't fit
+type Rule = { Name: string, Check: (string) -> boolean }
+local rule: Rule = {
+	Name = "a",
+	Check = function(text: string): number
+		return 5
+	end,
+}
+return rule
+--- a text for a parameter of a few texts
+type Mode = "easy" | "hard"
+local function start(mode: Mode)
+	return mode
+end
+return start("eazy"), start("easy")
+--- a text in a list of a few texts
+type Mode = "easy" | "hard"
+local modes: { Mode } = { "easy", "midle" }
+return modes
+--- a field of a few texts
+type Item = { Kind: "bow" | "sword" }
+local item: Item = { Kind = "bwo" }
+return item
+--- a comparison with a text that isn't one of them
+type Mode = "easy" | "hard"
+local function is(mode: Mode)
+	return mode == "eazy"
+end
+return is
+--- a few texts or a number
+type Mode = "easy" | number
+local a: Mode, b: Mode, c: Mode = "easy", 5, "hard"
+return a, b, c
+--- a function that gives back one of a few texts
+local function mode(): "easy" | "hard"
+	return "middle"
+end
+return mode
+--- a list of any types
+local function run<A...>(f: (A...) -> (), ...: A...)
+	f(...)
+end
+run(function(a: number, b: string)
+	print(a, b)
+end, 5, "x")
+return run
+--- a list of any types with a wrong one
+local function run<A...>(f: (A...) -> (), ...: A...)
+	f(...)
+end
+run(function(a: number, b: string)
+	print(a, b)
+end, 5, 6)
+return run
+--- a list of results
+type Load<T...> = (string) -> (boolean, T...)
+local function use(load: Load<number, string>)
+	local ok, n, s = load("a")
+	return ok, n + 1, s:upper()
+end
+return use
+--- a list of results used wrongly
+type Load<T...> = (string) -> (boolean, T...)
+local function use(load: Load<number, string>)
+	local ok, n, s = load("a")
+	return ok, n:upper(), s
+end
+return use
+--- a function with two forms
+type Get = ((number) -> number) & ((string) -> string)
+local function use(get: Get)
+	return get(5) + 1, get("x"):upper()
+end
+return use
+--- a function with two forms and neither fits
+type Get = ((number) -> number) & ((string) -> string)
+local function use(get: Get)
+	return get(true)
+end
+return use
+--- a function with two forms and the wrong result
+type Get = ((number) -> boolean) & ((string) -> string)
+local function use(get: Get)
+	return get(5) + 1
+end
+return use
+--- a table with a field that can be missing
+type Item = { Name: string, Price: number? }
+local bow: Item = { Name = "Bow" }
+return bow
+--- a table that gets a field later
+type Item = { Name: string, Price: number }
+local bow = {} :: Item
+bow.Name = "Bow"
+return bow
+--- a table given without a field
+type Item = { Name: string, Price: number }
+local function add(item: Item)
+	return item
+end
+return add({ Name = "Bow" })
+--- a result without a field
+type Item = { Name: string, Price: number }
+local function make(): Item
+	return { Name = "Bow" }
+end
+return make
+--- nothing instead of a value
+local function name(is: boolean): string
+	if is then
+		return
+	end
+	return "a"
+end
+return name
+--- too many results
+local function name(): string
+	return "a", 5
+end
+return name
+--- a result that can be missing
+local function both(): (number, string?)
+	return 1
+end
+return both
+--- a cast to a wider type
+local a = (5 :: number?) :: any
+local b = ("x" :: string) :: string?
+return a, b
+--- a cast of a table
+local a = {} :: { Name: string }
+local b = { 1, 2 } :: { number }
+return a, b
+--- a cast of a table to a number
+local a = {} :: number
+return a
+--- a type that a library has
+local list: { [string]: { any } } = {}
+local run: thread = coroutine.create(function() end)
+local x: buffer, y: never?, z: unknown = buffer.create(5), nil, 5
+return list, run, x, y, z
+--- a type with a mistake in its name
+type Items = { Name: string }
+local function use(all: { Itms }, name: strng)
+	return all, name
+end
+return use

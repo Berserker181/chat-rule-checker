@@ -26,22 +26,21 @@ const ONLY_OURS: &[(&str, u32)] = &[
 
 /// What official Luau finds and ours doesn't look for.
 const LEFT_OUT: &[&str] = &[
-    // A value that its type allows to be nil, used without a question.
-    "an optional value that may be missing",
-    "nil in a calculation",
     // Fields and types that don't exist, without a name nearly like it.
     "a field that isn't there",
-    "a table without a field",
     "a type that doesn't exist",
-    // What a function gives back if nobody wrote it down, and how many values that are.
+    // Somebody asked, or it just got a value: these work.
     "a union after a question",
-    "too few of several values",
+    "an optional field that is set first",
+    "an optional value in a loop",
+    "an optional value inside another function",
+    // Nil is allowed there, so leaving it out works.
+    "a result that can be missing",
     // Reading a field of a text gives nil, and only the next step fails.
     "what a loop gives",
     // The rest.
-    "any number of values with a wrong one",
-    "none of a few texts",
-    "a cast that can't be",
+    "a function without types that gives back something else",
+    "a list of any types with a wrong one",
     "a value of an unknown type",
 ];
 

@@ -109,6 +109,7 @@ fn literal(expr: Option<&Expr>) -> Option<&Rc<[u8]>> {
 impl Linter<'_> {
     pub(super) fn expr(&mut self, expr: &Expr) {
         self.steps.tick();
+        self.declared_cast(expr);
         match &expr.kind {
             ExprKind::Global(name) => self.use_global(name, expr.span, Use::Read),
             ExprKind::Field(object, name, span) => {
@@ -239,6 +240,8 @@ impl Linter<'_> {
                 _ => format!("This is {}", ty.describe()),
             };
             self.error("TypeMismatch", object.span, format!("{what}, so getting {name} from it fails"));
+        } else {
+            self.may_be_nil(object, &|| format!("getting {} from it", member.map_or("a member", |name| name)));
         }
         ty
     }
@@ -380,6 +383,8 @@ impl Linter<'_> {
                     _ => format!("This is {}", ty.describe()),
                 };
                 self.error("TypeMismatch", call.func.span, format!("{what}, and calling it fails"));
+            } else {
+                self.may_be_nil(&call.func, &|| "calling it".into());
             }
         }
         // expect(function() return position * nil end).to.throw()
