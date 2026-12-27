@@ -115,7 +115,7 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	addSwitches({ { name = "names", text = "Look for names that aren't in the game (new)" } }, work)
 
 	local tidy = section("Tidy up", 4)
-	controls.text("Code that nothing uses or reaches, old functions, and lines that look like a small mistake. They come last on the list, and don't count as problems.", tidy, 2)
+	controls.text("Code that nothing uses or reaches, old functions, lines that look like a small mistake, and code that can be written in a simpler way. They come last on the list, and don't count as problems.", tidy, 2)
 	addSwitches({ { name = "hints", text = "Also show what I could tidy up" } }, tidy)
 
 	local window = section("This window", 5)

@@ -260,6 +260,12 @@ end
 
 -- Which findings to show. `text` is looked for in everything a person can read about a finding. `labels` and
 -- `label` both have to fit, if they are there. `only` is one script.
+-- Whether it has a fix for something that is wrong. What could only be written in a simpler way has a new text too, but
+-- nobody should change that together with real problems.
+function Report.solves(finding: any): boolean
+	return finding.fixable == true and finding.label ~= "Tidy up"
+end
+
 export type Filter = { text: string, label: string?, labels: { string }?, inside: { Instance }?, only: Instance?, new: boolean, fixable: boolean? }
 
 -- Searches that are always there.
@@ -310,7 +316,7 @@ function Report.matches(finding, filter: Filter): boolean
 	if filter.labels and #filter.labels > 0 and not table.find(filter.labels, finding.label) then
 		return false
 	end
-	if (filter.new and not finding.new) or (filter.fixable and not finding.fixable) or (filter.only and finding.target ~= filter.only) then
+	if (filter.new and not finding.new) or (filter.fixable and not Report.solves(finding)) or (filter.only and finding.target ~= filter.only) then
 		return false
 	end
 	if filter.inside then
@@ -351,7 +357,7 @@ function Report.advice(findings): Advice?
 		if finding.rule == "broken-script" then
 			return start(finding, "Nothing in this script runs until this is fixed.")
 		end
-		fixable += if finding.fixable then 1 else 0
+		fixable += if Report.solves(finding) then 1 else 0
 	end
 	local groups = Report.group(findings)
 	for _, group in groups do

@@ -670,12 +670,24 @@ local function trim(text: string): string
 	return (string.gsub(text, "^%s*(.-)%s*$", "%1"))
 end
 
--- The same changes in words.
-function Fixes.preview(edits: { Edit }): string
+-- The first lines, and how many more there are.
+local function cut(text: string, most: number): string
+	local lines = string.split(text, "\n")
+	if #lines <= most + 1 then
+		return text
+	end
+	return `{table.concat(lines, "\n", 1, most)}\n... and {#lines - most} more lines`
+end
+
+-- The same changes in words. With `most`, long ones are shown up to that line.
+function Fixes.preview(edits: { Edit }, most: number?): string
 	local parts = {}
 	for _, edit in edits do
-		local text = trim(edit.text)
-		table.insert(parts, if edit.old == "" then `Line {edit.line}: add this\n{text}` else `Line {edit.line}: change this\n{edit.old}\nto this\n{text}`)
+		local text, old = trim(edit.text), edit.old
+		if most then
+			text, old = cut(text, most), cut(old, most)
+		end
+		table.insert(parts, if edit.old == "" then `Line {edit.line}: add this\n{text}` else `Line {edit.line}: change this\n{old}\nto this\n{text}`)
 	end
 	return table.concat(parts, "\n\n")
 end
@@ -946,6 +958,12 @@ end
 
 -- Which findings to show. `text` is looked for in everything a person can read about a finding. `labels` and
 -- `label` both have to fit, if they are there. `only` is one script.
+-- Whether it has a fix for something that is wrong. What could only be written in a simpler way has a new text too, but
+-- nobody should change that together with real problems.
+function Report.solves(finding: any): boolean
+	return finding.fixable == true and finding.label ~= "Tidy up"
+end
+
 type Filter = { text: string, label: string?, labels: { string }?, inside: { Instance }?, only: Instance?, new: boolean, fixable: boolean? }
 
 -- Searches that are always there.
@@ -996,7 +1014,7 @@ function Report.matches(finding, filter: Filter): boolean
 	if filter.labels and #filter.labels > 0 and not table.find(filter.labels, finding.label) then
 		return false
 	end
-	if (filter.new and not finding.new) or (filter.fixable and not finding.fixable) or (filter.only and finding.target ~= filter.only) then
+	if (filter.new and not finding.new) or (filter.fixable and not Report.solves(finding)) or (filter.only and finding.target ~= filter.only) then
 		return false
 	end
 	if filter.inside then
@@ -1037,7 +1055,7 @@ function Report.advice(findings): Advice?
 		if finding.rule == "broken-script" then
 			return start(finding, "Nothing in this script runs until this is fixed.")
 		end
-		fixable += if finding.fixable then 1 else 0
+		fixable += if Report.solves(finding) then 1 else 0
 	end
 	local groups = Report.group(findings)
 	for _, group in groups do
@@ -4797,6 +4815,8 @@ local LINKS_SHOWN = 5
 -- A longer way is folded, with its first and last step in sight.
 local STEPS_SHOWN = 4
 local OPEN_AT_FIRST = 2
+-- Of what a fix takes away, and of what it puts there.
+local PREVIEW_LINES = 20
 local WELCOME = "Finds bugs, broken scripts, hackable code, hidden code and chat rule problems. It never changes anything without asking you."
 local STEPS = {
 	"Press Check my game. Your code stays on your computer.",
@@ -4988,6 +5008,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			return box
 		end
 		if finding.fixable then
+			local isProblem = Report.solves(finding)
 			local confirm: any = nil
 			local setPreview
 			function setPreview(on: boolean)
@@ -5002,10 +5023,10 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 					end
 					return
 				end
-				getBox().Text = Fixes.preview(finding.edits)
+				getBox().Text = Fixes.preview(finding.edits, PREVIEW_LINES)
 				box.Visible = true
 				confirm = controls.area(area, 1001, 8, true)
-				controls.button("Apply this fix", "main", confirm, 1, function()
+				controls.button(if isProblem then "Apply this fix" else "Apply this change", "main", confirm, 1, function()
 					isPreviewing[key] = nil
 					actions.fix({ finding })
 				end)
@@ -5016,7 +5037,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			if isPreviewing[key] then
 				setPreview(true)
 			end
-			controls.button("Fix it", "button", buttons, 1, function()
+			controls.button(if isProblem then "Fix it" else "Make it simpler", "button", buttons, 1, function()
 				isPreviewing[key] = true -- For the new list, if there has to be one.
 				if actions.freshen(finding) then
 					setPreview(true)
@@ -5088,6 +5109,19 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	end
 
 	local function addFixAll(findings: { any }, what: string, parent: Instance, order: number)
+		if not Report.solves(findings[1]) then
+			controls.button(`Change all {#findings}`, "button", parent, order, function()
+				controls.ask(
+					`Change {#findings} places?`,
+					`Nothing is wrong with them. This writes up to {#findings} places in a simpler way. "Make it simpler" under each place shows how. You can undo it.`,
+					`Apply {#findings} changes`,
+					function()
+						actions.fix(findings)
+					end
+				)
+			end)
+			return
+		end
 		controls.button(`Fix all {#findings}{what}`, "button", parent, order, function()
 			controls.ask(
 				`Fix {#findings} problems?`,
@@ -5290,7 +5324,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		for _, finding in view.shown do
 			if Report.matches(finding, filter) then
 				table.insert(shown, finding)
-				if finding.fixable then
+				if Report.solves(finding) then
 					table.insert(fixable, finding)
 				end
 			end
@@ -5307,7 +5341,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			local hasFix = false
 			for _, place in group.places do
 				table.insert(places, place)
-				hasFix = hasFix or place.finding.fixable
+				hasFix = hasFix or Report.solves(place.finding)
 			end
 			kindsWithFix += if hasFix then 1 else 0
 		end
@@ -5336,7 +5370,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		local new, fixable, inScript = 0, 0, 0
 		for _, finding in view.shown do
 			new += if finding.new then 1 else 0
-			fixable += if finding.fixable then 1 else 0
+			fixable += if Report.solves(finding) then 1 else 0
 			inScript += if openScript and finding.target == openScript then 1 else 0
 		end
 		-- A filter that no longer has anything would leave an empty page.
@@ -5782,7 +5816,7 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	addSwitches({ { name = "names", text = "Look for names that aren't in the game (new)" } }, work)
 
 	local tidy = section("Tidy up", 4)
-	controls.text("Code that nothing uses or reaches, old functions, and lines that look like a small mistake. They come last on the list, and don't count as problems.", tidy, 2)
+	controls.text("Code that nothing uses or reaches, old functions, lines that look like a small mistake, and code that can be written in a simpler way. They come last on the list, and don't count as problems.", tidy, 2)
 	addSwitches({ { name = "hints", text = "Also show what I could tidy up" } }, tidy)
 
 	local window = section("This window", 5)
@@ -6566,7 +6600,8 @@ local function fix(findings: { any })
 			show(`Nothing was changed: {reason or "the script may have changed since the check. Check your game again."}`, "warning")
 		else
 			local left = if reason then ` At least one was left alone: {reason}` else ""
-			show(if #findings == 1 then "Fixed. Playtest it to make sure it works." else `Fixed {fixed} of {#findings}. Playtest your game to make sure it works.{left}`, if reason then "warning" else "success")
+			local did = if Report.solves(findings[1]) then "Fixed" else "Changed"
+			show(if #findings == 1 then `{did}. Playtest it to make sure it works.` else `{did} {fixed} of {#findings}. Playtest your game to make sure it works.{left}`, if reason then "warning" else "success")
 		end
 	end)
 end
@@ -6582,7 +6617,7 @@ local function details(): string
 	end)
 	local fixes = 0
 	for _, finding in session.findings do
-		fixes += if finding.fixable then 1 else 0
+		fixes += if Report.solves(finding) then 1 else 0
 	end
 	return table.concat({
 		`Chat Rule Checker {VERSION}`,

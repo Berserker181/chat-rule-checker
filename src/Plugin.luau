@@ -298,7 +298,8 @@ local function fix(findings: { any })
 			show(`Nothing was changed: {reason or "the script may have changed since the check. Check your game again."}`, "warning")
 		else
 			local left = if reason then ` At least one was left alone: {reason}` else ""
-			show(if #findings == 1 then "Fixed. Playtest it to make sure it works." else `Fixed {fixed} of {#findings}. Playtest your game to make sure it works.{left}`, if reason then "warning" else "success")
+			local did = if Report.solves(findings[1]) then "Fixed" else "Changed"
+			show(if #findings == 1 then `{did}. Playtest it to make sure it works.` else `{did} {fixed} of {#findings}. Playtest your game to make sure it works.{left}`, if reason then "warning" else "success")
 		end
 	end)
 end
@@ -314,7 +315,7 @@ local function details(): string
 	end)
 	local fixes = 0
 	for _, finding in session.findings do
-		fixes += if finding.fixable then 1 else 0
+		fixes += if Report.solves(finding) then 1 else 0
 	end
 	return table.concat({
 		`Chat Rule Checker {VERSION}`,

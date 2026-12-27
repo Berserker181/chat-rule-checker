@@ -29,12 +29,24 @@ local function trim(text: string): string
 	return (string.gsub(text, "^%s*(.-)%s*$", "%1"))
 end
 
--- The same changes in words.
-function Fixes.preview(edits: { Edit }): string
+-- The first lines, and how many more there are.
+local function cut(text: string, most: number): string
+	local lines = string.split(text, "\n")
+	if #lines <= most + 1 then
+		return text
+	end
+	return `{table.concat(lines, "\n", 1, most)}\n... and {#lines - most} more lines`
+end
+
+-- The same changes in words. With `most`, long ones are shown up to that line.
+function Fixes.preview(edits: { Edit }, most: number?): string
 	local parts = {}
 	for _, edit in edits do
-		local text = trim(edit.text)
-		table.insert(parts, if edit.old == "" then `Line {edit.line}: add this\n{text}` else `Line {edit.line}: change this\n{edit.old}\nto this\n{text}`)
+		local text, old = trim(edit.text), edit.old
+		if most then
+			text, old = cut(text, most), cut(old, most)
+		end
+		table.insert(parts, if edit.old == "" then `Line {edit.line}: add this\n{text}` else `Line {edit.line}: change this\n{old}\nto this\n{text}`)
 	end
 	return table.concat(parts, "\n\n")
 end

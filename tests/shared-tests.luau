@@ -159,6 +159,22 @@ do
 		equal(P.Report.headline({ tidy, finding({}) }), "1 problem, 1 to tidy up")
 		equal(#P.Report.group({ tidy, tidy, tidy })[1].entries, 3, "one name in three scripts has no common cause")
 	end)
+	test("unit", "a simpler way to write something is no fix for a problem", function()
+		local simpler, problem = finding({ rule = "simpler-code", label = "Tidy up", fixable = true }), finding({ fixable = true })
+		equal(P.Report.solves(simpler), false)
+		equal(P.Report.solves(problem), true)
+		equal(P.Report.solves(finding({})), false)
+		equal(P.Report.matches(simpler, { text = "", new = false, fixable = true }), false)
+		equal(P.Report.matches(problem, { text = "", new = false, fixable = true }), true)
+		equal(P.Report.advice({ simpler, simpler, finding({}) }).fixable, nil)
+	end)
+	test("unit", "a long change is shown in part", function()
+		local long = string.rep("a\n", 29) .. "a"
+		local edits = { { start = 0, ["end"] = #long, old = long, text = "b", line = 3 } }
+		local shown = P.Fixes.preview(edits, 5)
+		equal(shown, "Line 3: change this\na\na\na\na\na\n... and 25 more lines\nto this\nb")
+		equal(P.Fixes.preview(edits), `Line 3: change this\n{long}\nto this\nb`)
+	end)
 	test("unit", "changes: other settings make nothing new and solve nothing", function()
 		local function no() return false end
 		local changes = P.Changes.compare(nil, listOf("aBC"), no, true)

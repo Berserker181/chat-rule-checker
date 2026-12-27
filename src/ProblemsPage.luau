@@ -11,6 +11,8 @@ local LINKS_SHOWN = 5
 -- A longer way is folded, with its first and last step in sight.
 local STEPS_SHOWN = 4
 local OPEN_AT_FIRST = 2
+-- Of what a fix takes away, and of what it puts there.
+local PREVIEW_LINES = 20
 local WELCOME = "Finds bugs, broken scripts, hackable code, hidden code and chat rule problems. It never changes anything without asking you."
 local STEPS = {
 	"Press Check my game. Your code stays on your computer.",
@@ -202,6 +204,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			return box
 		end
 		if finding.fixable then
+			local isProblem = Report.solves(finding)
 			local confirm: any = nil
 			local setPreview
 			function setPreview(on: boolean)
@@ -216,10 +219,10 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 					end
 					return
 				end
-				getBox().Text = Fixes.preview(finding.edits)
+				getBox().Text = Fixes.preview(finding.edits, PREVIEW_LINES)
 				box.Visible = true
 				confirm = controls.area(area, 1001, 8, true)
-				controls.button("Apply this fix", "main", confirm, 1, function()
+				controls.button(if isProblem then "Apply this fix" else "Apply this change", "main", confirm, 1, function()
 					isPreviewing[key] = nil
 					actions.fix({ finding })
 				end)
@@ -230,7 +233,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			if isPreviewing[key] then
 				setPreview(true)
 			end
-			controls.button("Fix it", "button", buttons, 1, function()
+			controls.button(if isProblem then "Fix it" else "Make it simpler", "button", buttons, 1, function()
 				isPreviewing[key] = true -- For the new list, if there has to be one.
 				if actions.freshen(finding) then
 					setPreview(true)
@@ -302,6 +305,19 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	end
 
 	local function addFixAll(findings: { any }, what: string, parent: Instance, order: number)
+		if not Report.solves(findings[1]) then
+			controls.button(`Change all {#findings}`, "button", parent, order, function()
+				controls.ask(
+					`Change {#findings} places?`,
+					`Nothing is wrong with them. This writes up to {#findings} places in a simpler way. "Make it simpler" under each place shows how. You can undo it.`,
+					`Apply {#findings} changes`,
+					function()
+						actions.fix(findings)
+					end
+				)
+			end)
+			return
+		end
 		controls.button(`Fix all {#findings}{what}`, "button", parent, order, function()
 			controls.ask(
 				`Fix {#findings} problems?`,
@@ -504,7 +520,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		for _, finding in view.shown do
 			if Report.matches(finding, filter) then
 				table.insert(shown, finding)
-				if finding.fixable then
+				if Report.solves(finding) then
 					table.insert(fixable, finding)
 				end
 			end
@@ -521,7 +537,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			local hasFix = false
 			for _, place in group.places do
 				table.insert(places, place)
-				hasFix = hasFix or place.finding.fixable
+				hasFix = hasFix or Report.solves(place.finding)
 			end
 			kindsWithFix += if hasFix then 1 else 0
 		end
@@ -550,7 +566,7 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		local new, fixable, inScript = 0, 0, 0
 		for _, finding in view.shown do
 			new += if finding.new then 1 else 0
-			fixable += if finding.fixable then 1 else 0
+			fixable += if Report.solves(finding) then 1 else 0
 			inScript += if openScript and finding.target == openScript then 1 else 0
 		end
 		-- A filter that no longer has anything would leave an empty page.
