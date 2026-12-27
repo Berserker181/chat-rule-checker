@@ -54,6 +54,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 ### Checks
 
+- **A first check of a large game takes about a tenth less time.** Values are still followed twice, once in each script and once in the whole game, but what was found out on the way isn't asked again.
 - **A false alarm is gone:** after `local price, item = make()` and `item.name = "Sword"`, the checker could say that `item.name` is nil.
 - **Remotes in a table with names of their own** (`block = Remotes.get("BlockRequest")`) are no longer called remotes that nobody listens to.
 - **The checker follows more code.** It now knows what a function does to variables around it, to tables it is given, and what it passes on to other functions. So it sees that `count` is nil after `reset()`.

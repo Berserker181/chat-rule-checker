@@ -8,7 +8,7 @@
 //! It is only worked out for a function in which something dangerous has a check. When in doubt, a check counts.
 
 use std::cell::{OnceCell, RefCell};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::checks::root_before;
 use super::facts::{At, Bits, HAS_LIMIT, HAS_SIGN};
@@ -44,7 +44,7 @@ const FIXED: Gone = Gone { mark: EACH, answer: None, bits: Bits::MAX };
 
 /// The checks that each variable has gone through, in the order of the variables, and then of the checks. One flat
 /// list, because a list for each variable needs so many small pieces of memory that the program for Windows is slow.
-type State = Rc<Vec<(u32, Gone)>>;
+type State = Arc<Vec<(u32, Gone)>>;
 
 /// Going around loops more often than this doesn't happen in code that people write.
 const ROUNDS: usize = 20;
@@ -191,7 +191,7 @@ fn set(state: &mut State, variable: u32, gone: impl IntoIterator<Item = Gone>) {
     let place = place(state, variable);
     let mut gone = gone.into_iter().peekable();
     if !place.is_empty() || gone.peek().is_some() {
-        Rc::make_mut(state).splice(place, gone.map(|one| (variable, one)));
+        Arc::make_mut(state).splice(place, gone.map(|one| (variable, one)));
     }
 }
 
@@ -205,13 +205,13 @@ fn add(state: &mut State, variable: u32, one: Gone) {
     }
     remove(state, variable, one.mark);
     let at = state.partition_point(|other| *other < (variable, one));
-    Rc::make_mut(state).insert(at, (variable, one));
+    Arc::make_mut(state).insert(at, (variable, one));
 }
 
 fn remove(state: &mut State, variable: u32, mark: u32) {
     let is_it = |(id, gone): &(u32, Gone)| *id == variable && gone.mark == mark;
     if state.iter().any(is_it) {
-        Rc::make_mut(state).retain(|one| !is_it(one));
+        Arc::make_mut(state).retain(|one| !is_it(one));
     }
 }
 
@@ -287,7 +287,7 @@ impl<'p> Walk<'p> {
     }
 
     fn join(&self, one: &State, other: &State) -> State {
-        if Rc::ptr_eq(one, other) || one == other {
+        if Arc::ptr_eq(one, other) || one == other {
             return one.clone();
         }
         let mut both = Vec::with_capacity(one.len().min(other.len()) + 1);
@@ -301,7 +301,7 @@ impl<'p> Walk<'p> {
                 meet(variable, gone, others, &mut both);
             }
         }
-        Rc::new(both)
+        Arc::new(both)
     }
 
     fn marks_in(&self, start: u32, end: u32) -> std::ops::Range<usize> {
@@ -443,7 +443,7 @@ impl<'p> Walk<'p> {
         if state.iter().all(|one| stays(&one)) {
             return state.clone();
         }
-        Rc::new(state.iter().filter(stays).copied().collect())
+        Arc::new(state.iter().filter(stays).copied().collect())
     }
 
     fn bits(&self, states: &[Option<State>], name: Name, at: u32) -> Bits {

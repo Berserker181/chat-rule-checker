@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use super::checks::Checked;
 use super::facts::{self, Asked, At, Call, File, Key, Listener, Need, Own, Proven, Record, Target, Which};
 use super::links::Typed;
 use super::places::Aims;
@@ -210,6 +211,12 @@ pub struct Parsed<'a> {
     /// Short names for a player's stats: "local c = player.leaderstats.Coins".
     money_names: Names<'a, ()>,
     calls: RefCell<Vec<Option<Arc<Call<'a>>>>>,
+    /// Which places hold text, and which names pick something, as far as somebody asked. The same few come again and again.
+    text_places: RefCell<Map<Key, bool>>,
+    choices: RefCell<Map<&'a str, bool>>,
+    texts: RefCell<Map<&'a str, bool>>,
+    /// What each function checks. That only depends on this script, and every function is followed at least twice.
+    checks: RefCell<Vec<Option<Checked<'a>>>>,
 }
 
 fn keeps_text(name: &str) -> bool {
@@ -729,6 +736,10 @@ impl<'a> Parsed<'a> {
             loads_in_loop: false,
             money_names: Names::default(),
             calls: RefCell::new(vec![None; size]),
+            text_places: RefCell::default(),
+            choices: RefCell::default(),
+            texts: RefCell::default(),
+            checks: RefCell::default(),
         };
         parsed.variables = variables_of(&parsed.tokens, picture);
         budget::between();
@@ -1662,6 +1673,52 @@ impl<'a> Parsed<'a> {
             };
         }
         at
+    }
+
+    /// The same, if that bracket comes after `first`. It doesn't look any further back.
+    pub fn outer_open_after(&self, index: At, first: At) -> Option<At> {
+        let mut at = index - 1;
+        while at > first {
+            if is_opener(self.code(at)) {
+                return Some(at);
+            }
+            at = match self.open_of(at) {
+                Some(open) if is_opener(self.code(open)) => open - 1,
+                _ => at - 1,
+            };
+        }
+        None
+    }
+
+    /// Does the name of a place say that it holds text?
+    pub fn says_text(&self, key: &Key) -> bool {
+        if let Some(says) = self.text_places.borrow().get(key) {
+            return *says;
+        }
+        let says = util::has(key, util::TEXT);
+        self.text_places.borrow_mut().insert(key.clone(), says);
+        says
+    }
+    /// See [`super::trace::names_choice`].
+    pub fn names_choice(&self, name: &'a str) -> bool {
+        !name.is_empty() && *self.choices.borrow_mut().entry(name).or_insert_with(|| super::trace::names_choice(name))
+    }
+
+    /// Does a name in the code say that it holds text?
+    pub fn names_text(&self, name: &'a str) -> bool {
+        !name.is_empty() && *self.texts.borrow_mut().entry(name).or_insert_with(|| util::has(name, util::TEXT))
+    }
+
+    /// What a function checks, if it was followed before. Give it back with [`Self::keep_checks`].
+    pub fn take_checks(&self, number: usize) -> Option<Checked<'a>> {
+        self.checks.borrow_mut().get_mut(number)?.take()
+    }
+    pub fn keep_checks(&self, number: usize, checked: Checked<'a>) {
+        let mut all = self.checks.borrow_mut();
+        if all.is_empty() {
+            all.resize_with(self.functions.len(), || None);
+        }
+        all[number] = Some(checked);
     }
 
     /// First token of "a.b.c" that ends at `index`.

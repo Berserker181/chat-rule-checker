@@ -408,6 +408,11 @@ impl<'w, 'a> World<'w, 'a> {
         if exact_only && !found.exact {
             return false;
         }
+        if let (Some(game), false) = (self.game, found.exact) {
+            // Whatever isn't exact is only a guess by the name, and then it is every function with that name.
+            let yes = game.count_named(&found, fact);
+            return call_does(fact, yes, found.len(), call.any, found.each, false, sounds_like_filter(call));
+        }
         let mut yes = 0;
         for id in found.iter() {
             yes += usize::from(match &mut visited {
