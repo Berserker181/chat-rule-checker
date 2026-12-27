@@ -882,24 +882,33 @@ elseif marker then
 			return `{tostring(result)}: all {count} errors, from the first moment to 4 s later, once each`
 		end)
 		step("a measured playtest comes back with its numbers", function()
-			local before = #settingsStore.playtests
+			-- A script can't press "Show the numbers", so this looks at what the panel gets.
+			local shown: any = nil
+			local show = window.showPlaytest
+			window.showPlaytest = function(playtest)
+				shown = playtest
+				return show(playtest)
+			end
 			settingsStore:set("measure", true)
 			StudioTestService:ExecutePlayModeAsync("CRC")
-			waitFor("what was measured", function() return #settingsStore.playtests > before end, 30)
-			idle()
+			waitFor("what was measured", function() return shown end, 30)
+			window.showPlaytest = show
 			settingsStore:set("measure", false)
-			local last = settingsStore.playtests[#settingsStore.playtests]
-			local count = 0
-			for side, series in last.sides do
-				for name, usual in series do
+			idle()
+			local count, values = 0, {}
+			for _, side in shown.sides do
+				for _, series in side.series do
 					count += 1
-					print(string.format("CRC MEASURED %s %s %.3f", side, name, usual[1]))
+					values[`{side.name} {series.name}`] = series.usual
+					print(`CRC MEASURED {side.name} {series.name}: {series.usual or series.answer} {series.unit or ""}`)
 				end
 			end
-			assert(last.sides.server, "nothing from the server")
-			assert(last.sides.server.memory[1] > 0 and last.sides.server.instances[1] > 0, "0 isn't an answer")
+			for _, name in { "server memory", "server instances", "player 1 memory", "player 1 instances" } do
+				assert((values[name] or 0) > 0, `{name}: {values[name]}`)
+			end
+			assert(onScreen("Your last playtest: "), "the panel doesn't show it")
 			settingsStore:forgetPlaytests()
-			return `{count} numbers in {last.seconds} seconds`
+			return `{count} numbers`
 		end)
 		print("CRC LOOK")
 		task.wait(10) -- Time to take a picture of the panel.

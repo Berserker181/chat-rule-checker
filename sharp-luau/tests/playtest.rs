@@ -185,6 +185,18 @@ fn growth_while_nobody_plays_is_found() {
     assert_eq!(Game { plays: |_| true, ..game }.found(), []);
 }
 
+/// The start of a playtest says nothing about how it usually is. It may not be kept as 0.
+#[test]
+fn what_was_only_seen_at_the_start_is_not_kept() {
+    let kept = |seconds: u32| {
+        let answer = Game { seconds, ..Game::default() }.answer("");
+        let summary = answer.get("playtest").and_then(|playtest| playtest.get("summary")).expect("a summary").clone();
+        summary.get("sides").and_then(|sides| sides.get("player 1")).expect("a side").to_string()
+    };
+    assert_eq!(kept(9), "{}");
+    assert!(kept(60).contains("\"draw.calls\":[") && !kept(60).contains("[0,"), "{}", kept(60));
+}
+
 type Values = fn(f64) -> Vec<(&'static str, f64)>;
 
 #[test]

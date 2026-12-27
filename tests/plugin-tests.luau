@@ -1444,6 +1444,50 @@ do
 		edit.find("Memory: up to 500 MB, and your limit is 450 MB.")
 		finish(edit)
 	end)
+	test("integration", "each finding of a measured playtest comes under the name of its check, and not in a calm game", function()
+		local function names(limits: any, run: (any) -> ()): string
+			local edit = start({ files = measuringFiles() }, onlyScript("print(1)"))
+			edit.modules.settings:setPlan({ limits = limits })
+			check(edit)
+			play(edit, run)
+			local found = {}
+			for _, finding in edit.modules.session.findings do table.insert(found, finding.rule) end
+			finish(edit)
+			return table.concat(found, " ")
+		end
+		local function played(each: (any, number) -> ()): (any) -> ()
+			return function(studio)
+				addPlayer(studio, Vector3.new(1, 3, 1))
+				pass(studio, 160, function(second) each(studio, second) end)
+			end
+		end
+		local cases: { any } = {
+			{ "test-left-behind", {}, function(studio) respawn(studio, leaveSound(studio)) end, respawn },
+			{ "test-over-limit", { memory = 450 }, played(function() end), played(function(studio) studio.stats.total = 400 end) },
+		}
+		-- Only the player's side has frames, and knows whether somebody plays.
+		local function draw(slow: number, grows: number): (any) -> ()
+			return function(server)
+				addPlayer(server, Vector3.new(1, 3, 1))
+				local client = newStudio({ running = true, server = server, files = server.files, process = server.process, startsAt = server.now() })
+				startPlugin(client)
+				for second = 1, 120 do
+					local frame = if second > 60 and second <= 80 then slow else 0.02
+					for _ = 1, 1 / frame do client.services.RunService.Heartbeat.fire(frame) end
+					if second < 15 or grows > 0 then server.stats.total += 1 end
+					client.wait(1)
+					server.wait(1)
+				end
+				client.unloading.fire()
+			end
+		end
+		table.insert(cases, { "test-slow-frames", {}, draw(0.1, 0), draw(0.02, 0) })
+		table.insert(cases, { "test-keeps-growing", {}, draw(0.02, 1), draw(0.02, 0) })
+		for _, case in cases do
+			equal(names(case[2], case[3]), case[1])
+			equal(names(case[2], case[4]), "", case[1] .. " in a calm game")
+		end
+	end)
 	test("integration", "during a playtest, checking says to stop it first", function()
 		local studio = start(nil, onlyScript("print(1)"))
 		studio.setRunning(true)

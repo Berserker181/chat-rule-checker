@@ -540,14 +540,16 @@ struct Kept {
 }
 
 fn kept(recording: &Recording, sides: &[Judged], found: &[Key]) -> Kept {
+    // What was only seen at the start says nothing about how it usually is.
     let usual = |points: &[Point]| {
         let points = after_start(points);
-        Usual { value: at_share(points, 0.5), spread: (at_share(points, 0.9) - at_share(points, 0.1)) / 2.0 }
+        let spread = (at_share(points, 0.9) - at_share(points, 0.1)) / 2.0;
+        (!points.is_empty()).then(|| Usual { value: at_share(points, 0.5), spread })
     };
     let side = |side: &Judged| {
         let known = METRICS
             .iter()
-            .filter_map(|metric| Some((metric.name.to_owned(), usual(side.side.series.get(metric.name)?))));
+            .filter_map(|metric| Some((metric.name.to_owned(), usual(side.side.series.get(metric.name)?)?)));
         (side.name.to_owned(), known.collect())
     };
     Kept {
