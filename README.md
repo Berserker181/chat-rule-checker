@@ -1,23 +1,42 @@
-<h1 align="center"><img src="docs/pictures/hero.webp" width="100%" alt="Chat Rule Checker: find what breaks your Roblox game. Two pictures of its panel in Roblox Studio, with a list of problems"></h1>
-
 <p align="center">
-  <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest"><img src="https://img.shields.io/github/v/release/Berserker181/chat-rule-checker?style=flat-square&amp;label=version&amp;color=e2441b" alt="Newest version"></a>
-  <a href="https://github.com/Berserker181/chat-rule-checker/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/Berserker181/chat-rule-checker/test.yml?branch=main&amp;style=flat-square&amp;label=tests" alt="Automatic tests"></a>
-  <img src="https://img.shields.io/badge/checks-47-e2441b?style=flat-square" alt="47 checks">
-  <img src="https://img.shields.io/badge/made%20with-Rust%20%2B%20Luau-b7410e?style=flat-square&amp;logo=rust" alt="Made with Rust and Luau">
-  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=flat-square" alt="License: MIT or Apache 2.0"></a>
+  <img src="docs/logo.svg" width="140" alt="Chat Rule Checker logo">
 </p>
 
-<h3 align="center">
-  <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker.exe">⬇ Download for Windows</a>
-</h3>
+<h1 align="center">Chat Rule Checker</h1>
 
 <p align="center">
-  Free, and one file. <a href="#on-a-mac">On a Mac?</a><br>
-  <a href="#what-it-does">What it does</a> · <a href="#install">Install</a> · <a href="docs/guide.md">Guide</a> · <a href="#how-it-works">How it works</a> · <a href="#coming-next">Coming next</a> · <a href="#help">Help</a>
+  Finds bugs, broken scripts, hackable code, hidden code and chat rule problems in your Roblox game,<br>
+  and explains them in plain English. Right inside Roblox Studio, and free.
 </p>
 
-Chat Rule Checker is a free plugin for Roblox Studio. It reads every script in your game and lists what is hackable, hidden, broken or against Roblox's chat rules. For each problem you see where it is, why it matters and what to do.
+<p align="center">
+  <img src="https://img.shields.io/badge/checks-47-e2441b?style=for-the-badge" alt="47 checks">
+  <img src="https://img.shields.io/badge/made%20with-Rust-b7410e?style=for-the-badge&amp;logo=rust" alt="Made with Rust">
+  <img src="https://img.shields.io/badge/plugin-Luau-2563eb?style=for-the-badge&amp;logo=lua" alt="Plugin in Luau">
+  <img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-16a34a?style=for-the-badge" alt="License: MIT or Apache 2.0">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest"><img src="https://img.shields.io/github/v/release/Berserker181/chat-rule-checker?style=flat&amp;label=version" alt="Newest version"></a>
+  <a href="https://github.com/Berserker181/chat-rule-checker/actions/workflows/test.yml"><img src="https://github.com/Berserker181/chat-rule-checker/actions/workflows/test.yml/badge.svg?branch=main" alt="Automatic tests"></a>
+  <img src="https://img.shields.io/badge/Windows-one%20download-0078d4?style=flat" alt="Windows: one download">
+  <img src="https://img.shields.io/badge/price-free-16a34a?style=flat" alt="Free">
+  <a href="https://github.com/Berserker181/chat-rule-checker/stargazers"><img src="https://img.shields.io/github/stars/Berserker181/chat-rule-checker?style=flat&amp;logo=github" alt="Stars on GitHub"></a>
+  <a href="https://github.com/Berserker181/chat-rule-checker/commits/main"><img src="https://img.shields.io/github/last-commit/Berserker181/chat-rule-checker?style=flat" alt="Last update"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest/download/ChatRuleChecker.exe"><b>⬇ Download for Windows</b></a><br>
+  <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest">What's new, and all files</a>
+</p>
+
+<p align="center"><img src="docs/pictures/hero.webp" width="100%" alt="Chat Rule Checker: find what breaks your Roblox game. Two pictures of its panel in Roblox Studio, with a list of problems"></p>
+
+<p align="center">
+  <a href="#what-it-does">What it does</a> · <a href="#install">Install</a> · <a href="docs/guide.md">Guide</a> · <a href="#how-it-works">How it works</a> · <a href="#coming-next">Coming next</a> · <a href="#on-a-mac">On a Mac?</a> · <a href="#help">Help</a>
+</p>
+
+For each problem you see where it is, why it matters and what to do.
 
 - **It checks the whole game,** and follows a value from script to script.
 - **It never changes anything without asking.** You see each fix first, and you can undo it.
