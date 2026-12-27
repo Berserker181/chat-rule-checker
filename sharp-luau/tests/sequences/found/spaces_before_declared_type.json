@@ -1,0 +1,5 @@
+{
+"about": "Spaces before 'declare' made a file that only describes types look like a broken script",
+"windows": [[{"path":"ReplicatedStorage.Types","class":"ModuleScript","source":"\u0009function Run(self, count: number): ()\u000aend\u000adeclare extern type Other with"},{"path":"ServerScriptService.Slow","class":"Script","source":""},{"path":"ReplicatedStorage.Controls","class":"LocalScript","source":""},{"path":"ServerScriptService.Vars","class":"ModuleScript","source":""}]],
+"steps": ["0 TakeLine 1976323519 2401921238 3279948366","0 Fix 2343411948 4192709768 3251071114","0 Spaces 1023950617 701813893 3153656317"]
+}

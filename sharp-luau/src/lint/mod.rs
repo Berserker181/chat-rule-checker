@@ -126,7 +126,7 @@ pub fn mistakes_in(source: &[u8], parsed: &Parsed) -> Vec<Diagnostic> {
 /// runs.
 fn describes_types(source: &[u8]) -> bool {
     source.split(|byte| *byte == b'\n').any(|line| {
-        let rest = line.strip_prefix(b"declare ").unwrap_or_default();
+        let rest = line.trim_ascii_start().strip_prefix(b"declare ").unwrap_or_default();
         [&b"function "[..], b"class ", b"extern type "].iter().any(|start| rest.starts_with(start))
     })
 }
