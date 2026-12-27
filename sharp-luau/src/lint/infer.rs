@@ -274,7 +274,11 @@ impl Linter<'_> {
         if !matches!(&**method, "Connect" | "Once" | "ConnectParallel") {
             return;
         }
-        let Type::Object(ty, _) = self.infer(object) else { return };
+        let Type::Object(ty, exact) = self.infer(object) else { return };
+        // "Changed" gives the name of a property, but a NumberValue has its own, which gives the new value.
+        if !exact && self.api.descendant_has(ty, event) {
+            return;
+        }
         if let Some(event) = self.api.member(ty, event) {
             let given: Vec<_> = event.gives.split(',').map(|ty| self.object(ty)).collect();
             self.note_facts(&func.params, given);

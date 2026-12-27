@@ -12,6 +12,8 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Corrected:** an own thing or table entry called `Chatted` is no longer taken for the chat event, a loop variable called `script` no longer for the script itself, and a module in a folder no longer for an asset number that has the same name.
 - **Fewer wrong "Hidden code" warnings:** `getfenv` and `setfenv` only count as hidden code if a script really takes a function out without showing which one, or one that loads code. Unclear uses now say "Maybe": "Unclear which functions this uses". Reading a plain name with a type beside it, as in `(getfenv() :: any).task`, is no longer reported.
 - **Corrected:** scrambled code is also shown in scripts with the name of a test, such as `Vaccine.spec`.
+- **Corrected:** when a NumberValue or something like it changes, `Changed` gives its new value. The checker took it for a text if it didn't know what kind of thing it was, and said that comparing it with a number fails.
+- **Corrected:** an own function called `loadstring`, as in `function Actions.loadstring()`, is no longer taken for hidden code.
 
 ## 2.3.0 (December 2026)
 

@@ -43,6 +43,7 @@ regressions/eighth-look	hidden-code	ServerScriptService.OneLineToo:1	local a, b 
 regressions/eighth-look	unclear-names	ServerScriptService.Vaccine.spec:1	script.Parent.Helper:Fire(getfenv())
 regressions/eighth-look	scrambled-code	ServerScriptService.Vaccine.spec:2	local word = ("eriuqer"):reverse()
 regressions/eighth-look	hidden-code	ServerScriptService.OwnActions:9	return loadstring(source)()
+regressions/eighth-look	failing-line	StarterPlayer.StarterCharacterScripts.HitEffects:8	if name >= 3 then
 regressions/fifth-look	missing-function	ReplicatedStorage.Uses:7	Codec.unpack("5")
 regressions/fifth-look	missing-function	ReplicatedStorage.Uses:8	Plain.round(5)
 regressions/fifth-look	missing-function	ServerScriptService.Prompts:5	builder:withName("Door")

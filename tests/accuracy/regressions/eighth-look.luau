@@ -75,3 +75,15 @@ function Actions.run(player, source)
 	return loadstring(source)() --! hidden-code: confirmed
 end
 return Actions
+--@@ StarterPlayer.StarterCharacterScripts.HitEffects (LocalScript)
+local hits = script.Parent:WaitForChild("HitCount")
+hits.Changed:Connect(function(value)
+	if value >= 3 then --! failing-line: fine | a NumberValue gives its new value, not the name of a property
+		print("hurt")
+	end
+end)
+Instance.new("Part").Changed:Connect(function(name)
+	if name >= 3 then --! failing-line: confirmed
+		print("never")
+	end
+end)
