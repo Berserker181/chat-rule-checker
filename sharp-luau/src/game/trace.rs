@@ -279,7 +279,7 @@ fn names_text(key: &str) -> bool {
 /// Does the name say that it picks one of the things that the game has, such as skinId, slot or weaponName? A hacker can
 /// send any text there too, but the game looks it up, and nobody types it.
 pub fn names_choice(name: &str) -> bool {
-    let start = |at: usize| name[..at].rfind(|c: char| c == '_').map_or(0, |found| found + 1);
+    let start = |at: usize| name[..at].rfind('_').map_or(0, |found| found + 1);
     let is_capital = |at: usize| name.as_bytes()[at].is_ascii_uppercase();
     // The last word of weaponName, WEAPON_NAME or weapon_name, and what is in front of it.
     let word_before = |end: usize| {
