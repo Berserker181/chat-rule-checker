@@ -23,6 +23,15 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - It says "keeps growing", not "leak": a store that fills up on purpose looks the same. A number that Studio doesn't give is shown as "not measured", never as 0.
 - **Errors that didn't fit are counted.** A playtest with thousands of errors says how many were left out, and nothing is shown twice. This works without the setting.
 
+### Checks
+
+- **Fewer false alarms, checked on public projects:** nothing about joints that stay (doors, machines, R6 characters), files that only test something, lists of types, functions that only sound like Roblox's own, or modules from outside the game such as `@lune/fs`. Remotes that only staff can use, and names that pick one of the game's own things (`weaponName`, `slot`), are no longer called dangerous.
+- **And fewer still:** functions that a script sets several at once (`Shop.buy, Shop.sell = buy, sell`), tools of an executor that a script first asks for, a picture kept as text, texts that only go back to the player who wrote them, text that was checked to be text where an amount is meant, the remotes of the library Red, and files with types for an editor.
+- **Long scripts are no longer called broken by mistake.** Luau has room for 200 names at once in a function, but names with a fixed value and names that nothing uses any more take no room. The checker now counts like Luau does.
+- **Quiet about more correct code:** a table that several modules fill with functions, objects that become another class after `Base.new()`, `super.constructor(self)`, a loop that waits with `local pause = task.wait`, and `task.wait` in a game with a module called `task`.
+- **More mistakes are found:** calls that an object of a class doesn't have (`cart:sell()` after `local cart = Cart.new()`), a dot instead of a colon there, an endless loop that starts with every new character, a list joined to text, a failed load that only writes a message, a team named by a player, and a filter that writes down the time but never looks at it.
+- **A script that joins very many texts in one line no longer keeps the checker busy for minutes.**
+
 ## 2.2.0 (2026-12-27)
 
 The biggest update so far. In short:
@@ -34,9 +43,6 @@ The biggest update so far. In short:
 
 Everything that changed:
 
-- **Fewer false alarms, checked on public projects:** nothing about joints that stay (doors, machines, R6 characters), files that only test something, lists of types, functions that only sound like Roblox's own, or modules from outside the game such as `@lune/fs`. Remotes that only staff can use, and names that pick one of the game's own things (`weaponName`, `slot`), are no longer called dangerous.
-- **More mistakes are found:** calls that an object of a class doesn't have (`cart:sell()` after `local cart = Cart.new()`), a dot instead of a colon there, an endless loop that starts with every new character, a list joined to text, a failed load that only writes a message, a team named by a player, and a filter that writes down the time but never looks at it.
-- **A script that joins very many texts in one line no longer keeps the checker busy for minutes.**
 - A script without its last `end` is told as "but the script ends here" instead of "got <eof>".
 - **The list stays calm while you type.** A half written line no longer makes a "script is broken" entry flash up.
 - **"Fix it" always shows the fix for the script as it is now**, and Cancel stops a check at once, also in the middle of it.

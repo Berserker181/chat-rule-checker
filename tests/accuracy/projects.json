@@ -604,7 +604,7 @@
 		"repo": "wolwisher/bo-kata",
 		"commit": "cd64ff66743d8f2d0dd741c93d1d7abc77aaa1bf",
 		"licence": "MIT",
-		"set": "reserved",
+		"set": "open",
 		"about": "game: fighting with kites",
 		"scripts": 46,
 		"sha256": "4f91545696190f6d6eccc8e88d84bc3d8c281b9fec30fb86147beb498fd31aba"
@@ -614,7 +614,7 @@
 		"repo": "Holmes-99/GrowABrainrot",
 		"commit": "416b960c712c927419670a1ff1fa4d39f6d1ebf4",
 		"licence": "MIT",
-		"set": "reserved",
+		"set": "open",
 		"about": "game: collecting creatures",
 		"scripts": 27,
 		"sha256": "e260c1d2f38bdc8ee527884adabf59dc5e745caea32c382b51275134a1f623d2"
@@ -624,7 +624,7 @@
 		"repo": "FasceTobias/zombie-horde-fps",
 		"commit": "628c9fd8979ac4163e10c8edddcbb21feaa1079f",
 		"licence": "MIT",
-		"set": "reserved",
+		"set": "open",
 		"about": "game: shooting waves of zombies",
 		"scripts": 40,
 		"sha256": "025336eec049bda652cd16c860ac49dbd407fa18e4796e561bc1300b832ca6f2"
@@ -634,7 +634,7 @@
 		"repo": "lukedunwoody/inflate-every-second",
 		"commit": "a1933861a22597d8415500c819b6ba2c371317c2",
 		"licence": "MIT",
-		"set": "reserved",
+		"set": "open",
 		"about": "game: growing bigger every second",
 		"scripts": 14,
 		"sha256": "3fc57b5a00c240e20d14c17bd4e9b06c217c164c150b8c6e22c9fe683ff1c06e"
@@ -644,9 +644,59 @@
 		"repo": "akasiper/raise-your-pets",
 		"commit": "ff80b31eb2ec69b89c29afee7999fdd9fe775a0b",
 		"licence": "MIT",
-		"set": "reserved",
+		"set": "open",
 		"about": "game: raising pets",
 		"scripts": 60,
 		"sha256": "319739478d52549905dc77cc89686f9f93e0cec8dae7f2a0a66ac2805e9f2704"
+	},
+	{
+		"name": "trash-rpg",
+		"repo": "tobalaka/trash",
+		"commit": "1242acf5419151386c574b805e0af588d7eaf59f",
+		"licence": "MIT",
+		"set": "reserved",
+		"about": "game: collecting and using salvage",
+		"scripts": 242,
+		"sha256": "968d544551de56c06407fea693420772e1c3fe7dfc04ab31406e3d6ceb5d54fa"
+	},
+	{
+		"name": "cat-factory",
+		"repo": "FELIS11011/roblox-cat-factory",
+		"commit": "d839cdf5dda8cfb1ed01a8216c8fff0d3f36ee05",
+		"licence": "MIT",
+		"set": "reserved",
+		"about": "game: running from a cat",
+		"scripts": 4,
+		"sha256": "8314eb71903161f81b7f4f4e91094df710de5a74377e1146d8a3d9fa071addd8"
+	},
+	{
+		"name": "mythic-extraction",
+		"repo": "SturtEw/MythicExtraction",
+		"commit": "7861ad3675d7686f16fc8dc08d0eb3f2e8021c57",
+		"licence": "MIT",
+		"set": "reserved",
+		"about": "game: fighting and getting out in time",
+		"scripts": 24,
+		"sha256": "c8041aace9ce7bf9c491dcc21c34ca3b423946e86e4149a971a1d378bc4322fa"
+	},
+	{
+		"name": "ace-ultra",
+		"repo": "ReRand/ACE-ULTRA_old",
+		"commit": "66fff4925e640e38dd6da3c9e1108844c7a42aa1",
+		"licence": "Apache-2.0",
+		"set": "reserved",
+		"about": "game: shooting other players",
+		"scripts": 665,
+		"sha256": "86856acd28352f0a632e3c06f506671d3df1e5483a5730576fcc1f2d87b5148a"
+	},
+	{
+		"name": "dobachi-rpg",
+		"repo": "dobachi/roblox-rpg",
+		"commit": "040a385322d97de09e094f187e7bae246ba54745",
+		"licence": "MIT",
+		"set": "reserved",
+		"about": "game: an RPG with commands",
+		"scripts": 45,
+		"sha256": "d9f7d48a38796a99a4b19f81354085e733c6ac9e0f0c457d135405d440387c20"
 	}
 ]

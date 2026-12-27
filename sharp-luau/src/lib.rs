@@ -40,6 +40,7 @@ pub mod picture;
 pub mod playtest;
 pub mod possible;
 pub mod proofs;
+mod registers;
 pub mod remotes;
 pub mod room;
 pub mod server;

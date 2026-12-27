@@ -122,12 +122,22 @@ pub fn mistakes_in(source: &[u8], parsed: &Parsed) -> Vec<Diagnostic> {
     found
 }
 
-/// Is this a file for editors that only describes types, with lines such as "declare function warn(...any)"? It never
+/// Is this a file for editors that only describes types, with lines such as "declare function warn(...any)" and "declare _G: {"? It never
 /// runs.
-fn describes_types(source: &[u8]) -> bool {
+pub(crate) fn describes_types(source: &[u8]) -> bool {
     source.split(|byte| *byte == b'\n').any(|line| {
-        let rest = line.trim_ascii_start().strip_prefix(b"declare ").unwrap_or_default();
-        [&b"function "[..], b"class ", b"extern type "].iter().any(|start| rest.starts_with(start))
+        let mut words = line.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty());
+        if words.next() != Some(b"declare") {
+            return false;
+        }
+        let first = words.next().unwrap_or_default();
+        let next = words.next().unwrap_or_default();
+        let name = first.iter().take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_').count();
+        match first {
+            b"function" | b"class" => !next.is_empty(),
+            b"extern" => next == b"type",
+            _ => name > 0 && (first[name..].starts_with(b":") || name == first.len() && next.starts_with(b":")),
+        }
     })
 }
 
@@ -278,6 +288,7 @@ impl LocalFacts {
 }
 
 struct Linter<'a> {
+    source: &'a [u8],
     steps: Steps,
     /// Nobody will see the warnings.
     only_errors: bool,
@@ -331,9 +342,10 @@ struct Linter<'a> {
 }
 
 impl<'a> Linter<'a> {
-    fn new(source: &[u8], parsed: &'a Parsed) -> Self {
+    fn new(source: &'a [u8], parsed: &'a Parsed) -> Self {
         let ast = &parsed.ast;
         let mut linter = Self {
+            source,
             steps: Steps::default(),
             only_errors: false,
             ast,
@@ -1012,6 +1024,21 @@ impl<'a> Linter<'a> {
         }
     }
 
+    /// Does the code around a name only ask whether there is such a thing: "if name then", "name and", "typeof(name)"?
+    fn asks_if_there(&self, span: Span) -> bool {
+        let before = self.source[..span.start as usize].trim_ascii_end();
+        let after = self.source[span.end as usize..].trim_ascii_start();
+        let is_word =
+            |rest: Option<&[u8]>| rest.is_some_and(|rest| !rest.first().is_some_and(u8::is_ascii_alphanumeric));
+        let follows = |word: &str| is_word(after.strip_prefix(word.as_bytes()));
+        follows("then")
+            || follows("and")
+            || follows("or")
+            || after.starts_with(b"~= nil")
+            || after.starts_with(b"== nil")
+            || (before.ends_with(b"type(") || before.ends_with(b"typeof(")) && after.starts_with(b")")
+    }
+
     /// The checks that need to have seen every use of a global.
     fn finish(&mut self) {
         let uses = std::mem::take(&mut self.globals);
@@ -1028,6 +1055,9 @@ impl<'a> Linter<'a> {
         }
         // TestEZ also has "fail", but only in its tests.
         let is_test = first.contains_key("it") || first.contains_key("describe");
+        // "if saveinstance then saveinstance() end" knows that it may not exist.
+        let asked: HashSet<&str> =
+            uses.iter().filter(|global| self.asks_if_there(global.span)).map(|global| &*global.name).collect();
         let mut unknown = Unknown::default();
         for global in &uses {
             self.steps.tick();
@@ -1042,7 +1072,11 @@ impl<'a> Linter<'a> {
                 } else if let (Some(replacement), false) = (deprecated, self.assigned.contains(name)) {
                     self.warn("DeprecatedGlobal", global.span, deprecation(name, replacement));
                 }
-            } else if !self.assigned.contains(name) && !TEST_GLOBALS.contains(&name) && !(name == "fail" && is_test) {
+            } else if !self.assigned.contains(name)
+                && !TEST_GLOBALS.contains(&name)
+                && !(name == "fail" && is_test)
+                && !asked.contains(name)
+            {
                 self.unknown_global(global, &mut unknown);
             }
         }

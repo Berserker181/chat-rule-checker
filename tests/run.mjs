@@ -9,7 +9,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, r
 import { cpus, platform, release, tmpdir, totalmem } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { CAUSES, certainty, judge, percent, readJudged, readLabels, shares } from "./accuracy/measure.mjs";
+import { CAUSES, TARGETS, certainty, enoughFor, judge, percent, readJudged, readLabels, readUnseen, shares, target } from "./accuracy/measure.mjs";
 import { fetchProject, findingsOf, listOf, readProjects } from "./accuracy/projects.mjs";
 import { conformanceTotals, countTests, scriptsHash, slower, studioTotals } from "./count.mjs";
 import { exeProblem } from "./exe.mjs";
@@ -389,6 +389,17 @@ async function wholeAccuracy() {
 	const broken = table.filter((entry) => entry.problem);
 	note("rules keep their promise", broken.length ? "FAILED" : "passed", broken.length ? broken.map(({ rule, problem }) => `${rule} ${problem}`).join("\n") : ["proven", "not proven", "no promise"].map((state) => `${table.filter((entry) => entry.state === state).length} ${state}`).join(", "));
 	steps.at(-1).table = table;
+	const unseen = readUnseen();
+	const targets = promises.map(({ rule }) => {
+		const { right, wrong, unsure } = unseen.find((entry) => entry.rule === rule) ?? { right: 0, wrong: 0, unsure: 0 };
+		const blind = games.find((entry) => entry.rule === rule && entry.set === "validation") ?? { right: 0, missed: 0 };
+		return { rule, right, wrong, unsure, precision: target(TARGETS.precision, right, wrong), shown: blind.right, missed: blind.missed, recall: target(TARGETS.recall, blind.right, blind.missed) };
+	});
+	steps.at(-1).targets = targets;
+	const met = (key) => ["met", "not met", "not measured"].map((state) => `${targets.filter((entry) => entry[key].state === state).length} ${state}`).join(", ");
+	// No failure: the targets are far away, and this says how far.
+	note("targets for each rule", "passed", `98% right: ${met("precision")}\n95% found: ${met("recall")}`);
+	const outcome = ({ state, more }) => (state === "not measured" ? `not measured (${more} more right ones needed)` : state);
 	const one = (value) => (value === null ? "-" : `${Math.round(value * 100)}%`);
 	const row = (cells) => `| ${cells.join(" | ")} |`;
 	const text = [
@@ -409,6 +420,14 @@ async function wholeAccuracy() {
 			one(entry.f1),
 			entry.state,
 		])),
+		"",
+		"## The targets",
+		"",
+		`98% of what a rule shows is right, and it shows 95% of what is there. Both count only if the worst case of the 95% range reaches them. That takes at least ${enoughFor(TARGETS.precision)} right warnings without a false one, and ${enoughFor(TARGETS.recall)} mistakes without a missed one. The warnings were picked by chance in projects that nobody had looked at (\`unseen.tsv\`), the mistakes are those of the validation games.`,
+		"",
+		row(["Rule", "Unseen projects: right / false / unsure", "98% right", "Validation: found / missed", "95% found"]),
+		row(Array(5).fill("---")),
+		...targets.map((entry) => row([`\`${entry.rule}\``, `${entry.right} / ${entry.wrong} / ${entry.unsure}`, outcome(entry.precision), `${entry.shown} / ${entry.missed}`, outcome(entry.recall)])),
 		"",
 		"## Sets of games",
 		"",

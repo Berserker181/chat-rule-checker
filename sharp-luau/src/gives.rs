@@ -630,8 +630,11 @@ impl<'t> Look<'t> {
         self.values[id] = Some(value);
         if self.is_own(id) {
             let node = self.node(value, 0);
-            if matches!(node, Node::Table(..)) {
-                self.has[id] = Some((Root::Own, Path::new()));
+            match node {
+                Node::Table(..) => self.has[id] = Some((Root::Own, Path::new())),
+                // It gives another module on, and what it does with that, it does with that one.
+                Node::Module(_) => self.has[id] = self.chain(value),
+                _ => {}
             }
             self.node = Some(node);
             return;

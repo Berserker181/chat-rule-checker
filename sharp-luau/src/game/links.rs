@@ -157,6 +157,8 @@ fn describe<'a>(p: &Parsed<'a>, file: &File<'a>) -> Module<'a> {
             }
         } else if after == "." && p.code(index + 3) == "=" {
             add_def(p, &mut info, index + 2, index + 4);
+        } else if after == "." && (before == "," || p.code(index + 3) == ",") && sets_several(p, index) {
+            info.defs.insert(p.code(index + 2), Def::default());
         } else if matches!(before, "(" | ",") && matches!(after, ")" | ",") {
             // Another function gets the whole module and may add to it. "setmetatable(object, Class)" doesn't.
             let is_class = before == "," && after == ")";
@@ -194,6 +196,26 @@ fn is_built_on(p: &Parsed, index: At, bases: &[Target]) -> bool {
     let is_table = p.code(second.first) == "{" && p.end_of(second.first) == second.last;
     let is_only = second.last == second.first + 4 && p.code(second.first + 2) == "=";
     is_table && is_only && p.code(second.first + 1) == "__index" && is_base(second.first + 3)
+}
+
+/// Is this one of the names in "Shop.open, Shop.close = pair()"?
+fn sets_several(p: &Parsed, index: At) -> bool {
+    let mut at = index;
+    while p.is_name(at) {
+        while p.code(at + 1) == "." && p.is_name(at + 2) {
+            at += 2;
+        }
+        at += 1;
+        if p.code(at) != "," {
+            break;
+        }
+        at += 1;
+    }
+    let mut first = index;
+    while p.code(first - 1) == "," && p.is_name(first - 2) {
+        first = p.chain_start(first - 2);
+    }
+    p.code(at) == "=" && p.starts_statement(first)
 }
 
 /// The names of everything that the script puts into a table, if its class is a simple one:
@@ -301,6 +323,17 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
             fired.insert(name);
         } else if matches!(value, "OnServerEvent" | "OnServerInvoke") && p.code(index - 1) == "." {
             learn_listener(p, index, &mut all);
+        } else if value == "OnServer" && p.code(index - 1) == ":" && p.code(index + 1) == "(" {
+            // The word of the library Red. Its remotes get their names in another place.
+            if !all.hears.contains(&Reach::Any) {
+                all.hears.push(Reach::Any);
+            }
+        } else if value == "[" && p.is_name(index - 1) && super::parse::is_connect(p.code(p.end_of(index) + 2)) {
+            // socket[event]:Connect(...), where event is "OnServerEvent" or "OnClientEvent"
+            let picks = p.text(index + 1).is_none() && (1..=p.size()).any(|at| p.text(at) == Some("OnServerEvent"));
+            if let Some(remote) = p.name_ending(index - 1).filter(|_| picks) {
+                all.heard.push((remote, Heard { params: vec!["..."], call: None }));
+            }
         } else if p.code(index - 1) == "function" && matches!(p.code(index + 1), "." | ":")
             || p.code(index + 1) == "." && p.code(index + 3) == "="
         {
@@ -620,6 +653,7 @@ impl<'a> Checking<'_, 'a> {
         let owner = p.name(p.open_of(index).unwrap_or(index + 1) - 1);
         let is_changed = (1..=p.size()).any(|at| {
             p.code(at) == "setmetatable" && p.name(at + 2) == owner
+                || p.code(at) == "function" && p.name(at + 1) == owner && p.is_part(at + 3)
                 || p.code(at) == called && p.is_part(at) && p.code(at + 1) == "="
         });
         if is_changed {
@@ -656,7 +690,7 @@ impl<'a> Checking<'_, 'a> {
         let name = p.code(index);
         let Some(methods) = game.methods(p.code(index + 2)).filter(|methods| methods.is_object(name)) else { return };
         let given = p.arguments(index + 3);
-        let passes_object = given.first().is_some_and(|first| p.code(first.last) == name);
+        let passes_object = given.first().is_some_and(|first| p.code(first.last) == name || p.single(*first) == "self");
         if given.len() <= methods.most && !passes_object && !is_rest(p, &given) {
             self.report(self.wrong_dot(index));
         }

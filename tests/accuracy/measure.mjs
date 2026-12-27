@@ -61,6 +61,38 @@ export function interval(right, all) {
 	return [Math.max(0, (middle - width) / whole), Math.min(1, (middle + width) / whole)];
 }
 
+/** What the plan asks for: of what a rule shows, 98% is right, and of what is there, it shows 95%. */
+export const TARGETS = { precision: 0.98, recall: 0.95 };
+
+/** How many right ones it takes, next to `wrong` other ones, until even the worst case reaches `goal`. */
+export function enoughFor(goal, wrong = 0) {
+	let right = 1;
+	while (interval(right, right + wrong)[0] < goal) right++;
+	return right;
+}
+
+/**
+ * Is a target met? "met" if even the worst case reaches it, "not met" if even the best case doesn't. Between them there
+ * are too few labels to say it: "not measured", with the number of right ones that would be needed on top.
+ */
+export function target(goal, right, wrong) {
+	const range = interval(right, right + wrong);
+	if (range && range[1] < goal) return { state: "not met", more: null };
+	const more = Math.max(0, enoughFor(goal, wrong) - right);
+	return { state: more ? "not measured" : "met", more };
+}
+
+/** What people said about warnings that were picked by chance, in projects that nobody had looked at: unseen.tsv. */
+export function readUnseen(text = readFileSync(join(import.meta.dirname, "unseen.tsv"), "utf8")) {
+	return text.split(/\r?\n/).flatMap((line, index) => {
+		if (!line || line.startsWith("#")) return [];
+		const [rule, ...counts] = line.split("\t");
+		if (counts.length !== 3 || !counts.every((count) => /^\d+$/.test(count))) throw new Error(`unseen.tsv, line ${index + 1}: it takes a rule and three numbers`);
+		const [right, wrong, unsure] = counts.map(Number);
+		return [{ rule, right, wrong, unsure }];
+	});
+}
+
 const LEAST = 30;
 /**
  * What the labels say about the promise of a rule (rules.rs): it is broken if even the best case is below it, and

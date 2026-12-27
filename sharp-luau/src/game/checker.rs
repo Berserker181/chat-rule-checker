@@ -113,7 +113,9 @@ pub struct Checking<'t, 'a> {
 
 /// Checks one script. `file` must be fresh: nothing may have been recorded in it yet.
 pub fn check<'a>(p: &Parsed<'a>, mut file: File<'a>, game: Option<Ask<'_, 'a>>) -> Vec<Problem> {
-    if p.too_deep {
+    if p.too_deep && crate::lint::describes_types(p.source.as_bytes()) {
+        return Vec::new(); // Types for an editor, and no script.
+    } else if p.too_deep {
         return vec![Problem::new("unread-script", 1)];
     }
     let timer = timings::part(Part::Follow);
@@ -908,7 +910,7 @@ impl<'a> Checking<'_, 'a> {
                     if matches!(finder, "IsA" | "FindFirstChildOfClass" | "FindFirstChildWhichIsA")
                         && !knows_new
                         && *joints != Joints::Others
-                        && (finder == "IsA" || is_body(p, index - 4))
+                        && (finder == "IsA" || *joints == Joints::Avatars && is_body(p, index - 4))
                         && !(finder == "IsA" && (self.is_own_joint(index - 4) || self.is_r6_by_name(index - 4)))
                         && !(finder == "IsA" && *joints == Joints::R6 && self.goes_by_name(index - 4, &named))
                     {

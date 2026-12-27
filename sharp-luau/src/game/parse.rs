@@ -678,7 +678,7 @@ impl<'a> Parsed<'a> {
         budget::between();
         if blocks.depth > DEEPEST {
             let (nothing, file) = Self::new("", module, &Picture::default(), aims);
-            return (Self { too_deep: true, ..nothing }, file);
+            return (Self { too_deep: true, source, ..nothing }, file);
         }
         let size = tokens.len() + 1;
         let mut parsed = Self {
@@ -1204,6 +1204,13 @@ impl<'a> Parsed<'a> {
             if value.first == value.last && self.code(value.first) == "nil" {
                 continue;
             }
+            // "local self = Part.new()" is a Window after "setmetatable(self, Window)".
+            let becomes_another =
+                |at: At| self.code(at) == "setmetatable" && self.name(at + 2) == self.name(value.first);
+            if value.first == value.last && (func.first..value.first).any(becomes_another) {
+                unclear.insert(name);
+                continue;
+            }
             let made = if value.first == value.last { self.made_by.get(self.name(value.first)).copied() } else { None };
             let is_call = self.code(value.last) == ")" && !matches!(self.code(value.first), "require" | "(");
             let new =
@@ -1299,7 +1306,12 @@ impl<'a> Parsed<'a> {
         file.requires.add(target);
         // A module that loads another one with its own name, as the links of packages do, isn't a circle.
         let is_itself = self.itself() == Some(target);
-        if !self.in_function(index) && (is_itself || target.which != Which::ByName || Some(target.name) != self.module)
+        // if lead.Icons ~= script then return require(lead.Icons) end
+        let is_other = self.code(index - 1) == "return"
+            && (index - 5..index).any(|at| self.code(at) == "~=" && self.code(at + 1) == "script");
+        if !self.in_function(index)
+            && !is_other
+            && (is_itself || target.which != Which::ByName || Some(target.name) != self.module)
         {
             let line = self.line(index);
             match self.loads.iter_mut().find(|(other, _)| *other == target) {
@@ -1307,8 +1319,30 @@ impl<'a> Parsed<'a> {
                 None => self.loads.push((target, line)),
             }
         }
-        if self.code(index - 1) == "=" && self.is_name(index - 2) {
-            let alias = self.name(index - 2);
+        // local Shop, Pets = require(Shop), require(Pets)
+        let mut holder = index - 2;
+        if self.in_table(index) {
+            // { Shop, Pets = require(Pets), require(Eggs) } has commas too, and they name nothing.
+            holder = if self.code(index - 1) == "=" { holder } else { index };
+        } else if self.code(index - 1) == "=" && self.code(holder - 1) == "," {
+            while self.code(holder - 1) == "," && self.is_name(holder - 2) {
+                holder -= 2;
+            }
+        } else if self.code(index - 1) == "," {
+            let (mut at, mut skipped) = (index - 1, 0);
+            while self.code(at) == "," && self.code(at - 1) == ")" {
+                let Some(open) = self.open_of(at - 1).filter(|open| self.code(open - 1) == "require") else { break };
+                (at, skipped) = (open - 2, skipped + 1);
+            }
+            let mut names = 1;
+            let mut first = at - 1;
+            while self.code(first - 1) == "," && self.is_name(first - 2) {
+                (first, names) = (first - 2, names + 1);
+            }
+            holder = if self.code(at) == "=" && skipped < names { first + 2 * skipped } else { index };
+        }
+        if matches!(self.code(index - 1), "=" | ",") && holder < index && self.is_name(holder) {
+            let alias = self.name(holder);
             // require(Lib).Shop, and require(Lib).open()
             let (after, next) = (self.code(last + 2), self.code(last + 4));
             let is_field = after == "." && self.is_name(last + 3) && !matches!(next, "." | ":" | "[");
@@ -1475,22 +1509,15 @@ impl<'a> Parsed<'a> {
             owner = self.receiver_of(index).unwrap_or(Name::word("?"));
             receiver = Some(owner.text);
         }
+        let (colon, root) = (self.code(index - 1) == ":", self.root_at(index));
         let module = match receiver {
             Some("self") => self.itself(),
+            // "task.wait" is Roblox's, also if there is a module called "task".
+            Some("task" | "coroutine" | "math" | "string" | "table") if root == Root::BuiltIn && !colon => None,
             Some(receiver) => Some(self.stands_for(index).unwrap_or(Target::by_name(receiver))),
             None => self.aliases.get(self.name(index)).copied(),
         };
-        let colon = self.code(index - 1) == ":";
-        let mut call = Call {
-            name,
-            module,
-            receiver,
-            colon,
-            own: self.own(index),
-            root: self.root_at(index),
-            line,
-            ..Call::default()
-        };
+        let mut call = Call { name, module, receiver, colon, own: self.own(index), root, line, ..Call::default() };
         call.money =
             self.has(index, util::MONEY) || is_money(name) || module.is_some_and(|module| is_money(module.word()));
         if self.code(index + 1) == "(" {

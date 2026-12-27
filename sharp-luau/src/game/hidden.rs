@@ -109,7 +109,13 @@ pub(super) fn is_only_named(p: &Parsed, index: At) -> bool {
         return previous == "function";
     } else if matches!(previous, "." | ":") {
         // sandbox.loadstring = nil, but not getfenv().loadstring
-        return p.is_name(index - 2) && next == "=";
+        // Help.loadstring, after local Help = { loadstring = "runs a text" }
+        let is_field = || {
+            let holder = p.assigned.get(p.name(index - 2)).filter(|value| p.code(value.first) == "{");
+            holder
+                .is_some_and(|value| (value.first..value.last).any(|at| p.code(at) == name && p.text(at + 2).is_some()))
+        };
+        return p.is_name(index - 2) && (next == "=" || is_field());
     } else if matches!(previous, "local" | "if" | "elseif" | "not" | "==" | "~=")
         || matches!(next, "=" | ":" | "then" | "==" | "~=")
     {
@@ -155,7 +161,13 @@ fn is_powerful(name: &str) -> bool {
 fn looks_up(p: &Parsed, after: At) -> bool {
     match p.code(after) {
         "." => is_powerful(p.code(after + 1)),
-        "[" => p.code(p.end_of(after) + 1) != "=",
+        "[" => {
+            // typeof(env[name]) only asks what is there.
+            let last = p.end_of(after);
+            let open = p.outer_open(after - 1);
+            let is_asked = p.code(last + 1) == ")" && matches!(p.code(open - 1), "type" | "typeof");
+            p.code(last + 1) != "=" && !is_asked
+        }
         _ => false,
     }
 }
@@ -301,7 +313,10 @@ impl<'a> Checking<'_, 'a> {
                 p.code(open) == "(" && is_called(p, open) && !(p.is_name(open - 1) && p.code(open - 2) == "function")
             };
             let gives = |at: At| p.code(at) == "return" && p.is_name(at) && p.enclosing(at).is_none();
-            !(1..=p.size()).any(gives) || (1..=p.size()).any(is_call)
+            // The points of a mesh, or the bytes of a picture.
+            let is_data =
+                ["EncodingService", "EditableMesh", "EditableImage"].iter().any(|word| p.mentions.contains(word));
+            !is_data && !(1..=p.size()).any(gives) || !is_data && (1..=p.size()).any(is_call)
         });
         let mut lookalikes: Set<&str> = Set::default();
         let (mut run, mut run_start) = (0, 0);
@@ -317,7 +332,11 @@ impl<'a> Checking<'_, 'a> {
                 if is_lookalike(token.value) && lookalikes.insert(token.value) && lookalikes.len() == 6 {
                     found.push("scrambled-code");
                 }
-            } else if token.kind == Kind::Text && is_scrambled(token.value) && *does_something {
+            } else if token.kind == Kind::Text
+                && is_scrambled(token.value)
+                && !is_picture(token.value)
+                && *does_something
+            {
                 found.push("scrambled-code");
             }
 
@@ -379,6 +398,7 @@ impl<'a> Checking<'_, 'a> {
             || matches!(name, "LoadAsset" | "LoadAssetVersion" | "GetObjects" | "LoadAssetAsync")
                 && previous == ":"
                 && next == "("
+                && p.code(p.chain_start(index) - 1) != "function"
         {
             found.push("hidden-code");
         } else if name == "Clone"
@@ -388,7 +408,10 @@ impl<'a> Checking<'_, 'a> {
             && !runs_parallel
         {
             found.push("self-copy");
-        } else if matches!(name, "PostAsync" | "RequestAsync") && previous == ":" {
+        } else if matches!(name, "PostAsync" | "RequestAsync")
+            && previous == ":"
+            && p.code(p.chain_start(index) - 1) != "function"
+        {
             found.push("sends-data");
         } else if name == "reverse" && next == "(" {
             let is_text = match previous {
@@ -410,6 +433,12 @@ impl<'a> Checking<'_, 'a> {
             }
         }
     }
+}
+
+/// The first bytes of a PNG picture.
+fn is_picture(text: &str) -> bool {
+    let text = text.trim_start_matches(['"', '\'']);
+    ["\\137\\080\\078\\071", "\\137PNG", "\\x89PNG", "\\x89\\x50\\x4E\\x47"].iter().any(|start| text.starts_with(start))
 }
 
 /// Code pushed a long way to the right or down.

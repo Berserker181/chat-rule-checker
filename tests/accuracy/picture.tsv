@@ -15,6 +15,10 @@ regressions/checks-with-names	client-amount	ServerScriptService.Market:18	player
 regressions/checks-with-names	client-delete	ServerScriptService.Market:32	item:Destroy()
 regressions/checks-with-names	client-delete	ServerScriptService.Market:37	item:Destroy()
 regressions/choices	unfiltered-text	ServerScriptService.Shop:12	remotes.Renamed:FireAllClients(player, petName)
+regressions/classes	missing-function	ReplicatedStorage.Wagon:13	self:pul()
+regressions/classes	missing-function	ServerScriptService.Uses:9	child:sll("apple")
+regressions/classes	missing-function	ServerScriptService.Uses:10	child:puut("apple")
+regressions/classes	missing-function	ServerScriptService.Uses:17	wagon:pul()
 regressions/closing-saves	no-shutdown-save	ServerScriptService.Players:4	Players.PlayerRemoving:Connect(function(player)
 regressions/command-loader	client-kick	ServerScriptService.Commands.VoteKick:3	target:Kick("You were voted out.")
 regressions/command-loader	client-amount	ServerScriptService.Commands.Coins:3	player.leaderstats.Coins.Value += amount
@@ -116,10 +120,14 @@ regressions/packages-and-paths	missing-function	StarterGui.ChatBar:6	Whisper.Sto
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:6	guild.motto = words
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:8	script.GuildSlogan.Value = words
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:9	PetData.pets.nickname = words
+regressions/second-look	missing-function	ServerScriptService.Station:5	Trains.stop()
+regressions/second-look	failing-line	ServerScriptService.Maybe:7	sendall()
+regressions/second-look	invoke-client	ServerScriptService.Asks:8	local answer = remotes.AskName:InvokeClient(player)
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:8	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:13	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:18	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:24	Shared.TextLabel({ Text = text })
+regressions/third-look	missing-function	ReplicatedStorage.Screen.Lights:10	State.erase(part)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:6	Signs:Say(words)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:9	Signs.Say(Signs, words)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:15	Signs.write(1, words)

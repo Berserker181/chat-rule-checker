@@ -74,6 +74,8 @@ simple-game	no-shutdown-save	*	right		nothing saves when the server closes
 maze-world	client-amount	*	wrong	name guess	a number for statistics, not money
 maze-world	hidden-code	~require(4664437268)	right		loads something from outside the game
 fusion	hidden-code	~getfenv	wrong	library	a test asks for "it" and "expect" by their plain names
+raise-your-pets	failing-line	game.output.ReplicatedStorage.Shared.Libs.FactEmitter:40	right		a text and a text added with +
+raise-your-pets	failing-line	*	unsure		the same as in line 40 of FactEmitter: the program that wrote these scripts uses + for texts
 *	hidden-code	~LoadAsset	right		loads something from outside the game
 *	hidden-code	~setfenv(1	unsure		the names in this script come from somewhere else, here openly
 *	hidden-code	~getfenv(1	unsure		the names in this script come from somewhere else, here openly

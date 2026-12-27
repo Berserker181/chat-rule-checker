@@ -210,6 +210,15 @@ fn not_stored(name: &str) -> bool {
             | "CFrame"
             | "Visible"
             | "Color"
+            | "WalkSpeed"
+            | "JumpPower"
+            | "JumpHeight"
+            | "MaxHealth"
+            | "Transparency"
+            | "Enabled"
+            | "Volume"
+            | "error"
+            | "err"
     )
 }
 fn is_shared(name: &str) -> bool {
@@ -270,7 +279,7 @@ fn names_text(key: &str) -> bool {
 /// Does the name say that it picks one of the things that the game has, such as skinId, slot or weaponName? A hacker can
 /// send any text there too, but the game looks it up, and nobody types it.
 pub fn names_choice(name: &str) -> bool {
-    let start = |at: usize| name[..at].rfind(|c: char| c == '_').map_or(0, |found| found + 1);
+    let start = |at: usize| name[..at].rfind('_').map_or(0, |found| found + 1);
     let is_capital = |at: usize| name.as_bytes()[at].is_ascii_uppercase();
     // The last word of weaponName, WEAPON_NAME or weapon_name, and what is in front of it.
     let word_before = |end: usize| {
@@ -293,12 +302,35 @@ pub fn names_choice(name: &str) -> bool {
 /// Words for which one of a list is meant.
 const CHOICES: &[&str] = &[
     "id", "ids", "uid", "uuid", "guid", "key", "kind", "slot", "type", "index", "action", "mode", "category", "rarity",
-    "enum", "code", "hash", "event", "command",
+    "enum", "code", "hash", "event", "command", "json",
 ];
 /// Things that have a name in the game which nobody types.
 const THINGS: &[&str] = &[
-    "item", "type", "crate", "box", "skin", "map", "tool", "weapon", "gun", "slot", "class", "stat", "level", "zone",
-    "emote", "animation", "category", "ability", "skill", "product", "remote", "event", "asset", "model", "sound",
+    "item",
+    "type",
+    "crate",
+    "box",
+    "skin",
+    "map",
+    "tool",
+    "weapon",
+    "gun",
+    "slot",
+    "class",
+    "stat",
+    "level",
+    "zone",
+    "emote",
+    "animation",
+    "category",
+    "ability",
+    "skill",
+    "product",
+    "remote",
+    "event",
+    "asset",
+    "model",
+    "sound",
 ];
 
 pub fn getter_key(name: Option<&str>, method: Option<&str>) -> Key {
@@ -1046,8 +1078,11 @@ impl<'a> Tracer<'_, 'a> {
                 text = Text::Yes;
             }
         }
+        let mut is_words = false;
         if self.checked.has_types() {
             let path: String = (index..=cursor).map(|at| p.value(at)).collect();
+            // Text is no amount, but tonumber(text) is one.
+            is_words = self.checked.type_of(p.name(index), &path) == "string" && p.code(index - 1) != "(";
             match self.checked.type_of(p.name(index), &path) {
                 "string" if text != Text::No && !is_choice => text = Text::Yes,
                 "number" | "boolean" => text = Text::No,
@@ -1087,8 +1122,12 @@ impl<'a> Tracer<'_, 'a> {
         let sent = last_field == "Value" && known.params != 0;
         let is_real = sent && self.checked.object_at.get(&p.name(index)).is_some_and(|at| *at < index);
         let is_indexed = p.code(cursor + 1) == "[";
-        let amount =
-            known.amount && outer.amount && !is_real && p.code(cursor + 1) != ":" && (!is_indexed || key.is_some());
+        let amount = known.amount
+            && outer.amount
+            && !is_words
+            && !is_real
+            && p.code(cursor + 1) != ":"
+            && (!is_indexed || key.is_some());
         if text == Text::No && !amount {
             return None;
         } else if text != Text::No && outer.is_text {
@@ -1692,12 +1731,16 @@ impl<'a> Tracer<'_, 'a> {
             self.store(index, place, known.as_ref());
         } else if !p.keeps_text(index) {
             let call = p.call_at(index);
+            let to_self = self.sends_back(index, &arguments);
             for (position, range) in (1..).zip(&arguments) {
                 // "..." fills this argument and the ones after it. The first is the player if it comes from Roblox.
                 let is_rest = p.single(*range) == "...";
                 let start = position + At::from(is_rest && func.param(1) == "..." && self.skip > 0);
                 let finish = position + if is_rest { 6 } else { 0 };
-                if let Some(known) = self.classify(*range) {
+                if let Some(mut known) = self.classify(*range) {
+                    if to_self {
+                        Rc::make_mut(&mut known).text = Text::No;
+                    }
                     let checks = self.checks_of(&known, index);
                     for argument in start..=finish {
                         let (call, known, checks) = (call.clone(), known.clone(), checks.clone());
@@ -1796,18 +1839,32 @@ impl<'a> Tracer<'_, 'a> {
     }
 
     /// remote:FireAllClients(text) and part:SetAttribute("Coins", amount)
+    /// Is this a parameter of the function here, or of one around it?
+    fn is_given(&self, index: At, name: Name<'a>) -> bool {
+        self.func.has_param(name).is_some()
+            || self.p.around(index).any(|number| self.p.functions[number].has_param(name).is_some())
+    }
+
+    /// Is this "remote:FireClient(player, ...)" for the player whose message is being handled? Sending somebody's own text
+    /// back is fine. A helper such as "reply(remote, player, text)" gets that player from the one who calls it.
+    fn sends_back(&self, index: At, arguments: &[Range]) -> bool {
+        let (p, func) = (self.p, self.func);
+        let is_self = |range: &Range| {
+            let name = p.name(range.first);
+            range.first == range.last
+                && (name == func.param_name(1) || player_like(name.text) && self.is_given(index, name))
+        };
+        // A function of the game can have the player elsewhere: Net.FireClient("Told", player, text)
+        let is_player = |range: &&Range| player_like(p.code(range.last));
+        let receiver = arguments.iter().find(is_player).or(arguments.first());
+        p.code(index) == "FireClient" && receiver.is_some_and(is_self)
+    }
+
     fn send(&mut self, index: At, arguments: &[Range]) {
         let (p, func) = (self.p, self.func);
         let value = p.code(index);
         let first = usize::from(value != "FireAllClients");
-        // Sending a player's own text back to them is fine.
-        // A helper such as "reply(remote, player, text)" gets that player from the one who calls it.
-        let is_self = |range: &Range| {
-            let name = p.name(range.first);
-            range.first == range.last
-                && (name == func.param_name(1) || player_like(name.text) && func.has_param(name).is_some())
-        };
-        let to_self = value == "FireClient" && arguments.first().is_some_and(is_self);
+        let to_self = self.sends_back(index, arguments);
         // What goes through a remote called "chat" is almost certainly text, whatever its name.
         let is_chat =
             value != "SetAttribute" && p.is_name(index - 2) && has_any(p.code(index - 2), &["chat", "message"]);

@@ -1,0 +1,5 @@
+{
+"about": "at the end, window 0: key after changes that don't matter is different\u000a  only after the sequence:\u000a    \"broken-script|ReplicatedStorage.Types|declare extern type Other with\"\u000a  only in a fresh check:\u000a",
+"windows": [[{"path":"ReplicatedStorage.Types","class":"ModuleScript","source":"declare extern type Other with"}],[{"path":"ReplicatedStorage.Extra7","class":"ModuleScript","source":""}]],
+"steps": ["0 Check 3706736377 3151968693 3885899507","0 Spaces 3948111682 507727369 2542672307"]
+}
