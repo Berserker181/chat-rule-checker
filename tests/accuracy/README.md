@@ -104,6 +104,11 @@ One of the 18 that counted as wrong there was right, as a second look showed: tw
 had read the other one. The numbers stay as they were noted, because only the `failing-line` warnings were looked at again. So
 follow `require` to its module before calling such a warning wrong.
 
+The sixth asks the same of 177 games from a new search on GitHub: 82 of the 103 that don't say "Maybe" are right (80%, likely 71 to 86%),
+and 87 of all 118 (74%). Everything called wrong was looked at twice, and as many of those called right. That changed five verdicts,
+all about "Maybe" warnings. The three together: 267 of 325 (82%, likely 78 to 86%). So the share stayed the same three times.
+Seven of the 21 wrong ones are `feb-2027`, for models that the game built itself.
+
 `node tests/run.mjs accuracy` compares them with the targets (98% right, 95% found) in `accuracy.md`. A target
 is only met if the worst case of the 95% range reaches it, and a rule with too few judged warnings is "not measured".
 
