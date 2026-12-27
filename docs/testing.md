@@ -132,8 +132,8 @@ Studio's. It refuses to run while another checker runs.
 
 ### The downloads for a Mac and for Linux
 
-They aren't in Git. `test.yml` builds them after every push and starts each one on its own system, the app on a Mac with
-an Intel chip. A release publishes those very files. Macs with an Apple chip are scarce at GitHub, so `apple-chip.yml`
+They aren't in Git. `test.yml` and `test-mac.yml` build them after every push and start each one on its own system, the
+app on a Mac with an Intel chip. A release publishes those very files. Macs with an Apple chip are scarce at GitHub, so `apple-chip.yml`
 tries the app there each night, and on branches whose name starts with `apple-chip`. If it said "not acquired by Runner",
 nothing was tested. To do the same by hand, on a Mac or on Linux:
 
@@ -223,9 +223,10 @@ nothing about Studio.
 
 ### On GitHub
 
-`.github/workflows/test.yml` runs `ci` on Linux and `full` on Windows and a Mac after each push, and starts the Windows
-program the way a person does. `night.yml` runs `overnight` for two hours each night, and `bench`. None of them have
-Studio. A Mac that says "not acquired by Runner" got no computer and tested nothing: choose "Re-run failed jobs".
+After each push `.github/workflows/test.yml` runs `ci` on Linux and `full` on Windows, and `test-mac.yml` runs `full` on a
+Mac. Both start the program the way a person does. `night.yml` runs `overnight` for two hours each night, and `bench`. None of them have
+Studio. A Mac that says "not acquired by Runner" got no computer and tested nothing. Then choose "Re-run failed
+jobs", or push the commit to a branch whose name starts with `mac-`: only the tests on a Mac run there.
 
 ## A new release
 

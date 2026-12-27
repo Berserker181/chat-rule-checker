@@ -1,0 +1,45 @@
+# The tests on a Mac, and the app that a release publishes. Apart from test.yml, because GitHub often has no Mac free: a run
+# that got none says "not acquired by Runner" after 15 minutes and has tested nothing. Then try only this again, with
+# "Re-run failed jobs", or by pushing the commit to a branch whose name starts with mac-.
+name: Tests on a Mac
+on:
+  push:
+    # Not for a tag: a release needs a passed run of its commit from before.
+    branches: ["**", "!apple-chip*"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-mac-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: true
+env:
+  RUST: 1.100.1
+jobs:
+  mac:
+    # The kind that is free most often. macos-15-intel didn't get a computer five times in a row, and Macs with an Apple
+    # chip are scarce too: they have apple-chip.yml.
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: rustup toolchain install "$RUST" --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin && rustup default "$RUST"
+      - run: node tests/run.mjs full
+      - name: Build the app for both kinds of Mac, and start it on this one
+        if: "!cancelled()"
+        run: node build-downloads.mjs mac && node tests/exe-start.mjs
+      # A release publishes this very file, when all of this has passed.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: download-mac
+          path: downloads/ChatRuleChecker-mac.zip
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-results-mac
+          path: test-results/
