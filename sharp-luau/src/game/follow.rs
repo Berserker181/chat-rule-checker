@@ -10,7 +10,7 @@ use super::facts::{
 };
 use super::known::{call_does, seems_to};
 use super::parse::last_word;
-use super::trace::{bit, names_text};
+use super::trace::{bit, names_choice, names_text};
 use super::util::{has_any, is_money, Set};
 use super::whole::{Ask, Head};
 use super::work;
@@ -604,12 +604,12 @@ impl<'w, 'a> World<'w, 'a> {
             }
         }
         let game = self.game?;
-        // Only the name of the field says that both scripts mean the same: "model" or "result" can be anything.
+        // Only the name of the field says that both scripts mean the same: "result" can be any text, and "kind" no amount.
         let is_certain = key.contains(['.', '['])
             || match harm {
                 Harm::Text => names_text(key),
-                Harm::Amount => is_money(key),
-                _ => false,
+                Harm::Amount => is_money(key) || !names_choice(key) && !matches!(&**key, "value" | "result" | "data"),
+                _ => true,
             };
         if !is_certain {
             return None;

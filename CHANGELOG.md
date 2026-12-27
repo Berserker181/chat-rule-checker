@@ -42,6 +42,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
   - `InvokeClient` in a thread of its own holds up nobody, also if its answer is used there.
   - Saves of made-up stores in tests, and saves that a request queue runs, need no `pcall` of their own.
   - `if not AUTHORIZED[player.UserId] then return end` counts as a check for staff, and `if PRICES[name] == nil then return end` as a list of names, also through a variable.
+- **And after a look at 177 others:** `local Parts, Windows = Kit.Parts, Kit.Windows` gives the second name the second value, `{ ["pack"] = pack }` is a function called `pack`, and `if type(Kit.start) == "function" then` asks for it. `loadstring` that only looks whether a text is a program, and `getfenv` that only compares names, hide nothing. `pcall(gethui) and gethui()` is safe, and `...` may stand in the types of a function.
 - **Three kinds of scripts no longer stop the checker:** encryption that is written out line by line used up all of the memory, and functions that call each other twice or a script with thousands of functions could take forever. They now take seconds.
 - **Remotes in a table with names of their own** (`block = Remotes.get("BlockRequest")`) are no longer called remotes that nobody listens to.
 - **The checker follows more code.** It now knows what a function does to variables around it, to tables it is given, and what it passes on to other functions. So it sees that `count` is nil after `reset()`.

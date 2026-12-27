@@ -1081,7 +1081,8 @@ impl<'a> Linter<'a> {
             || follows("or")
             || after.starts_with(b"~= nil")
             || after.starts_with(b"== nil")
-            || (before.ends_with(b"type(") || before.ends_with(b"typeof(")) && after.starts_with(b")")
+            || [&b"type("[..], b"typeof(", b"pcall("].iter().any(|call| before.ends_with(call))
+                && after.starts_with(b")")
     }
 
     /// The checks that need to have seen every use of a global.

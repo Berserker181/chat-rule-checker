@@ -88,7 +88,7 @@ fn many_settings_do_what_they_say() {
         (
             "StarterPlayer.View",
             "LocalScript",
-            Some("while true do\n\tprint(1)\nend\nlocal x = 1\nloadstring(\"a\")()"),
+            Some("while true do\n\tprint(1)\nend\nlocal x = 1\nloadstring(script.Code.Value)()"),
             "",
         ),
     ];

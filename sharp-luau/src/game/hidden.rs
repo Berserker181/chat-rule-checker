@@ -187,7 +187,7 @@ fn looks_up(p: &Parsed, after: At) -> bool {
             }
             let open = p.outer_open(after - 1);
             let is_asked = p.code(last + 1) == ")" && matches!(p.code(open - 1), "type" | "typeof");
-            p.code(last + 1) != "=" && !is_asked
+            !matches!(p.code(last + 1), "=" | "==" | "~=" | "and" | "then") && !is_asked
         }
         _ => false,
     }
@@ -213,7 +213,9 @@ fn reads_names(p: &Parsed, index: At, open: At) -> bool {
     if matches!(p.code(close + 1), "." | "[") {
         // "getfenv(test).expect = expect" gives another function a name, and "getfenv().x = nil" takes one away.
         let is_here = close == open + 1 || p.kind(open + 1) == Some(Kind::Number);
-        let sets_name = p.code(close + 1) == "." && p.code(close + 3) == "=" && p.code(close + 4) != "nil";
+        // Everybody can read this one: getfenv().warn = function() end
+        let is_shown = matches!(p.code(close + 4), "nil" | "function") && !is_powerful(p.code(close + 2));
+        let sets_name = p.code(close + 1) == "." && p.code(close + 3) == "=" && !is_shown;
         return sets_name && is_here || looks_up(p, close + 1) || p.code(close + 1) == "[";
     }
     if p.code(index - 1) == "=" && p.is_name(index - 2) {
@@ -229,7 +231,32 @@ fn reads_names(p: &Parsed, index: At, open: At) -> bool {
             looks_up(p, at + 1) || is_given && !keeps_names(p, at)
         });
     }
+    // for _, module in pairs(getfenv()) do module.start() end
+    let is_loop = p.code(index - 2) == "pairs" && p.code(index - 3) == "in" && p.code(close + 2) == "do";
+    if is_loop && p.is_name(index - 4) {
+        let value = p.name(index - 4);
+        let end = p.end_of(close + 2);
+        return (close + 2..end).any(|at| p.name(at) == value && !p.is_part(at) && p.code(at + 1) == "(");
+    }
     matches!(p.code(index - 1), "(" | ",") && !keeps_names(p, index)
+}
+
+/// "local compiled, problem = loadstring(text)" that only looks whether the text is a program, and never runs it.
+fn only_compiles(p: &Parsed, index: At) -> bool {
+    let mut name = index - 2;
+    while p.code(name - 1) == "," && p.is_name(name - 2) {
+        name -= 2;
+    }
+    if p.code(index - 1) != "=" || p.code(index + 1) != "(" || p.code(name - 1) != "local" {
+        return false;
+    }
+    let (compiled, first) = (p.name(name), p.end_of(index + 1) + 1);
+    let mut uses = (first..=p.size()).filter(|at| p.name(*at) == compiled && !p.is_part(*at)).peekable();
+    let is_asked = |at: At| {
+        matches!(p.code(at - 1), "not" | "if" | "elseif") && matches!(p.code(at + 1), "then" | "and" | "or")
+            || matches!(p.code(at + 1), "==" | "~=")
+    };
+    compiled.variable > 0 && p.line(first) > p.line(index) && uses.peek().is_some() && uses.all(is_asked)
 }
 
 /// Is what is at `index` given to a function that only runs code with these names?
@@ -315,7 +342,8 @@ impl<'a> Checking<'_, 'a> {
         let mut index = first;
         while index <= last {
             let value = p.code(index);
-            if p.kind(index) == Some(Kind::Number) || matches!(value, "tonumber" | "GetAttribute") {
+            let is_zero = || util::number(p.value(index)) == Some(0.0);
+            if p.kind(index) == Some(Kind::Number) && !is_zero() || matches!(value, "tonumber" | "GetAttribute") {
                 return true;
             } else if matches!(value, "(" | "[") {
                 index = p.end_of(index);
@@ -432,7 +460,10 @@ impl<'a> Checking<'_, 'a> {
             if p.first_value(index + 2, p.size()).is_some_and(|range| self.is_asset_number(names, range)) {
                 found.push("hidden-code");
             }
-        } else if name == "loadstring" && !is_only_named(p, index) && !runs_shown_text(p, index)
+        } else if name == "loadstring"
+            && !is_only_named(p, index)
+            && !runs_shown_text(p, index)
+            && !only_compiles(p, index)
             || name == "getfenv" && previous != "." && !is_only_named(p, index) && reads_hidden_names(p, index)
             || name == "setfenv" && previous != "." && !is_only_named(p, index) && hides_names(p, index)
             || matches!(name, "LoadAsset" | "LoadAssetVersion" | "GetObjects" | "LoadAssetAsync")

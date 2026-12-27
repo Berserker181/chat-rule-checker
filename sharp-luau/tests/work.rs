@@ -51,11 +51,11 @@ fn a_check_does_exactly_this_much_work() {
     let whole = work::take();
     check(&scripts, &[]);
     assert_eq!(whole, work::take(), "the same check again");
-    assert_eq!(whole, work::Work { scripts: 21, functions: 88, steps: 482 }, "a check of 21 scripts");
+    assert_eq!(whole, work::Work { scripts: 21, functions: 88, steps: 488 }, "a check of 21 scripts");
 
     let fixable: Vec<_> = found.iter().filter(|finding| !finding.edits.is_empty()).collect();
     let rules: Vec<_> = found.iter().map(|finding| finding.rule.name).collect();
     assert_eq!(fixable.len(), 2, "{rules:?}");
     check_fixes(&scripts, &[], &fixable[1..]);
-    assert_eq!(work::take(), work::Work { scripts: 21, functions: 60, steps: 702 }, "trying one fix");
+    assert_eq!(work::take(), work::Work { scripts: 21, functions: 60, steps: 714 }, "trying one fix");
 }

@@ -912,7 +912,9 @@ impl Parser {
     fn function_body(&mut self, name: Option<Rc<str>>, is_method: bool, opener: Opener) -> Res<Function> {
         let id = self.parents.len();
         self.parents.push(self.function());
-        self.functions.push(FunctionState { id, first_local: self.scope.len(), vararg: false, loops: 0 });
+        // "..." in the types of its parameters is that of the function around it.
+        let vararg = self.functions.last().is_none_or(|around| around.vararg);
+        self.functions.push(FunctionState { id, first_local: self.scope.len(), vararg, loops: 0 });
         let result = self.scoped(|p| p.function_parts(name, is_method, opener));
         self.functions.pop();
         result

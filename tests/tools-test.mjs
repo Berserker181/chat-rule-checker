@@ -281,6 +281,8 @@ test("a target is met only if the worst case reaches it", () => {
 	assert.equal(target(0.98, 5, 5).state, "not met");
 	assert.deepEqual(readUnseen("# about\nrule-a\t3\t1\t2\n"), [{ rule: "rule-a", right: 3, wrong: 1, unsure: 2 }]);
 	assert.throws(() => readUnseen("rule-a\t3\tx\t2\n"), /line 1/);
+	// Each measurement stays as it was, and the last one counts.
+	assert.deepEqual(readUnseen("rule-a\t3\t1\t2\n== later\nrule-b\t4\t0\t0\n"), [{ rule: "rule-b", right: 4, wrong: 0, unsure: 0 }]);
 });
 
 test("the first label that fits a finding counts", () => {

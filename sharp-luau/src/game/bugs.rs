@@ -537,7 +537,9 @@ impl<'a> Checking<'_, 'a> {
         let p = self.p;
         // task.spawn(function() local answer = remote:InvokeClient(player) ... end): only this thread waits.
         let handed = p.enclosing(index).filter(|func| p.code(func.start - 1) == "(").map(|func| p.code(func.start - 2));
-        if matches!(handed, Some("spawn" | "defer")) {
+        if matches!(handed, Some("spawn" | "defer" | "Spawn" | "Defer"))
+            || handed == Some("create") && p.enclosing(index).is_some_and(|func| p.code(func.start - 4) == "coroutine")
+        {
             return true;
         }
         if !p.starts_statement(p.path_start(index)) {

@@ -1262,7 +1262,13 @@ impl<'a> Parsed<'a> {
     }
 
     fn find_assigned(&mut self, index: At) {
-        let Some(range) = self.first_value(index + 1, self.size()) else { return };
+        let Some(mut range) = self.first_value(index + 1, self.size()) else { return };
+        // local Parts, Windows = Kit.Parts, Kit.Windows
+        let mut name = index - 1;
+        while self.code(name - 1) == "," && self.is_name(name - 2) && self.code(range.last + 1) == "," {
+            let Some(next) = self.first_value(range.last + 2, self.size()) else { break };
+            (name, range) = (name - 2, next);
+        }
         if self.function_at(range.first).is_some() {
             return;
         }
@@ -1929,7 +1935,9 @@ impl<'a> Parsed<'a> {
                 } else if is_frame_event(name) && record.stack_line.is_none() && self.starts_loop(func, index) {
                     record.stack_line = Some(self.line(index));
                 }
-                if self.has(index, util::CLOSE) || starts_can(name) {
+                // door:Close() shuts something, and "if close then" is about a distance.
+                let shuts = is_call && matches!(name, "close" | "Close");
+                if self.has(index, util::CLOSE) && !shuts || starts_can(name) {
                     let is_weak = self.has(index, util::WEAK) || starts_can(name);
                     if is_weak && is_call && self.code(index - 1) != "function" {
                         record.weak_close.push(self.call_at(index));

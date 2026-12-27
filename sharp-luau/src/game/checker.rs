@@ -46,8 +46,9 @@ impl Problem {
 
 /// Which problem each kind of harm is. "text" and "amount" follow a value, the others an object that the
 /// player picked.
-/// How many places a player's value is followed through at most. In public projects, no warning that went farther was
-/// right: something on the way checks the value or makes another one of it.
+/// How many places a player's value is followed through at most, if its name doesn't say that somebody typed it. In
+/// public projects, no such warning about text that went farther was right: something on the way checks the value or
+/// makes another one of it. For hits, kicks and what is deleted, the long ways were right.
 const FARTHEST: usize = 3;
 const HARMS: [Harm; 6] = [Harm::Text, Harm::Amount, Harm::Hit, Harm::Item, Harm::Kick, Harm::Delete];
 fn rule_for(harm: Harm) -> &'static str {
@@ -169,16 +170,17 @@ impl<'a> Checking<'_, 'a> {
 
     /// Each rule is reported once for each line.
     pub fn report(&mut self, problem: Problem) {
-        let follows_a_value = matches!(
-            problem.rule,
-            "client-amount" | "client-delete" | "client-hit" | "client-kick" | "free-item" | "unfiltered-text"
-        );
-        if follows_a_value && problem.trail.len() > FARTHEST {
+        if problem.rule == "unfiltered-text" && problem.trail.len() > FARTHEST && !self.says_text(problem.line) {
             return;
         }
         if self.seen.insert((problem.rule, problem.line)) {
             self.problems.push(problem);
         }
+    }
+    /// Does a name in this line say that it holds what somebody typed?
+    fn says_text(&self, line: u32) -> bool {
+        let p = self.p;
+        (1..=p.size()).any(|at| p.line(at) == line && p.is_name(at) && p.has(at, util::TEXT))
     }
     fn has_seen(&self, rule: &'static str, line: u32) -> bool {
         self.seen.contains(&(rule, line))
@@ -924,6 +926,8 @@ impl<'a> Checking<'_, 'a> {
         let says = |func: &Func, word: &str| (func.first..=func.last).any(|at| p.value(at) == word);
         p.enclosing(index).is_some_and(|func| {
             let is_new = |at: At| is_r15_part(p.value(at)) || p.value(at) == "Humanoid";
+            let has_old = (func.first..=func.last).any(|at| p.text(at).is_some_and(is_r6_joint));
+            let is_new = |at: At| is_new(at) && !(has_old && p.value(at) == "Humanoid");
             says(func, "Torso") && !(func.first..=func.last).any(is_new)
         })
     }
@@ -976,7 +980,9 @@ impl<'a> Checking<'_, 'a> {
                 (Some("Motor6D"), "==" | "~=") if p.code(index - 2) == "ClassName" && *joints != Joints::Others => {
                     self.report(Problem::new("feb-2027", line));
                 }
-                (Some("ChatMakeSystemMessage"), "(") if p.code(index - 2) == "SetCore" => {
+                (Some("ChatMakeSystemMessage"), "(")
+                    if p.code(index - 2) == "SetCore" && !self.asks_for_chat(index) =>
+                {
                     self.report(Problem::new("old-chat-call", line));
                 }
                 _ => {}
@@ -1006,6 +1012,11 @@ impl<'a> Checking<'_, 'a> {
                 ("Chatted", ".")
                     if (p.code(index + 2).starts_with("On") && p.code(index + 1) == ".")
                         || p.code(index + 2).starts_with("Fire") => {}
+                // function commands.Chatted(player, text)
+                ("Chatted", ".")
+                    if p.functions
+                        .iter()
+                        .any(|func| func.name == Some(value) && func.owner == Some(p.code(index - 2))) => {}
                 // if TextChatService.ChatVersion ~= Enum.ChatVersion.TextChatService then
                 ("Chatted", ".") if p.mentions.contains("ChatVersion") && self.asks_for_chat(index) => {}
                 ("Chatted" | "OnIncomingMessage" | "PrefixText", ".") => {

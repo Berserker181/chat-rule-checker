@@ -82,10 +82,15 @@ export function target(goal, right, wrong) {
 	return { state: more ? "not measured" : "met", more };
 }
 
-/** What people said about warnings that were picked by chance, in projects that nobody had looked at: unseen.tsv. */
+/**
+ * What people said about warnings that were picked by chance, in projects that nobody had looked at: unseen.tsv. Each
+ * measurement starts with a line "== when", and only the last one counts: the others are about older versions.
+ */
 export function readUnseen(text = readFileSync(join(import.meta.dirname, "unseen.tsv"), "utf8")) {
-	return text.split(/\r?\n/).flatMap((line, index) => {
-		if (!line || line.startsWith("#")) return [];
+	const lines = text.split(/\r?\n/);
+	const start = lines.findLastIndex((line) => line.startsWith("== "));
+	return lines.flatMap((line, index) => {
+		if (index <= start || !line || line.startsWith("#")) return [];
 		const [rule, ...counts] = line.split("\t");
 		if (counts.length !== 3 || !counts.every((count) => /^\d+$/.test(count))) throw new Error(`unseen.tsv, line ${index + 1}: it takes a rule and three numbers`);
 		const [right, wrong, unsure] = counts.map(Number);

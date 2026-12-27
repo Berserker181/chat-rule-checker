@@ -25,6 +25,17 @@ regressions/command-loader	client-amount	ServerScriptService.Commands.Coins:3	pl
 regressions/dead-branches	failing-line	StarterPlayer.StarterPlayerScripts.Real:2	target:Destroy()
 regressions/dead-branches	failing-line	StarterPlayer.StarterPlayerScripts.Other:3	first.Name = "x"
 regressions/dead-branches	failing-line	StarterPlayer.StarterPlayerScripts.NotReturned:5	call()
+regressions/fifth-look	missing-function	ReplicatedStorage.Uses:7	Codec.unpack("5")
+regressions/fifth-look	missing-function	ReplicatedStorage.Uses:8	Plain.round(5)
+regressions/fifth-look	missing-function	ServerScriptService.Prompts:5	builder:withName("Door")
+regressions/fifth-look	hidden-code	ServerScriptService.Quiet:2	getfenv()[script.Word.Value](99118822)
+regressions/fifth-look	hidden-code	ServerScriptService.Compiles:7	local run, problem = loadstring(script.Code.Value)
+regressions/fifth-look	hidden-code	ServerScriptService.NoNumber:3	local Other = require(found:FindFirstChild("Shop") or 99118822)
+regressions/fifth-look	may-2027	ServerScriptService.OwnChat:7	player.Chatted:Connect(print)
+regressions/fifth-look	old-chat-call	StarterPlayer.StarterPlayerScripts.Says:5	StarterGui:SetCore("ChatMakeSystemMessage", { Text = "Hello" })
+regressions/fifth-look	feb-2027	ServerScriptService.Creeper:9	character.Head.Neck.C0 = CFrame.new(0, 1, 0)
+regressions/fifth-look	unprotected-save	ServerScriptService.Repeats:18	store:UpdateAsync("all", function(old)
+regressions/fifth-look	failing-line	ServerScriptService.Shown:3	print(getui())
 regressions/five-kinds-of-loops	freezing-loop	ServerScriptService.Spinner:1	while true do
 regressions/five-kinds-of-loops	freezing-loop	ServerScriptService.WaitsElsewhere:1	while true do
 regressions/five-kinds-of-loops	freezing-loop	ServerScriptService.NeverChanges:4	repeat
