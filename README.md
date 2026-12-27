@@ -30,6 +30,10 @@
   <a href="https://github.com/Berserker181/chat-rule-checker/releases/latest">What's new, and all files</a>
 </p>
 
+<p align="center"><!-- languages -->
+  <a href="docs/languages/README.zh.md">中文</a> · <a href="docs/languages/README.ja.md">日本語</a> · <a href="docs/languages/README.ko.md">한국어</a> · <a href="docs/languages/README.es.md">Español</a> · <a href="docs/languages/README.fr.md">Français</a> · <a href="docs/languages/README.pt-BR.md">Português</a> · <a href="docs/languages/README.tr.md">Türkçe</a> · <a href="docs/languages/README.ru.md">Русский</a> · <a href="docs/languages/README.uk.md">Українська</a> · <a href="docs/languages/README.de.md">Deutsch</a> · <a href="docs/languages/README.id.md">Bahasa Indonesia</a> · <a href="docs/languages/README.ar.md">العربية</a>
+</p>
+
 <p align="center"><img src="docs/pictures/hero.webp" width="100%" alt="Chat Rule Checker: find what breaks your Roblox game. Two pictures of its panel in Roblox Studio, with a list of problems"></p>
 
 <p align="center">
