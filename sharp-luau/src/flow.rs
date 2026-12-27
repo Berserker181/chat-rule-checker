@@ -2077,11 +2077,12 @@ impl<'t, 'p> Walk<'t, 'p> {
         outside(found)
     }
 
-    /// One of the results of a call after the first one, which is number 0.
+    /// One of the results of a call after the first one, which is number 0. A table that is new isn't followed from here,
+    /// so nothing may be said about what is in it: the next line can change that.
     fn further(&self, expr: &Expr, number: usize, state: &State) -> Value {
         let ExprKind::Call(call) = &expr.kind else { return Value::ALL };
         if let Some(value) = self.worked_out(call, number, state) {
-            return value;
+            return outside(value);
         }
         self.results(call, state).map_or(Value::ALL, |returns| outside(returns.get(number).clone()))
     }

@@ -17,6 +17,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 ### Checks
 
+- **A false alarm is gone:** after `local price, item = make()` and `item.name = "Sword"`, the checker could say that `item.name` is nil.
 - **The checker follows more code.** It now knows what a function does to variables around it, to tables it is given, and what it passes on to other functions. So it sees that `count` is nil after `reset()`.
 - **`local ok, data = load()`:** after `if ok then` the checker knows which `data` belongs to it.
 - **Functions of a class that is built on another class:** `wagon:sel()` is found if neither of the two classes has it, and also `self:sel()` in the class itself, if you probably meant `self:sell()`.

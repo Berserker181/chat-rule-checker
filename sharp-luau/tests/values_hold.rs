@@ -643,6 +643,35 @@ impl Writer {
         self.line("end");
     }
 
+    /// Two results of a call, new tables among them, and what is written into them later.
+    fn new_tables(&mut self) {
+        self.count += 1;
+        let [made, x, y, z] = ["make", "x", "y", "z"].map(|name| format!("{name}{}", self.count));
+        let one = |random: &mut Random| {
+            random.one(&["{}", "{ a = 1 }", "{ 1, 'x' }", "table.create(2, 1)", "10", "nil", "{ b = { a = 1 } }"])
+        };
+        let (first, second) = (one(&mut self.random), one(&mut self.random));
+        self.line(&format!("local function {made}() return {first}, {second} end"));
+        self.line(&format!("local {x}, {y} = {made}()"));
+        for _ in 0..1 + self.random.below(3) {
+            let name = if self.random.below(3) == 0 { &x } else { &y };
+            let field = self.random.one(&[".a", "[1]", ".b"]);
+            let value = self.random.one(&["2", "'b'", "nil", "{ a = 2 }"]);
+            let text = match self.random.below(3) {
+                0 => format!("if maybe() and type({name}) == 'table' then {name}{field} = {value} end"),
+                1 => format!("if type({name}) == 'table' then {name}{field} = {value} end"),
+                _ => format!("{x}, {y} = {made}()"),
+            };
+            self.line(&text);
+        }
+        let place = self.places + 1;
+        self.places += 2;
+        for (at, name) in [x, y].iter().enumerate() {
+            let (field, place) = (self.random.one(&[".a", "[1]", ".b"]), place + at);
+            self.line(&format!("if type({name}) == 'table' then local {z} = {name}{field} check({place}, {z}) end"));
+        }
+    }
+
     /// A few variables with a few short functions around them. Nothing else touches them, so nearly everything about them
     /// is known, and one forgotten change is enough for a wrong answer.
     fn small(&mut self) {
@@ -798,6 +827,9 @@ impl Writer {
                 self.line(&text);
                 return self.names.extend([one, two]);
             }
+        }
+        if self.has_help && self.random.below(20) == 0 {
+            return self.new_tables();
         }
         if self.has_help && self.random.below(6) == 0 {
             let (name, other) = (self.name(), self.value(1));

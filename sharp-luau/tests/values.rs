@@ -451,3 +451,15 @@ fn results_belong_together() {
         "local function load(id) if id then return true, 'a' end return false, nil end\nlocal ok, data = load(g() == 1)\nif not ok then\n\tprint(data) --> nil\nend",
     ]);
 }
+
+/// Each result of a call can be a new table. What is written into it later counts, also if the interpreter made it.
+#[test]
+fn a_table_among_several_results_can_change() {
+    holds(&[
+        "local function make() return 10, {} end\nlocal price, item = make()\nitem.name = 'x'\nlocal name = item.name\nprint(price) --> 10\nprint(name) --> anything",
+        "local function make() return {}, {} end\nlocal one, other = make()\none.name = 'x'\nother.name = 'y'\nlocal a, b = one.name, other.name\nprint(a) --> \"x\"\nprint(b) --> anything",
+        "local _, list = 1, table.create(3, nil)\nlist[1] = 'b'\nlocal first = list[1]\nprint(first) --> \"b\"",
+        "local function make() return 10, table.create(3, nil) end\nlocal _, list = make()\nlist[1] = 'b'\nlocal first = list[1]\nprint(first) --> anything",
+        "local function make() return 10, {} end\nlocal function name(_, item) item.name = 'x' return item.name end\nlocal a = name(make())\nprint(a) --> anything",
+    ]);
+}
