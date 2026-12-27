@@ -656,7 +656,7 @@ else
 				return
 			end
 			task.wait(1) -- The last news may still be on its way.
-			local ok, answer, unclear = pcall(Program.reports)
+			local ok, answer, left, unclear = pcall(Program.reports)
 			local events = if ok then Playtest.since(answer, started) else {}
 			if ok and unclear > 0 then
 				window.say("Your playtest told something, but it could also be from another Studio window that is open. Close the other one and playtest again.", "warning")
@@ -673,7 +673,8 @@ else
 				end
 				session:setEvents(events, newBreather(SECONDS_PER_STEP))
 				widget.Enabled = true
-				show(`Your playtest had {#events} {if #events == 1 then "problem" else "problems"}.`, "warning")
+				local more = Playtest.leftText(left, started)
+				show(`Your playtest had {#events} {if #events == 1 then "problem" else "problems"}.{if more then " " .. more else ""}`, "warning")
 			end)
 		end)
 	end

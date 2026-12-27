@@ -534,7 +534,7 @@ local function newStudio(options: any?): any
 			assert(path, "Studio would refuse this address")
 			table.insert(studio.requests, path)
 			local status, body = coroutine.yield("http", path, request.Body)
-			if not status then error("HttpError: ConnectFail") end
+			if not status or studio.losesAnswers then error("HttpError: ConnectFail") end
 			if studio.answer then status, body = studio.answer(path, status, body, request.Body) end
 			return { Success = status == 200, StatusCode = status, Body = body }
 		end,

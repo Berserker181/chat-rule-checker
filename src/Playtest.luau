@@ -15,6 +15,8 @@ local Program = require("./Program")
 local Playtest = {}
 
 local MOST_EVENTS = 100
+-- What is left out is counted, but not without an end. The panel then says "more than".
+Playtest.MOST_LEFT = 10000
 local SEND_EVERY = 0.5
 -- Roblox places a character on a spawn within a moment. After that, how far is still "at" it?
 local SETTLE, NEAR, NEAR_HEIGHT = 0.5, 12, 30
@@ -124,12 +126,29 @@ function Playtest.since(events: { any }, started: number): { any }
 	return new
 end
 
+-- How to say how much was left out, or nil if nothing was.
+function Playtest.leftText(left: { any }, started: number): string?
+	local count = 0
+	for _, part in Playtest.since(left, started) do
+		count += tonumber(part.count) or 0
+	end
+	if count == 0 then
+		return nil
+	end
+	local isMany = count >= Playtest.MOST_LEFT
+	local number = string.gsub(tostring(if isMany then Playtest.MOST_LEFT else count), "(%d)(%d%d%d)$", "%1,%2")
+	return `{if isMany then "More than " else ""}{number} more {if count == 1 then "was" else "were"} left out.`
+end
+
 -- Only the server of a playtest can send requests, so the players' copies of the plugin tell their news to the
 -- server's copy. The way there is only in the playtest, never in the game itself.
-local function openWay(cleaner: Cleaner.Cleaner, tell: (any) -> ())
+local function openWay(cleaner: Cleaner.Cleaner, tell: (any) -> (), leave: (player: Player, count: number) -> ())
 	local remote = Instance.new("RemoteEvent")
 	remote.Name = REMOTE
-	cleaner:listen(remote.OnServerEvent, function(_, events)
+	cleaner:listen(remote.OnServerEvent, function(player, events, left)
+		if type(left) == "number" and left > 0 and left <= Playtest.MOST_LEFT then
+			leave(player, math.floor(left))
+		end
 		if type(events) ~= "table" then
 			return
 		end
@@ -151,18 +170,31 @@ function Playtest.watch(cleaner: Cleaner.Cleaner)
 	local waiting: { any } = {}
 	local seen: { [string]: boolean } = {}
 	local count, running = 0, true
+	-- What was too much, by the name of its rule. Each kind of news is only counted once, like the news itself.
+	local left: { [string]: number } = {}
+	local leftByPlayer: { [Player]: number } = {}
+	local leftHere, leftSent = 0, 0
+	local function leave(rule: string, more: number)
+		left[rule] = math.min((left[rule] or 0) + more, Playtest.MOST_LEFT)
+		leftHere = math.min(leftHere + more, Playtest.MOST_LEFT)
+	end
 	local function tell(event: any)
 		local key = `{event.rule}|{event.where}|{event.line}|{event.note}`
 		if event.rule ~= "test-error" then
 			-- Once for each spawn is enough.
 			key = `{event.rule}|{event.where}`
 		end
-		if not seen[key] and count < MOST_EVENTS then
-			seen[key] = true
-			count += 1
-			event.at = os.time()
-			table.insert(waiting, event)
+		if seen[key] or leftHere >= Playtest.MOST_LEFT then
+			return
 		end
+		seen[key] = true
+		if count >= MOST_EVENTS then
+			leave(event.rule, 1)
+			return
+		end
+		count += 1
+		event.at, event.number = os.time(), count
+		table.insert(waiting, event)
 	end
 
 	local function tellError(message: string, trace: string, source: Instance?)
@@ -177,7 +209,14 @@ function Playtest.watch(cleaner: Cleaner.Cleaner)
 	-- The game's own copy of the players is on the server. Looking at them twice would tell everything twice.
 	local isServer = RunService:IsServer()
 	if isServer then
-		openWay(cleaner, tell)
+		openWay(cleaner, tell, function(player, total)
+			-- Each copy says how many it left out altogether.
+			local known = leftByPlayer[player] or 0
+			if total > known then
+				leftByPlayer[player] = total
+				leave("test-error", total - known)
+			end
+		end)
 		local function watchPlayer(player: any)
 			cleaner:listen(player.CharacterAdded, function(character)
 				watchCharacter(player, character, tell)
@@ -194,16 +233,19 @@ function Playtest.watch(cleaner: Cleaner.Cleaner)
 	task.spawn(function()
 		while running do
 			task.wait(SEND_EVERY)
-			if #waiting > 0 then
-				local events = waiting
+			if #waiting > 0 or leftHere > leftSent then
+				local events, leaving = waiting, leftHere
 				waiting = {}
 				local isTold = pcall(function()
 					if isServer then
-						Program.report(events)
+						Program.report(events, left)
 					else
-						LocalizationService:WaitForChild(REMOTE, 10):FireServer(events)
+						LocalizationService:WaitForChild(REMOTE, 10):FireServer(events, leaving)
 					end
 				end)
+				if isTold then
+					leftSent = leaving
+				end
 				-- Without the program there is nobody to tell yet, and a playtest is no time to complain about it.
 				if not isTold then
 					table.move(waiting, 1, #waiting, #events + 1, events)

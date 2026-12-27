@@ -421,6 +421,61 @@ fn one_playtest_cannot_push_out_the_news_of_another() {
     }
 }
 
+/// What a playtest sends: news with numbers, and how many pieces of each kind it had to leave out so far.
+fn numbered(server: &Server, process: &str, sender: &str, numbers: &[usize], left: usize) {
+    let news = |number: &usize| {
+        let note = format!("{sender}{number}");
+        map([("rule", "test-error".into()), ("number", (*number).into()), ("note", note.as_str().into())])
+    };
+    let events = Json::List(numbers.iter().map(news).collect());
+    let body = format!("{{{process},'sender':'{sender}','at':1000,'left':{{'test-error':{left}}},'events':{events}}}");
+    assert_eq!(post(server, "/report", &json(&body)).0, 200);
+}
+
+/// The notes that a window gets, and how many more there were.
+fn all_reports(server: &Server, window: &str, process: &str) -> (Vec<String>, usize) {
+    let (_, answer) = post(server, "/reports", &json(&format!("{{'window':'{window}',{process}}}")));
+    let events = answer.get("events").and_then(Json::list).expect("a list");
+    let notes = events.iter().map(|event| event.get("note").and_then(Json::text).expect("a note").to_owned()).collect();
+    let left = answer.get("left").and_then(Json::list).expect("what was left out");
+    assert!(left.iter().all(|left| left.get("at").is_some() && left.get("rule").and_then(Json::text).is_some()));
+    (notes, left.iter().map(|left| left.get("count").and_then(Json::index).expect("a number")).sum())
+}
+
+#[test]
+fn news_that_comes_twice_or_in_the_wrong_order_is_told_once_and_in_order() {
+    let server = Server::default();
+    let a = process(1e12, 100.0);
+    numbered(&server, &a, "s", &[3, 4], 0);
+    numbered(&server, &a, "s", &[1, 2], 0);
+    // The answer got lost, so the playtest sent it again, together with something new.
+    numbered(&server, &a, "s", &[3, 4, 5], 0);
+    // Another playtest of the same window starts at 1 again.
+    numbered(&server, &a, "t", &[1], 0);
+    assert_eq!(all_reports(&server, "A", &a), (["s1", "s2", "s3", "s4", "s5", "t1"].map(str::to_owned).to_vec(), 0));
+    // Also when the window asked in between.
+    numbered(&server, &a, "s", &[5, 6], 0);
+    assert_eq!(all_reports(&server, "A", &a), (vec!["s6".to_owned()], 0));
+}
+
+#[test]
+fn shown_and_left_out_are_together_what_happened() {
+    let server = Server::default();
+    let (a, b) = (process(1e12, 100.0), process(1e12, 900.0));
+    let numbers: Vec<usize> = (1..=700).collect();
+    numbered(&server, &a, "s", &numbers[..300], 0);
+    numbered(&server, &a, "s", &numbers[300..], 20);
+    // It says how many there are altogether, so an old message or a second one changes nothing.
+    numbered(&server, &a, "s", &[], 30);
+    numbered(&server, &a, "s", &[], 30);
+    numbered(&server, &a, "s", &[], 20);
+    numbered(&server, &b, "o", &[1], 0);
+    let (notes, left) = all_reports(&server, "A", &a);
+    assert_eq!((notes.len(), left), (500, 230), "700 that came, and 30 that didn't");
+    assert_eq!(all_reports(&server, "A", &a), (vec![], 0), "told once");
+    assert_eq!(all_reports(&server, "B", &b), (vec!["o1".to_owned()], 0), "nothing of the other window");
+}
+
 /// The example from the plan, step by step: a constant of a module, edits, and the switch.
 #[test]
 fn how_much_is_worked_out_can_be_chosen_and_follows_the_edits() {
