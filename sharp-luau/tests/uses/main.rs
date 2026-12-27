@@ -13,3 +13,4 @@ mod projects;
 mod renames;
 mod server;
 mod small;
+mod tidy;

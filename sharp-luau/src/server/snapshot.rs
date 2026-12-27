@@ -4,7 +4,7 @@
 //! name or place. So two things with the same name in the same folder stay two things. The full name of a script is
 //! worked out here: a folder with a new name is one small message, and not every script in it once more.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use super::{refuse, Refusal, MISSING};
@@ -300,6 +300,10 @@ impl Snapshot {
     /// The thing with this name that is right in another one.
     pub fn child(&self, parent: Option<usize>, name: &str) -> Option<usize> {
         self.things.iter().find(|(_, thing)| thing.parent == parent && thing.name == name).map(|(id, _)| *id)
+    }
+
+    pub fn scripts_of(&self, class: &str) -> HashSet<usize> {
+        self.things.iter().filter(|(_, thing)| *thing.class == *class).map(|(id, _)| *id).collect()
     }
 
     pub fn is_called(&self, name: &str) -> bool {

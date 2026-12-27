@@ -483,6 +483,8 @@ fn where_something_is_used_on_the_disk() {
     assert!(ask(&["--move", "ServerStorage", ".", "ReplicatedStorage.Shop"]).contains("then at ServerStorage.Shop"));
     assert!(ask(&["--parameters", "item, count", ".", "ReplicatedStorage.Shop:buy"]).contains("It hands over 1 value"));
     assert!(ask(&["--remove", ".", "ReplicatedStorage.Shop:buy"]).contains("stops the script with an error"));
+    let (status, out, _) = folder.run(&["tidy", "."]);
+    assert_eq!((status, out.as_str()), (0, "There is nothing to tidy up.\n"));
     let (status, _, error) = folder.run(&["uses", ".", "ReplicatedStorage.Nothing"]);
     assert_eq!((status, error.trim()), (2, "nothing in this project is ReplicatedStorage.Nothing"));
 }

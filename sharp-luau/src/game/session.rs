@@ -147,6 +147,8 @@ pub enum Question {
     At(usize, u32),
     /// Whether a name also stands somewhere else than at these places, as something that a program can use as a text.
     Written(Arc<str>, HashSet<(usize, u32)>),
+    /// What could be tidied up. These are the numbers of all modules.
+    Tidy(HashSet<usize>),
 }
 
 /// The answer to each [`Question`].
@@ -160,6 +162,7 @@ pub enum Told {
     Around(uses::Around),
     At(Option<crate::uses::read::Found>),
     Written(bool),
+    Tidy(uses::Tidy),
 }
 
 /// One game that is checked again and again.
@@ -463,6 +466,7 @@ impl<'a> Index<'a> {
             Question::Ahead(script) => Told::Ahead(self.ahead(*script)),
             Question::Around(script) => Told::Around(self.around(*script)),
             Question::At(script, at) => Told::At(self.stands_at(*script, *at, names)),
+            Question::Tidy(modules) => Told::Tidy(self.tidy(modules, names, budget)?),
             Question::Written(name, known) => Told::Written(self.is_written(name, known, names)),
         })
     }

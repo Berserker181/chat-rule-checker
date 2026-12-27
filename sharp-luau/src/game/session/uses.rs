@@ -8,11 +8,13 @@ use super::super::facts::{Target, Which};
 use super::super::gaps;
 use super::super::on_all_cores;
 use super::super::whole::{Asker, USES};
-use super::{Entry, Index, Stopped};
+use super::{Entry, Index, Item, Stopped};
 use crate::budget::{within, Budget};
 use crate::diag::LineMap;
+use crate::game::is_test;
 use crate::uses::read::{self, Fields, Going, Links, Loose, Marked, Open, Things, Wanted, Way};
-use crate::uses::{local, written, About, Does, Load, Sure, Text, Thing, Use, Uses};
+use crate::uses::written::{self, Texts};
+use crate::uses::{local, About, Does, Load, Sure, Text, Thing, Use, Uses};
 use crate::ways::Base;
 
 /// The place of each script, from the service on.
@@ -65,6 +67,18 @@ pub struct Around {
     pub needed_by: Vec<(usize, u32, bool)>,
     /// How many "require" in the game can load anything.
     pub picks: usize,
+}
+
+/// What could be tidied up. It is said to nobody who doesn't ask, and nothing of it is a mistake.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tidy {
+    /// Scripts without code, or only with the line that every new script has.
+    pub empty: Vec<usize>,
+    /// Modules that nothing uses, as far as anybody can see.
+    pub unused: Vec<usize>,
+    /// How many "require" can load any module. If there is one, nobody can say that a module isn't used.
+    pub picks: usize,
+    pub unread: Vec<usize>,
 }
 
 /// Whether what is around a place is the same while the game runs.
@@ -144,7 +158,11 @@ pub(super) fn touch(going: &Going, own: &[Arc<str>], thing: &Thing) -> Touch {
     if way.base == Base::Script && way.steps.is_empty() && own == &thing.names[..] {
         return Touch::At(0, Sure::Exact, None);
     }
-    let last = trail.at.last().cloned().unwrap_or_else(|| (way.base == Base::Script).then(|| own.to_vec()));
+    let last = trail.at.last().cloned().unwrap_or_else(|| match way.base {
+        Base::Script => Some(own.to_vec()),
+        Base::Game => Some(Vec::new()),
+        _ => None,
+    });
     if let (Some(open), Some(names)) = (going.open, &last) {
         let is_around = thing.names.starts_with(names);
         let depth = thing.names.len() - names.len().min(thing.names.len());
@@ -676,6 +694,74 @@ impl<'a> Index<'a> {
         around
     }
 
+    pub(super) fn tidy(&self, modules: &HashSet<usize>, names: &Names, budget: &Arc<Budget>) -> Result<Tidy, Stopped> {
+        let mut tidy = Tidy::default();
+        let mut loaded = HashSet::new();
+        for entry in &self.entries {
+            for (_, load) in self.loads(entry) {
+                match load {
+                    Load::Is(other) => _ = loaded.insert(other),
+                    Load::Maybe(all) => loaded.extend(all),
+                    Load::Nothing => {}
+                }
+            }
+            if written::is_empty(&entry.item.source) && !is_meant(&entry.item) {
+                tidy.empty.push(entry.item.number);
+            }
+        }
+        // The places of the modules that are left, and the names in small letters.
+        let left: Vec<(usize, Thing, String)> = (self.entries.iter())
+            .filter(|entry| modules.contains(&entry.item.number) && !loaded.contains(&entry.item.number))
+            .filter(|entry| !tidy.empty.contains(&entry.item.number))
+            .filter(|entry| &*entry.item.name != "MainModule" && !is_test(&entry.item.name))
+            .filter_map(|entry| {
+                let number = entry.item.number;
+                let names = names.get(&number).filter(|names| !names.is_empty())?.clone();
+                let name = entry.item.name.to_ascii_lowercase();
+                Some((number, Thing { names, has_twin: false, script: Some(number) }, name))
+            })
+            .collect();
+        let texts = self.entries.iter().map(|entry| self.text_of(entry, names)).collect();
+        let look = |reader: &read::Reader| -> (HashSet<usize>, usize) {
+            let (number, own) = (reader.text.number, &reader.text.names);
+            let found = reader.things();
+            let texts = Texts::new(&reader.text.source);
+            let is_used = |(at, (other, thing, name)): (usize, &(usize, Thing, String))| {
+                let is_loaded = |loose: &Loose| loose.within.is_some() && can_load(loose, own, &[&thing.names]);
+                let is_near = |going: &Going| {
+                    !matches!(touch(going, own, thing), Touch::No)
+                        || !going.is_kept && going.does != Does::Loads && has_all(going, own, thing)
+                };
+                let is_it = number != *other
+                    && (texts.can_be(name) || found.loads.iter().any(is_loaded) || found.ways.iter().any(is_near));
+                is_it.then_some(at)
+            };
+            let any = found
+                .loads
+                .iter()
+                .filter(|loose| loose.within.as_ref().is_none_or(|(way, _)| end_of(way, own).is_none()));
+            (left.iter().enumerate().filter_map(is_used).collect(), any.count())
+        };
+        let (found, unread) = self.read(texts, &Links::default(), budget, look)?;
+        let mut used = HashSet::new();
+        for (_, (some, picks)) in found {
+            used.extend(some);
+            tidy.picks += picks;
+        }
+        if tidy.picks == 0 {
+            // Nobody knows what a script does that can't be read. The name in it is enough.
+            let sources = unread.iter().filter_map(|number| self.position(*number));
+            let sources: Vec<&str> = sources.map(|at| &*self.entries[at].item.source).collect();
+            let left = left.into_iter().enumerate().filter(|(at, _)| !used.contains(at)).map(|(_, one)| one);
+            let left = left.filter(|(_, thing, _)| {
+                thing.names.last().is_none_or(|name| sources.iter().all(|source| !source.contains(&**name)))
+            });
+            tidy.unused = left.map(|(number, ..)| number).collect();
+        }
+        tidy.unread = unread;
+        Ok(tidy)
+    }
+
     /// See [`Question::Written`](super::Question::Written).
     pub(super) fn is_written(&self, name: &str, known: &HashSet<(usize, u32)>, names: &Names) -> bool {
         // A script that is called like it, or a folder around one.
@@ -740,6 +826,29 @@ impl<'a> Index<'a> {
             }
         }
         found
+    }
+}
+
+/// Whether a script is empty on purpose: it stands in the place of one that Roblox adds, or it is only there to be read.
+fn is_meant(item: &Item) -> bool {
+    const FROM_ROBLOX: [&str; 6] =
+        ["Animate", "Health", "Sound", "RbxCharacterSounds", "PlayerScriptsLoader", "PlayerModule"];
+    let name = item.name.to_ascii_lowercase();
+    item.path.starts_with("StarterPlayer") && FROM_ROBLOX.contains(&&*item.name)
+        || ["readme", "read me", "credits", "license"].iter().any(|word| name.starts_with(word))
+}
+
+/// Whether something that a thing is in goes to somebody, or is copied, with everything in it.
+fn has_all(going: &Going, own: &[Arc<str>], thing: &Thing) -> bool {
+    let is_around = |place: &Option<Vec<Arc<str>>>| {
+        place.as_deref().is_some_and(|place| !place.is_empty() && thing.names.starts_with(place))
+    };
+    let at = trail(&going.way, own).at;
+    let is_copy = going.way.steps.last().is_some_and(|step| &*step.name == "Clone" && !step.is_child);
+    match &at[..] {
+        [.., around, _] if is_copy => is_around(around),
+        [.., last] => is_around(last),
+        [] => false,
     }
 }
 

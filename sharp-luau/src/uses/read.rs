@@ -1499,6 +1499,8 @@ pub struct Going {
     pub does: Does,
     pub given: Option<Given>,
     pub is_careful: bool,
+    /// It only gets into a variable, which is followed, or something else gets a place in there.
+    pub is_kept: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1548,6 +1550,8 @@ struct Walk<'r, 't> {
     found: Things,
     /// Variables of loops, with what gives their values: `folder:GetChildren()`.
     each: HashMap<LocalId, &'t Expr>,
+    /// See [`Going::is_kept`].
+    kept: HashSet<(u32, u32)>,
     done: HashSet<(u32, u32)>,
     roles: HashMap<(u32, u32), Role>,
     quiet: u32,
@@ -1559,6 +1563,7 @@ impl Reader<'_> {
             reader: self,
             found: Things::default(),
             each: HashMap::new(),
+            kept: HashSet::new(),
             done: HashSet::new(),
             roles: HashMap::new(),
             quiet: 0,
@@ -1586,7 +1591,7 @@ impl Reader<'_> {
                 let at = Span { start: *at, end: *at + "require".len() as u32 };
                 let line = self.lines.line(at.start);
                 let (does, open) = (Does::Loads, None);
-                found.ways.push(Going { way, open, at, line, does, given: None, is_careful: false });
+                found.ways.push(Going { way, open, at, line, does, given: None, is_careful: false, is_kept: false });
             }
         }
     }
@@ -1630,6 +1635,9 @@ impl<'t> Walk<'_, 't> {
                     self.roles.insert(key(target.span), Role::Writes);
                     // thing.Name = "Door"
                     if let (ExprKind::Field(object, name, _), Some(value)) = (&target.kind, values.get(at)) {
+                        if &**name == "Parent" {
+                            self.kept.insert(key(value.ungrouped().span));
+                        }
                         if &**name == "Name" {
                             self.named(object, value, Does::Writes);
                         }
@@ -1638,6 +1646,7 @@ impl<'t> Walk<'_, 't> {
             }
             StatKind::Compound { target, .. } => _ = self.roles.insert(key(target.span), Role::Writes),
             StatKind::Function { target, .. } => _ = self.roles.insert(key(target.span), Role::Defines),
+            StatKind::Local { values, .. } => self.kept.extend(values.iter().map(|value| key(value.ungrouped().span))),
             StatKind::GenericFor { vars, values, .. } => {
                 let [value] = &values[..] else { return };
                 let all = match &value.ungrouped().kind {
@@ -1665,7 +1674,7 @@ impl<'t> Walk<'_, 't> {
     fn go(&mut self, way: Way, open: Option<Open>, at: Span, (does, given): (Does, Option<Given>)) {
         let line = self.reader.lines.line(at.start);
         let is_careful = at.start < self.quiet;
-        self.found.ways.push(Going { way, open, at, line, does, given, is_careful });
+        self.found.ways.push(Going { way, open, at, line, does, given, is_careful, is_kept: false });
     }
 
     fn role(&self, expr: &Expr) -> (Does, Option<Given>) {
@@ -1737,7 +1746,12 @@ impl<'t> Walk<'_, 't> {
             _ => expr.span,
         };
         match self.reader.stands_for(expr).0 {
-            Stand::Way(way) => self.go(way, None, at, self.role(expr)),
+            Stand::Way(way) => {
+                self.go(way, None, at, self.role(expr));
+                if let Some(going) = self.found.ways.last_mut() {
+                    going.is_kept = self.kept.contains(&key(expr.span));
+                }
+            }
             // "door.Handle", and nobody knows what door is.
             Stand::Unknown(cause) if cause != Cause::Load => {
                 let way = Way { base: Base::Unknown, steps: self.names_after(expr), before: 0, sure: Sure::Possible };

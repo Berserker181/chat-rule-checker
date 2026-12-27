@@ -29,6 +29,10 @@
 //! `/rename` with `{about, to}` answers `{edits: [{script, text, where, edits}], elsewhere}`, or
 //! `{why, unclear: [place]}`. `elsewhere` counts the places that take a name which is only known while the game runs. It
 //! is only done if no script and nothing in the game has the old name in another way.
+//!
+//! `/tidy` answers `{empty, unused, plain, picks, unread}`: scripts without code, modules that nothing seems to use, and
+//! scripts that still have the name that Studio gave them, if there are several. If `picks` isn't 0, something loads
+//! modules that nobody knows, and then none is called unused. None of it is a problem.
 
 use std::sync::Arc;
 
@@ -47,7 +51,7 @@ use crate::uses::change::{self, Change, Kind};
 use crate::uses::read::Found;
 use crate::uses::{local, About, Sure, Thing, Use};
 
-pub const ALL: [&str; 5] = ["/find", "/around", "/uses", "/impact", "/rename"];
+pub const ALL: [&str; 6] = ["/find", "/around", "/uses", "/impact", "/rename", "/tidy"];
 
 /// Nobody reads more of them, and Studio takes long to show them.
 const MOST_PLACES: usize = 500;
@@ -72,8 +76,26 @@ pub fn answer(check: &mut Check, path: &str, body: &Json, budget: &Arc<Budget>) 
         "/around" => around(check, body, budget),
         "/uses" => uses(check, body, budget),
         "/impact" => impact(check, body, budget),
+        "/tidy" => tidy(check, body, budget),
         _ => rename(check, body, budget),
     }
+}
+
+fn tidy(check: &mut Check, body: &Json, budget: &Arc<Budget>) -> Answer {
+    let names = check.snapshot.all_names(None);
+    let modules = check.snapshot.scripts_of("ModuleScript");
+    let take = |told| if let Told::Tidy(tidy) = told { Some(tidy) } else { None };
+    let tidy = ask(&mut check.session, Question::Tidy(modules), &names, budget, take)?;
+    let is_plain = |item: &&Item| matches!(&*item.name, "Script" | "LocalScript" | "ModuleScript");
+    let plain: Vec<usize> = check.session.items().iter().filter(is_plain).map(|item| item.number).collect();
+    let scripts = check.snapshot.read(body)?;
+    Ok(map([
+        ("empty", show_scripts(&tidy.empty, &scripts)),
+        ("unused", show_scripts(&tidy.unused, &scripts)),
+        ("plain", show_scripts(if plain.len() > 1 { &plain } else { &[] }, &scripts)),
+        ("picks", tidy.picks.into()),
+        ("unread", show_scripts(&tidy.unread, &scripts)),
+    ]))
 }
 
 /// Asks the session a question, whose answer is always of the same kind.

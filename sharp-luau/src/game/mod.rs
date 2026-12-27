@@ -80,12 +80,15 @@ pub struct Script<'a> {
     pub runs: Runs,
 }
 
+fn is_test(name: &str) -> bool {
+    [".spec", ".test", "_spec", "_test"].iter().any(|end| name.ends_with(end))
+}
+
 impl Script<'_> {
     /// Is this a test for a tool such as TestEZ or Jest, going by the ending that they look for? It never runs for
     /// players, wants some errors, and uses names that the tool sets.
     fn is_test(&self) -> bool {
-        let is_one = |name: &str| [".spec", ".test", "_spec", "_test"].iter().any(|end| name.ends_with(end));
-        self.path.or(self.name).is_some_and(is_one)
+        self.path.or(self.name).is_some_and(is_test)
     }
     /// Does the name say that it is only for R6 avatars, as in "R6Ragdoll"? Their joints stay as they are.
     fn is_for_r6(&self) -> bool {

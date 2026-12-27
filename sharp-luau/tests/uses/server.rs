@@ -188,3 +188,18 @@ fn only_about_the_last_check() {
     game.check(None);
     assert!(!list(&game.ask("/find", vec![("text", "New".into())]), "found").is_empty());
 }
+
+#[test]
+fn what_could_be_tidied_up() {
+    let mut game = game();
+    game.send(&[
+        ("ServerStorage.Old", "ModuleScript", Some("return 1"), ""),
+        ("ServerStorage.Script", "Script", Some("print(\"Hello world!\")"), ""),
+        ("Workspace.Script", "Script", Some("print(1)"), ""),
+    ]);
+    game.check(None);
+    let answer = game.ask("/tidy", Vec::new());
+    assert_eq!(places(&answer, "unused"), ["ServerStorage.Old"]);
+    assert_eq!(places(&answer, "empty"), ["ServerStorage.Script"]);
+    assert_eq!(places(&answer, "plain"), ["ServerStorage.Script", "Workspace.Script"]);
+}

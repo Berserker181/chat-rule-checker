@@ -128,6 +128,28 @@ pub fn answer(tree: Tree, what: &str, wish: &Wish) -> Result<String, String> {
     Ok(out)
 }
 
+/// What could be tidied up, for a person to read.
+///
+/// # Errors
+/// If the project has no scripts.
+pub fn tidy(tree: Tree) -> Result<String, String> {
+    let (game, sent) = Asked::new(tree)?;
+    game.ask("/check", vec![("numbers", Json::List(Vec::new())), ("items", Json::List(Vec::new()))])?;
+    let answer = game.ask("/tidy", Vec::new())?;
+    let mut out = String::new();
+    places("Scripts without code", list(&answer, "empty"), &sent, &mut out);
+    places("Modules that nothing we can see uses", list(&answer, "unused"), &sent, &mut out);
+    places("Scripts that still have their first name", list(&answer, "plain"), &sent, &mut out);
+    let picks = number(&answer, "picks");
+    if picks > 0 {
+        let _ = writeln!(out, "Nobody can say which modules aren't used: {picks} times, any module can be loaded.");
+    } else if out.is_empty() {
+        out.push_str("There is nothing to tidy up.\n");
+    }
+    unread(&answer, &sent, &mut out);
+    Ok(out)
+}
+
 fn places(title: &str, all: &[Json], sent: &Sent, out: &mut String) {
     if all.is_empty() {
         return;

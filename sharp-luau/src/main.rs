@@ -35,6 +35,7 @@ Usage:
   sharp-luau game [--settings FILE] [--format FORM] [--output FILE] [--fail-on LABEL]
                   [--older REPORT] [--tidy] [--interpreter MODE] PROJECT
   sharp-luau uses [--rename NAME | --remove | --move PLACE | --parameters NAMES] PROJECT WHAT
+  sharp-luau tidy PROJECT
   sharp-luau describe PROJECT PLACE
   sharp-luau measure PATH...
   sharp-luau run [--steps N] [--memory MEGABYTES] [--no-optimize] FILE [ARGUMENT...]
@@ -82,6 +83,8 @@ uses    Says where something is used in a whole game, and how sure that is. It o
           --parameters
                      what breaks if the function takes these, with a comma between
                      them. \"self\" at the start makes it a method
+tidy    Names scripts without code, and modules that nothing we can see uses. None
+        of it is a mistake
 describe
         Writes a first description of a module, for the types in the settings.
         PLACE is where it is in the game, such as ReplicatedStorage.Signal
@@ -109,6 +112,12 @@ fn main() -> ExitCode {
                 "check" => check(rest),
                 "game" => check_project(rest),
                 "uses" => uses(rest),
+                "tidy" => match rest {
+                    [path] => {
+                        project::read(Path::new(path)).and_then(project::uses::tidy).and_then(|text| print(&text))
+                    }
+                    _ => Err("tidy needs one project".into()),
+                },
                 "describe" => describe(rest),
                 "measure" => measure(rest),
                 "run" => run(rest),

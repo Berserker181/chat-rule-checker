@@ -29,6 +29,46 @@ fn is_part(text: &[u8], name: &str) -> bool {
     (FEWEST..name.len()).contains(&long) && (same(&name[..long]) || same(&name[name.len() - long..]))
 }
 
+/// All that a script has as a text, in small letters.
+#[derive(Default)]
+pub struct Texts {
+    pub words: HashSet<String>,
+    /// What can be put together with something else.
+    pub parts: HashSet<String>,
+}
+
+impl Texts {
+    pub fn new(source: &str) -> Self {
+        let mut all = Self::default();
+        for token in lex(source.as_bytes()).tokens {
+            let (Tok::Str(text)
+            | Tok::InterpSimple(text)
+            | Tok::InterpBegin(text)
+            | Tok::InterpMid(text)
+            | Tok::InterpEnd(text)) = &token.tok
+            else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(text).to_ascii_lowercase();
+            let words = text.split(|letter: char| !(letter == '_' || letter.is_ascii_alphanumeric()));
+            all.words.extend(words.filter(|word| !word.is_empty()).map(str::to_owned));
+            // Longer than every name that somebody puts together.
+            if text.len() < 60 {
+                all.parts.insert(text);
+            }
+        }
+        all
+    }
+
+    /// Whether this name, in small letters, can come out of it.
+    pub fn can_be(&self, name: &str) -> bool {
+        let is_part = |part: &String| {
+            is_part(part.as_bytes(), name) || part.split('%').any(|part| is_format(part.as_bytes(), name))
+        };
+        self.words.contains(name) || self.parts.iter().any(is_part)
+    }
+}
+
 /// `known` are the places where the name is known to be the one that is asked about. Remarks don't count.
 pub fn is_written(source: &str, name: &str, known: &HashSet<u32>) -> bool {
     let tokens = lex(source.as_bytes()).tokens;
@@ -70,4 +110,16 @@ pub fn is_written(source: &str, name: &str, known: &HashSet<u32>) -> bool {
 /// A part of "start%s": what is behind the sign can begin with a letter that belongs to it.
 fn is_format(part: &[u8], name: &str) -> bool {
     is_part(part, name) || part.split_first().is_some_and(|(_, rest)| is_part(rest, name))
+}
+
+/// Whether a script has no code, or only the line that Studio puts into every new one.
+pub fn is_empty(source: &str) -> bool {
+    let code: Vec<Tok> = lex(source.as_bytes()).tokens.into_iter().map(|token| token.tok).collect();
+    match &code[..] {
+        [] | [Tok::Eof] => true,
+        [Tok::Name(print), Tok::Sym("("), Tok::Str(text), Tok::Sym(")"), Tok::Eof] => {
+            &**print == "print" && **text == *b"Hello world!"
+        }
+        _ => false,
+    }
 }

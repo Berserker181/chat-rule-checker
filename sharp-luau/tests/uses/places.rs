@@ -586,3 +586,17 @@ return Registry
     let uses = game.ask(&about);
     assert_eq!(uses.elsewhere, 2);
 }
+
+/// Everything in the game is around this thing.
+#[test]
+fn a_loop_over_the_whole_game() {
+    holds(
+        "thing Workspace.Door",
+        r#"
+== ServerScriptService.Main (Script)
+for _, one in game:GetDescendants() do --! can't be followed reads
+	print(one.ClassName)
+end
+"#,
+    );
+}
