@@ -1204,6 +1204,13 @@ impl<'a> Parsed<'a> {
             if value.first == value.last && self.code(value.first) == "nil" {
                 continue;
             }
+            // "local self = Part.new()" is a Window after "setmetatable(self, Window)".
+            let becomes_another =
+                |at: At| self.code(at) == "setmetatable" && self.name(at + 2) == self.name(value.first);
+            if value.first == value.last && (func.first..value.first).any(becomes_another) {
+                unclear.insert(name);
+                continue;
+            }
             let made = if value.first == value.last { self.made_by.get(self.name(value.first)).copied() } else { None };
             let is_call = self.code(value.last) == ")" && !matches!(self.code(value.first), "require" | "(");
             let new =
@@ -1502,22 +1509,15 @@ impl<'a> Parsed<'a> {
             owner = self.receiver_of(index).unwrap_or(Name::word("?"));
             receiver = Some(owner.text);
         }
+        let (colon, root) = (self.code(index - 1) == ":", self.root_at(index));
         let module = match receiver {
             Some("self") => self.itself(),
+            // "task.wait" is Roblox's, also if there is a module called "task".
+            Some("task" | "coroutine" | "math" | "string" | "table") if root == Root::BuiltIn && !colon => None,
             Some(receiver) => Some(self.stands_for(index).unwrap_or(Target::by_name(receiver))),
             None => self.aliases.get(self.name(index)).copied(),
         };
-        let colon = self.code(index - 1) == ":";
-        let mut call = Call {
-            name,
-            module,
-            receiver,
-            colon,
-            own: self.own(index),
-            root: self.root_at(index),
-            line,
-            ..Call::default()
-        };
+        let mut call = Call { name, module, receiver, colon, own: self.own(index), root, line, ..Call::default() };
         call.money =
             self.has(index, util::MONEY) || is_money(name) || module.is_some_and(|module| is_money(module.word()));
         if self.code(index + 1) == "(" {

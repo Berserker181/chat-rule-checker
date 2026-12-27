@@ -240,6 +240,8 @@ fn survives_code_that_nests_deeply() {
     // Types for an editor are no script that anybody runs.
     let types = format!("declare extern type Part with\nend\ndeclare T: {}", "{ A: ".repeat(50_000));
     assert_eq!(rules(&types), "");
+    assert_eq!(rules("declare _G: {\n\t__DEV__: boolean?\n}\n"), "");
+    assert_eq!(rules("declare thing\n"), "broken-script@1");
 }
 
 #[test]

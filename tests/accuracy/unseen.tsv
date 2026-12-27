@@ -1,0 +1,26 @@
+# What people said about warnings in public projects that nobody had looked at before.
+# rule	right	wrong	unsure
+blank-filter	0	1	0
+broken-script	11	5	2
+client-amount	1	2	0
+client-delete	1	3	0
+failing-line	18	2	17
+feb-2027	2	6	3
+free-item	1	1	0
+freezing-loop	3	2	0
+hidden-code	18	8	2
+invoke-client	3	2	0
+load-loop	0	1	0
+may-2027	14	1	0
+missing-function	2	5	2
+no-minute-limit	1	0	0
+no-shutdown-save	4	0	0
+old-chat-call	1	0	1
+scrambled-code	2	4	0
+self-copy	0	0	1
+sends-data	30	0	1
+stacking-loop	2	0	0
+unfiltered-text	2	6	0
+unheard-remote	1	2	2
+unprotected-save	5	4	3
+wrong-call	1	1	0

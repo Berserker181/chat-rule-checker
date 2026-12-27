@@ -256,3 +256,47 @@ fn long_expressions_do_not_take_exponential_time() {
     let text = vec!["'a'"; 200].join(" .. ");
     check(format!("print({sum}, {text}, game{})", ":GetChildren()".repeat(200)).as_bytes());
 }
+
+/// The same answers as those of official Luau 0.751.
+#[test]
+fn a_local_without_a_register_is_told() {
+    let made =
+        |count: usize, from: usize| (from..from + count).map(|n| format!("local v{n} = f()\n")).collect::<String>();
+    let used = |count: usize, from: usize| (from..from + count).map(|n| format!("f(v{n})\n")).collect::<String>();
+    let both = |count: usize, from: usize| made(count, from) + &used(count, from);
+    let is_full = |source: &str| {
+        let source = format!("local f = print\n{source}f()\n");
+        let errors: Vec<_> = check(source.as_bytes()).into_iter().filter(|error| error.rule == "Syntax").collect();
+        assert!(errors.iter().all(|error| error.message.starts_with("Out of local registers")), "{errors:?}");
+        errors.first().map(|error| source[..error.span.start as usize].lines().count())
+    };
+    assert_eq!(is_full(&both(199, 0)), None);
+    assert_eq!(is_full(&both(200, 0)), Some(201));
+    // Luau writes these into the code where they are used.
+    let fixed =
+        "local a = 5\nlocal b, c = -a * 2, 'x'\nlocal d\nlocal e: boolean = not d\nlocal g = if e then a else (b)\nlocal h = 2 ^ a\n";
+    let uses = "f(a, b, c, d, e, g, h)\n";
+    assert_eq!(is_full(&format!("{fixed}{}{uses}", both(199, 0))), None);
+    assert_eq!(is_full(&format!("{fixed}{}{uses}", both(200, 0))), Some(207));
+    // With "--!optimize 2", which is how Roblox runs a published game, also these.
+    assert_eq!(is_full(&format!("local a, b = math.huge, -math.pi\n{}f(a, b)\n", both(199, 0))), None);
+    assert!(is_full(&format!("local a = math.random\n{}f(a)\n", both(199, 0))).is_some());
+    // But not if it changes, needs something that isn't fixed, or comes from a call.
+    for other in ["a = 5\na = 6", "a, b = f(), 1", "a = f", "a = {}", "a, b = f()", "a = 1, f()"] {
+        assert!(is_full(&format!("local {other}\n{}f(a)\n", both(199, 0))).is_some(), "{other}");
+    }
+    assert_eq!(is_full(&format!("local a = 5\n{}a = 6\n", both(199, 0))), Some(201));
+    // One that nothing uses any more makes room, except in the middle of a statement, or if a function keeps it.
+    assert_eq!(is_full(&made(300, 0)), None);
+    assert_eq!(is_full(&format!("local a = f()\nf(a)\n{}", both(199, 0))), None);
+    assert!(is_full(&format!("local a = f()\nlocal function own() return a end\nown()\n{}", both(199, 0))).is_some());
+    assert!(is_full(&format!("local a = f()\nif f(a) then\n{}end\n", both(199, 0))).is_some());
+    // Each function has its own, and a block gives them back.
+    assert_eq!(is_full(&format!("{}do\n{}end\n{}{}", made(100, 0), both(99, 100), both(99, 200), used(100, 0))), None);
+    assert_eq!(
+        is_full(&format!("{}local function own()\n{}end\nown()\n{}", made(150, 0), both(150, 200), used(150, 0))),
+        None
+    );
+    assert!(is_full(&format!("local function own(a, b)\n{}end\nown()\n", both(199, 0))).is_some());
+    assert!(is_full(&format!("for _, v in f() do\n{}end\n", both(199, 0))).is_some());
+}

@@ -292,7 +292,11 @@ impl<'w, 'a> World<'w, 'a> {
                 // Another module with this name isn't the one that is meant.
                 is_clear = module.is_whole() && module.which != Which::ByName;
             }
-            let like = call.receiver.filter(|_| !is_clear).and_then(|receiver| Self::module_like(game, receiver));
+            let is_library = call.root == Root::BuiltIn && call.module.is_none();
+            let like = call
+                .receiver
+                .filter(|_| !is_clear && !is_library)
+                .and_then(|receiver| Self::module_like(game, receiver));
             if let Some(like) = like.map(Target::by_name) {
                 let records = game.given(like, call.name);
                 if !records.is_empty() {

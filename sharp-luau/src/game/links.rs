@@ -550,6 +550,7 @@ impl<'a> Checking<'_, 'a> {
         let owner = p.name(p.open_of(index).unwrap_or(index + 1) - 1);
         let is_changed = (1..=p.size()).any(|at| {
             p.code(at) == "setmetatable" && p.name(at + 2) == owner
+                || p.code(at) == "function" && p.name(at + 1) == owner && p.is_part(at + 3)
                 || p.code(at) == called && p.is_part(at) && p.code(at + 1) == "="
         });
         if is_changed {
@@ -590,7 +591,7 @@ impl<'a> Checking<'_, 'a> {
         let name = p.code(index);
         let Some(methods) = game.methods(p.code(index + 2)).filter(|methods| methods.is_object(name)) else { return };
         let given = p.arguments(index + 3);
-        let passes_object = given.first().is_some_and(|first| p.code(first.last) == name);
+        let passes_object = given.first().is_some_and(|first| p.code(first.last) == name || p.single(*first) == "self");
         if given.len() <= methods.most && !passes_object && !is_rest(p, &given) {
             self.report(self.wrong_dot(index));
         }

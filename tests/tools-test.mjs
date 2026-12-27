@@ -6,7 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writ
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { certainty, interval, judge, percent, readLabels, shares } from "./accuracy/measure.mjs";
+import { certainty, enoughFor, interval, judge, percent, readLabels, readUnseen, shares, target } from "./accuracy/measure.mjs";
 import { conformanceTotals, countTests, scriptsHash, slower, studioTotals } from "./count.mjs";
 import { makeCase, operations, simpler, text } from "./agreement/cases.mjs";
 import { Comparison, explanation, group, kindOfDifference, random } from "./agreement/compare.mjs";
@@ -267,6 +267,20 @@ test("a rule that promises more than the labels say is a failure", () => {
 	assert.equal(certainty(fresh, 20, 0).state, "too early");
 	assert.equal(certainty({ ...fresh, on: false }, 20, 0).problem, undefined);
 	assert.equal(certainty(fresh, 60, 0).problem, undefined);
+});
+
+test("a target is met only if the worst case reaches it", () => {
+	assert.deepEqual([enoughFor(0.98), enoughFor(0.95)], [189, 73]);
+	assert.deepEqual(target(0.98, 189, 0), { state: "met", more: 0 });
+	assert.deepEqual(target(0.98, 0, 0), { state: "not measured", more: 189 });
+	assert.deepEqual(target(0.98, 20, 0), { state: "not measured", more: 169 });
+	// One mistake takes more right ones to make up for it.
+	assert.equal(target(0.98, 60, 1).more, 219);
+	assert.equal(target(0.98, 279, 1).state, "met");
+	assert.equal(target(0.98, 278, 1).state, "not measured");
+	assert.equal(target(0.98, 5, 5).state, "not met");
+	assert.deepEqual(readUnseen("# about\nrule-a\t3\t1\t2\n"), [{ rule: "rule-a", right: 3, wrong: 1, unsure: 2 }]);
+	assert.throws(() => readUnseen("rule-a\t3\tx\t2\n"), /line 1/);
 });
 
 test("the first label that fits a finding counts", () => {

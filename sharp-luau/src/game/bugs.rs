@@ -13,6 +13,7 @@ use super::token;
 use super::trace::own;
 use super::util::{is_money, Set};
 use super::whole::Ask;
+use crate::effects;
 use crate::lint::roblox::api;
 use crate::loops::{self, Act, Kind};
 use crate::picture::Why;
@@ -321,7 +322,7 @@ impl<'a> Checking<'_, 'a> {
                     _ => acts.iter().any(Option::is_some).then_some(Act::MayWait),
                 }
             }
-            _ if p.is_pause(index) => Some(Act::Waits),
+            _ if p.is_pause(index) || self.is_named_pause(index) => Some(Act::Waits),
             _ if waits_in_roblox(value) => Some(Act::MayWait),
             Ok(Goal::BuiltIn) => {
                 // pcall(work) runs whatever "work" is.
@@ -338,6 +339,19 @@ impl<'a> Checking<'_, 'a> {
         };
         // Handing a function over isn't calling it.
         act.map(|act| if is_call { act } else { Act::MayWait })
+    }
+
+    /// "pause(1)" after "local pause = task.wait".
+    fn is_named_pause(&self, index: At) -> bool {
+        let p = self.p;
+        let is_library = |value: &&Range| {
+            matches!(p.code(value.first), "task" | "coroutine") && !p.assigned.contains(p.name(value.first))
+        };
+        !p.is_part(index)
+            && p.assigned
+                .get(p.name(index))
+                .filter(is_library)
+                .is_some_and(|value| value.last == value.first + 2 && effects::pauses(p.code(value.last)))
     }
 
     /// What a call of this function does. The paths of other scripts aren't here, so there one wait anywhere is enough

@@ -122,12 +122,14 @@ pub fn mistakes_in(source: &[u8], parsed: &Parsed) -> Vec<Diagnostic> {
     found
 }
 
-/// Is this a file for editors that only describes types, with lines such as "declare function warn(...any)"? It never
+/// Is this a file for editors that only describes types, with lines such as "declare function warn(...any)" and "declare _G: {"? It never
 /// runs.
 pub(crate) fn describes_types(source: &[u8]) -> bool {
     source.split(|byte| *byte == b'\n').any(|line| {
         let rest = line.strip_prefix(b"declare ").unwrap_or_default();
+        let name = rest.iter().take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_').count();
         [&b"function "[..], b"class ", b"extern type "].iter().any(|start| rest.starts_with(start))
+            || name > 0 && rest[name..].starts_with(b":")
     })
 }
 

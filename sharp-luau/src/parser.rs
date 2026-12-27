@@ -35,7 +35,7 @@ struct Unwind;
 type Res<T> = Result<T, Unwind>;
 
 const MAX_DEPTH: u32 = 1000;
-const MAX_LOCALS: usize = 200;
+pub const MAX_LOCALS: usize = 200;
 
 pub fn parse(source: &[u8]) -> Parsed {
     let lexed = lex(source);
@@ -48,6 +48,7 @@ pub fn parse(source: &[u8]) -> Parsed {
         locals: Vec::new(),
         scope: Vec::new(),
         functions: vec![FunctionState { id: MAIN, first_local: 0, vararg: true, loops: 0 }],
+        crowded: Vec::new(),
         parents: vec![MAIN],
         types: 0,
         notes: 0,
@@ -73,10 +74,15 @@ pub fn parse(source: &[u8]) -> Parsed {
     body.end = parser.span();
     let span = Span { start: 0, end: body.end.end };
     let main = Function { is_vararg: true, body, span, ..Function::default() };
-    let mut errors = parser.errors;
+    let Parser { locals, parents, casts, type_places: types, crowded, mut errors, .. } = parser;
+    let ast = Ast { main, locals, parents, casts, types };
+    for local in crate::registers::overflows(&ast, &crowded) {
+        let span = ast.locals[local].span;
+        let message = format!("Out of local registers: a function can have {MAX_LOCALS} active locals");
+        errors.push(Diagnostic { severity: Severity::Error, rule: "Syntax", message, span, because: Vec::new() });
+    }
     errors.sort_by_key(|e| e.span.start);
-    let Parser { locals, parents, casts, type_places: types, .. } = parser;
-    Parsed { ast: Ast { main, locals, parents, casts, types }, errors, flow: OnceCell::new() }
+    Parsed { ast, errors, flow: OnceCell::new() }
 }
 
 struct FunctionState {
@@ -118,6 +124,8 @@ struct Parser {
     locals: Vec<Local>,
     scope: Vec<LocalId>,
     functions: Vec<FunctionState>,
+    /// The functions with more locals than registers, unless Luau can do without some of them.
+    crowded: Vec<FunctionId>,
     parents: Vec<FunctionId>,
     /// How many types surround the current position.
     types: u32,
@@ -351,10 +359,10 @@ impl Parser {
         let home = self.function();
         let (writes, reads) = (Vec::new(), Vec::new());
         self.locals.push(Local { name, span, kind, note, home, writes, reads, captured: false, is_exported: false });
-        self.scope.push(id);
         let first = self.functions.last().map_or(0, |f| f.first_local);
+        self.scope.push(id);
         if self.scope.len() - first == MAX_LOCALS + 1 {
-            self.report_at(span, format!("Out of local registers: a function can have {MAX_LOCALS} active locals"));
+            self.crowded.push(home);
         }
         id
     }

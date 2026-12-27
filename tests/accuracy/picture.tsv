@@ -123,6 +123,7 @@ regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:8	Text = 
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:13	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:18	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:24	Shared.TextLabel({ Text = text })
+regressions/third-look	missing-function	ReplicatedStorage.Screen.Lights:10	State.erase(part)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:6	Signs:Say(words)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:9	Signs.Say(Signs, words)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:15	Signs.write(1, words)
