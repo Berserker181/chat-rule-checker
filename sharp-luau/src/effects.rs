@@ -182,6 +182,11 @@ impl<'t> Doing<'t> {
         self.summary(expr, function).effects
     }
 
+    /// The kinds of values that an expression can have. No kind at all: no run comes to it.
+    pub fn kinds(&self, expr: &Expr) -> Kinds {
+        self.look.kinds(expr)
+    }
+
     /// Why a function has this effect: the calls that lead to it, and the place at the end.
     pub fn because(&self, function: FunctionId, effect: Effects) -> Vec<Reason> {
         self.follow(&self.functions[function], effect)

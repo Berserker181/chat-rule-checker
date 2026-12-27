@@ -44,6 +44,7 @@ mod registers;
 pub mod remotes;
 pub mod room;
 pub mod server;
+pub mod simpler;
 pub mod stdlib;
 pub mod studio;
 pub mod table;
