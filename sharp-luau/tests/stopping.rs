@@ -25,6 +25,9 @@ fn a_newer_change_stops_a_long_check_quickly() {
         started.elapsed()
     });
     let whole = whole.min().expect("three of them");
+    // A slow computer needs longer for everything. GitHub's Mac took over a second for this check at times, and then 50 ms
+    // were too few for the same program that passed there a minute before.
+    let limit = Duration::from_millis(50).max(whole / 10);
     let mut session = Session::default();
     // In the middle of reading, of learning, and of the checks, however quick this computer is.
     for percent in [1, 10, 20, 30, 40, 50, 60] {
@@ -47,7 +50,7 @@ fn a_newer_change_stops_a_long_check_quickly() {
         });
         let tries: Vec<Duration> = tries.collect();
         let took = tries.iter().min().expect("three of them");
-        assert!(*took < Duration::from_millis(50), "it went on for {tries:?} after {wait:?} of {whole:?}");
+        assert!(*took < limit, "it went on for {tries:?} after {wait:?} of {whole:?}, and {limit:?} are allowed");
         println!("stopped {tries:?} after it was told to, at {wait:?} of {whole:?}");
     }
     // What was stopped is done the next time.
