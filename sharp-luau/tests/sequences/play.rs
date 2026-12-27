@@ -13,6 +13,26 @@ use sharp_luau::server::{written, Server};
 
 use super::world::{Id, Kind, Op, Start, Thing, World};
 
+/// What a person can set for a game: nothing, a mistake, and everything else that has a part of its own in the program.
+const SETTINGS: [&str; 16] = [
+    "",
+    r#"{"profile": "beginner"}"#,
+    r#"{"profile": "team"}"#,
+    r#"{"profile": "strict", "hints": false}"#,
+    r#"{"hints": true, "rules": [{"label": "Tidy up", "order": "first"}, {"runs": "module", "show": false}]}"#,
+    r#"{"rules": [{"in": "ServerScriptService", "show": false}, {"label": "Hackable", "show": true, "order": "last"}]}"#,
+    r#"{"rules": [{"rule": "broken-script", "show": false}, {"sure": "look", "show": false}, {"in": "*.F*", "order": "first"}]}"#,
+    r#"{"limits": {"functions": {"decisions": 1, "effort": 2, "levels": 1, "parameters": 1}}}"#,
+    r#"{"own": [{"name": "server", "where": {"class": "Script"}, "must": {"requires": {"class": "ModuleScript"}}}]}"#,
+    r#"{"own": [{"name": "exports", "where": {"runs": "module"}, "must": {"exports": {"name": "*", "is": "function"}}}, {"name": "every", "where": {"runs": "module"}, "must": {"everyExport": {"name": "*", "params": {"most": 1}}}}]}"#,
+    r#"{"own": [{"name": "used", "where": {"runs": "module"}, "must": {"requiredBy": {"runs": ["server", "client"]}}}], "rules": [{"rule": "own-used", "order": "first"}]}"#,
+    r#"{"own": [{"name": "places", "where": {"any": [{"class": "Folder"}, {"parent": {"name": "Extra*"}}, {"isA": "LuaSourceContainer"}]}, "must": {"child": {"style": "PascalCase"}}}]}"#,
+    r#"{"libraries": [{"module": "Relay", "gives": "{ send: (words: number) -> () }"}, {"module": "Hub", "gives": "{ on: (name: string) -> () }"}]}"#,
+    r#"{"libraries": [{"module": "Maps", "gives": "{ has: (name: string, more: boolean) -> boolean }"}, {"module": "Extra1", "gives": "{ new: () -> () }"}]}"#,
+    r#"{"profile": "team", "libraries": [{"module": "Bank", "gives": "{ give: () -> () }"}], "own": [{"name": "all", "where": {"name": "*"}, "must": {"not": {"name": "Bank"}}}]}"#,
+    r#"{"own": [{"name": "wrong"}]}"#,
+];
+
 /// What to play.
 #[derive(Clone, Debug)]
 pub struct Sequence {
@@ -36,11 +56,15 @@ pub struct Seen {
     pub scripts: usize,
     /// Checks that a newer message stopped.
     pub stopped: usize,
+    /// Findings of the rules, limits and descriptions of a person.
+    pub own: usize,
+    pub with_settings: usize,
 }
 
 impl Seen {
     pub fn add(&mut self, other: Self) {
-        let Self { comparisons, findings, fixes, kept_keys, in_part, reused, scripts, stopped } = other;
+        let Self { comparisons, findings, fixes, kept_keys, in_part, reused, scripts, stopped, own, with_settings } =
+            other;
         self.comparisons += comparisons;
         self.findings += findings;
         self.fixes += fixes;
@@ -49,6 +73,8 @@ impl Seen {
         self.reused += reused;
         self.scripts += scripts;
         self.stopped += stopped;
+        self.own += own;
+        self.with_settings += with_settings;
     }
 }
 
@@ -97,6 +123,8 @@ struct Window {
     /// The keys of the findings at the last comparison, if nothing but harmless changes came after it.
     keys: Option<Vec<String>>,
     harmless: usize,
+    /// Which of [`SETTINGS`].
+    settings: usize,
 }
 
 fn start(server: &Server, window: &str) -> Outcome<Json> {
@@ -140,6 +168,7 @@ impl Window {
             last_message: None,
             keys: None,
             harmless: 0,
+            settings: 0,
         })
     }
 
@@ -228,13 +257,18 @@ impl Window {
     }
 
     fn check_body(&self) -> Json {
-        map([
+        let body = map([
             ("check", self.check.clone()),
             ("revision", self.revision.into()),
             ("count", self.world.scripts().count().into()),
             ("numbers", Json::List(self.world.numbers.iter().map(|name| (*name).into()).collect())),
             ("items", Json::List(Vec::new())),
-        ])
+            ("complete", Json::List(vec!["*".into()])),
+        ]);
+        match SETTINGS[self.settings] {
+            "" => body,
+            game => with(body, "settings", format!("{{\"chatRuleChecker\": 2, \"game\": {game}}}").as_str().into()),
+        }
     }
 
     /// Which of the findings can be fixed.
@@ -282,7 +316,7 @@ impl Window {
         let whole = ask(&fresh, "/check", &with(self.check_body(), "check", check.clone()))?;
         let wanted = list(&whole, "findings");
         same("finding", &findings, &wanted)?;
-        for name in ["scripts", "revision"] {
+        for name in ["scripts", "revision", "own"] {
             same(
                 name,
                 &[answer.get(name).cloned().unwrap_or(Json::Null)],
@@ -300,6 +334,8 @@ impl Window {
         let work = answer.get("work").ok_or("nothing about the work")?;
         seen.comparisons += 1;
         seen.findings += findings.len();
+        seen.own += findings.iter().filter(|it| it.get("label").and_then(Json::text) == Some("Your rule")).count();
+        seen.with_settings += usize::from(self.settings != 0);
         seen.fixes += ids.len();
         if work.get("complete") == Some(&Json::Bool(false)) {
             seen.in_part += 1;
@@ -316,6 +352,12 @@ impl Window {
         for finding in findings {
             for place in std::iter::once(finding).chain(&list(finding, "path")) {
                 let wrong = |what: &str| Err(format!("{what} is wrong: {place}"));
+                if let Some(thing) = index(place, "thing") {
+                    if place.get("where").and_then(Json::text) != Some(&self.world.path(thing)) {
+                        return wrong("the full name of a thing");
+                    }
+                    continue;
+                }
                 let id = index(place, "script").ok_or("a place without a script")?;
                 let Some(source) = self.world.things.get(&id).and_then(|thing| thing.source.as_ref()) else {
                     return wrong("the script");
@@ -492,6 +534,10 @@ fn do_one(server: &mut Server, window: &mut Window, op: &Op, seen: &mut Seen) ->
                 }
                 refused("the newer message", status, &[200])?;
             }
+        }
+        Kind::Settings => {
+            window.settings = a as usize % SETTINGS.len();
+            window.keys = None;
         }
         // Other checks in the same window, such as one of a model that was added.
         Kind::OtherChecks => {

@@ -4,50 +4,46 @@ use crate::budget::Steps;
 
 /// Whether a name fits. A `*` stands for any number of letters.
 pub fn fits(pattern: &str, name: &str, steps: &Steps) -> bool {
-    walk(pattern, name, false, steps)
+    steps.tick();
+    if !pattern.contains('*') {
+        return pattern == name;
+    }
+    let (pattern, name) = (pattern.as_bytes(), name.as_bytes());
+    let (mut at, mut place) = (0, 0);
+    // The last star, and the first letter that it doesn't stand for yet. Only that one has to be tried again, so the time
+    // is at most one length times the other.
+    let mut last: Option<(usize, usize)> = None;
+    while at < name.len() {
+        steps.tick();
+        match pattern.get(place) {
+            Some(b'*') => {
+                last = Some((place, at));
+                place += 1;
+            }
+            Some(symbol) if *symbol == name[at] => {
+                place += 1;
+                at += 1;
+            }
+            _ => {
+                let Some((star, from)) = last else { return false };
+                last = Some((star, from + 1));
+                place = star + 1;
+                at = from + 1;
+            }
+        }
+    }
+    pattern[place..].iter().all(|symbol| *symbol == b'*')
 }
 
 /// Whether a thing is at this place or somewhere in it. A `*` stands for a part of one name, and not for a dot.
 pub fn is_in(pattern: &str, path: &str, steps: &Steps) -> bool {
-    walk(pattern, path, true, steps)
-}
-
-/// The same time for each letter, whatever the pattern is: all ways to read it are followed at once.
-fn walk(pattern: &str, text: &str, is_place: bool, steps: &Steps) -> bool {
     if !pattern.contains('*') {
         steps.tick();
-        let rest = text.strip_prefix(pattern);
-        return rest.is_some_and(|rest| rest.is_empty() || is_place && rest.starts_with('.'));
+        let rest = path.strip_prefix(pattern);
+        return rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
     }
-    let pattern = pattern.as_bytes();
-    let mut at = vec![false; pattern.len() + 1];
-    // A star can stand for nothing.
-    let spread = |at: &mut Vec<bool>| {
-        for place in 0..pattern.len() {
-            if at[place] && pattern[place] == b'*' {
-                at[place + 1] = true;
-            }
-        }
-    };
-    at[0] = true;
-    spread(&mut at);
-    for byte in text.bytes() {
-        if is_place && byte == b'.' && at[pattern.len()] {
-            return true;
-        }
-        let mut next = vec![false; pattern.len() + 1];
-        for (place, symbol) in pattern.iter().enumerate() {
-            steps.tick();
-            if at[place] && *symbol == b'*' {
-                next[place] |= !(is_place && byte == b'.');
-            } else if at[place] && *symbol == byte {
-                next[place + 1] = true;
-            }
-        }
-        at = next;
-        spread(&mut at);
-    }
-    at[pattern.len()]
+    let mut parts = path.split('.');
+    pattern.split('.').all(|wanted| parts.next().is_some_and(|part| fits(wanted, part, steps)))
 }
 
 /// How the words of a name are put together.

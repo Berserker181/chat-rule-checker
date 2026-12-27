@@ -55,7 +55,8 @@ fn services_have_init_and_start() {
         ("title", "A service needs Init and Start"),
         ("why", "The loader calls both."),
         ("todo", "Add it."),
-        ("code", "local S = {}"),
+        // It is about the whole script, and not about its first line.
+        ("code", ""),
         ("note", "This isn't so here: the module gives \"Start\"."),
     ] {
         assert_eq!(text(finding, name), wanted);
@@ -241,11 +242,11 @@ fn too_much_work_is_stopped_and_named_and_the_others_go_on() {
 
 #[test]
 fn a_thousand_rules_have_a_limit_together() {
-    let places: Vec<String> = (0..5000).map(|number| format!("Workspace.Part{number}")).collect();
+    let places: Vec<String> = (0..5000).map(|number| format!("Workspace.{}{number}", "a".repeat(80))).collect();
     let things: Vec<Thing> = places.iter().map(|place| (place.as_str(), "Part", None, "")).collect();
     let game = Game::new(&things);
     let rule = |number| {
-        format!(r#"{{"name": "r{number}", "where": {{"name": "*a*b*c*d{number}"}}, "must": {{"class": "Model"}}}}"#)
+        format!(r#"{{"name": "r{number}", "where": {{"name": "*aaaaab{number}"}}, "must": {{"class": "Model"}}}}"#)
     };
     let rules: Vec<String> = (0..1000).map(rule).collect();
     let started = std::time::Instant::now();

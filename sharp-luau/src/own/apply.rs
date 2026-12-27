@@ -236,7 +236,15 @@ impl Own {
                     "You set a limit for functions in this game, and this one is above it. That is no mistake by itself.",
                     "Move a part of it into a function of its own, or raise the limit in Settings.",
                 ];
-                findings.extend(tell(OWN_LIMIT, "sure", words, &note, game.thing(source.0), one.line, Some(source)));
+                findings.extend(tell(
+                    OWN_LIMIT,
+                    "sure",
+                    words,
+                    &note,
+                    game.thing(source.0),
+                    Some(one.line),
+                    Some(source),
+                ));
             }
         }
         Ok(())
@@ -306,7 +314,7 @@ impl Own {
                     "Correct the line, or the description in your settings.",
                 ];
                 let source = sources.get(&thing.id).copied();
-                findings.extend(tell(OWN_LIBRARY, "look", words, &one.message, Some(thing), one.line, source));
+                findings.extend(tell(OWN_LIBRARY, "look", words, &one.message, Some(thing), Some(one.line), source));
             }
         }
         Ok(())
@@ -370,15 +378,7 @@ fn misfits(source: &str, described: &[(u32, usize)], libraries: &[Library]) -> V
 fn tell_found(own: &[Rule], one: &Found, game: &Game, sources: &HashMap<usize, &Source>) -> Option<Json> {
     let rule = &own[one.rule];
     let words = [&*rule.title, &*rule.why, &*rule.todo];
-    tell(
-        &rule.name,
-        "sure",
-        words,
-        &one.note,
-        game.thing(one.thing),
-        one.line.unwrap_or(1),
-        sources.get(&one.thing).copied(),
-    )
+    tell(&rule.name, "sure", words, &one.note, game.thing(one.thing), one.line, sources.get(&one.thing).copied())
 }
 
 /// A finding in the same form as all others.
@@ -388,7 +388,7 @@ fn tell(
     [title, why, todo]: [&str; 3],
     note: &str,
     thing: Option<&Thing>,
-    line: u32,
+    line: Option<u32>,
     source: Option<&Source>,
 ) -> Option<Json> {
     let thing = thing?;
@@ -404,13 +404,17 @@ fn tell(
     ];
     match source {
         Some((id, source, version)) => {
-            let code = shorten(LineMap::new(source.as_bytes()).text(source, line));
             entries.extend([
                 ("script", (*id).into()),
                 ("text", (*version).into()),
-                ("line", (line as usize).into()),
-                ("code", code.as_str().into()),
+                ("line", (line.unwrap_or(1) as usize).into()),
             ]);
+            // What is about the whole script says nothing about its first line. The plugin knows a finding by its code,
+            // so an ignored one would come back with every change there.
+            if let Some(line) = line {
+                let code = shorten(LineMap::new(source.as_bytes()).text(source, line));
+                entries.push(("code", code.as_str().into()));
+            }
         }
         None => entries.push(("thing", thing.id.into())),
     }

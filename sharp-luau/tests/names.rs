@@ -60,6 +60,24 @@ fn settings_keep_their_names() {
     same("settings", keys.chain(values).collect());
 }
 
+/// Everything that can stand in a text with settings, with the words that a value can be. People keep these texts in
+/// their projects.
+#[test]
+fn texts_with_settings_keep_their_words() {
+    let mut all = Names::new();
+    fields(&Json::parse(include_str!("own/format-2.json")).expect("JSON"), "", &mut all);
+    for (profile, text) in [
+        ("beginner", include_str!("../src/own/profiles/beginner.json")),
+        ("team", include_str!("../src/own/profiles/team.json")),
+        ("strict", include_str!("../src/own/profiles/strict.json")),
+    ] {
+        fields(&Json::parse(text).expect("JSON"), "game.", &mut all);
+        all.insert(format!("profile {profile}"));
+    }
+    all.extend(sharp_luau::own::settings::Counted::ALL.map(|(name, _)| format!("game.limits.functions.{name}")));
+    same("fields of settings", all);
+}
+
 #[test]
 fn the_plugin_gets_the_same_fields() {
     let server = Server::default();
@@ -91,6 +109,18 @@ fn the_plugin_gets_the_same_fields() {
         ("hints", Json::Bool(true)),
     ];
     note("/check", &ask("/check", map(body)));
+    let settings = r#"{"chatRuleChecker": 2, "game": {"rules": [{"label": "Bug", "order": "last"}, {"label": "Hidden code", "show": false}],
+        "limits": {"playtest": {"memory": 5}},
+        "own": [{"name": "a", "where": {"name": "Sign"}, "must": {"name": "Other"}}, {"name": "b", "where": {"name": "script"}, "must": {"name": "Other"}}]}}"#;
+    let body = [
+        ("check", check.clone()),
+        ("numbers", Json::List(vec![])),
+        ("items", Json::List(vec![])),
+        ("settings", settings.into()),
+    ];
+    note("/check", &ask("/check", map(body)));
+    note("/settings", &ask("/settings", map([("text", settings.into())])));
+    note("/describe", &ask("/describe", map([("check", check.clone()), ("script", 1.into())])));
     note("/fix", &ask("/fix", map([("check", check), ("findings", Json::List(vec![1.into()]))])));
     let looks = |name: &str, value: fn(usize) -> f64| {
         let point = |at: usize| {

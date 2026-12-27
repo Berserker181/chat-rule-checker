@@ -3,4 +3,6 @@
 mod examples;
 mod game;
 mod libraries;
+mod many;
 mod settings;
+mod speed;

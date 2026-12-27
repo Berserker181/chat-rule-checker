@@ -107,6 +107,8 @@ fn make(seed: usize, games: &[Vec<Start>]) -> Sequence {
         let kind = match kind {
             Kind::Check => kind,
             _ if seed.is_multiple_of(10) => [Kind::EmptyLine, Kind::Comment, Kind::Spaces][random.below(3)],
+            // In every third one, somebody tries out settings.
+            _ if seed.is_multiple_of(3) && random.below(4) == 0 => Kind::Settings,
             _ if is_linked && random.below(2) == 0 => Kind::Link,
             _ => kind,
         };
@@ -160,6 +162,7 @@ fn a_check_in_part_says_the_same_as_a_complete_one() {
         assert!(seen.in_part * 2 > seen.comparisons, "most checks were complete: {seen:?}");
         assert!(seen.reused * 2 > seen.scripts, "most scripts were checked again: {seen:?}");
         assert!(seen.findings > count && seen.fixes > 0 && seen.kept_keys > count, "too little to compare: {seen:?}");
+        assert!(seen.own > count && seen.with_settings * 5 > seen.comparisons, "too few settings: {seen:?}");
     }
 }
 

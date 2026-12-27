@@ -77,6 +77,8 @@ pub enum Kind {
     Numbers,
     Undo,
     Redo,
+    /// Other settings for the game: see `play.rs`.
+    Settings,
     // To the program, and to what is on its way there. `play.rs` does these.
     Check,
     Fix,
@@ -89,7 +91,7 @@ pub enum Kind {
 }
 use Kind::*;
 
-pub const KINDS: [Kind; 37] = [
+pub const KINDS: [Kind; 38] = [
     EmptyLine,
     Comment,
     Spaces,
@@ -119,6 +121,7 @@ pub const KINDS: [Kind; 37] = [
     Numbers,
     Undo,
     Redo,
+    Settings,
     Check,
     Fix,
     Restart,
