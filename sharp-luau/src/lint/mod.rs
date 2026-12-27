@@ -126,10 +126,18 @@ pub fn mistakes_in(source: &[u8], parsed: &Parsed) -> Vec<Diagnostic> {
 /// runs.
 pub(crate) fn describes_types(source: &[u8]) -> bool {
     source.split(|byte| *byte == b'\n').any(|line| {
-        let rest = line.strip_prefix(b"declare ").unwrap_or_default();
-        let name = rest.iter().take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_').count();
-        [&b"function "[..], b"class ", b"extern type "].iter().any(|start| rest.starts_with(start))
-            || name > 0 && rest[name..].starts_with(b":")
+        let mut words = line.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty());
+        if words.next() != Some(b"declare") {
+            return false;
+        }
+        let first = words.next().unwrap_or_default();
+        let next = words.next().unwrap_or_default();
+        let name = first.iter().take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_').count();
+        match first {
+            b"function" | b"class" => !next.is_empty(),
+            b"extern" => next == b"type",
+            _ => name > 0 && (first[name..].starts_with(b":") || name == first.len() && next.starts_with(b":")),
+        }
     })
 }
 

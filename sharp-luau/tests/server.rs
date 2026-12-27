@@ -241,6 +241,10 @@ fn survives_code_that_nests_deeply() {
     let types = format!("declare extern type Part with\nend\ndeclare T: {}", "{ A: ".repeat(50_000));
     assert_eq!(rules(&types), "");
     assert_eq!(rules("declare _G: {\n\t__DEV__: boolean?\n}\n"), "");
+    // Spaces change nothing.
+    for line in ["  declare extern type Other with  ", "declare\t extern  type Other with", "\tdeclare  _G : {"] {
+        assert_eq!(rules(line), "", "{line:?}");
+    }
     assert_eq!(rules("declare thing\n"), "broken-script@1");
 }
 
