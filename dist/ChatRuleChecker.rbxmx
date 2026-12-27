@@ -108,6 +108,8 @@ Settings.__index = Settings
 local KEY = "ChatRuleChecker_Settings"
 local OFF_KEY, VIEWS_KEY = "ChatRuleChecker_Off", "ChatRuleChecker_Views"
 local MOST_VIEWS, LONGEST_TEXT = 20, 200
+-- Playtests to compare with, of one game. The oldest one makes room.
+local MOST_PLAYTESTS, LONGEST_PLAYTEST = 8, 20000
 -- Goes up when older versions could no longer read what `export` makes.
 local FORMAT = 1
 local DEFAULTS = {
@@ -121,6 +123,7 @@ local DEFAULTS = {
 	evaluate = true, -- Let the checker program work out safe calculations.
 	names = false, -- Look for names in scripts that lead nowhere in the game.
 	depth = "Balanced", -- How much of that. One of CHOICES.
+	measure = false, -- Measure memory, objects and speed during a playtest.
 	hints = false, -- Also show what could be tidied up.
 }
 -- What a setting that isn't yes or no can be.
@@ -128,6 +131,9 @@ local CHOICES: { [string]: { string } } = { textSize = { "Normal", "Large", "Ext
 
 -- A saved search.
 type View = { name: string, text: string, labels: { string }, new: boolean, fixable: boolean }
+-- What the person set for measuring a game: numbers that shouldn't be passed, and an attribute of the workspace. Each
+-- change of that is a mark.
+type Plan = { limits: { [string]: number }, markOn: string }
 type Settings = typeof(setmetatable({} :: {
 	plugin: any,
 	values: { [string]: any },
@@ -135,6 +141,10 @@ type Settings = typeof(setmetatable({} :: {
 	views: { View },
 	ignoredKey: string,
 	ignored: { [string]: boolean },
+	planKey: string,
+	plan: Plan,
+	playtestsKey: string,
+	playtests: { any }, -- The newest one is at the end.
 }, Settings))
 
 -- Studio's settings file can be damaged by keys with dots, quotes, line ends or backslashes, and code is full of those. So only a short code made from the text is kept.
@@ -158,6 +168,30 @@ local function unpack(text: string): string
 	return (string.gsub(text, "%%(%x%x)", function(number)
 		return string.char(tonumber(number, 16) :: number)
 	end))
+end
+
+-- Tables with any names in them, as one text that can't damage the file.
+local function packTable(value: any): string
+	return pack(HttpService:JSONEncode(value))
+end
+local function unpackTable(text: any): { [any]: any }?
+	local ok, value = pcall(function()
+		return HttpService:JSONDecode(unpack(text))
+	end)
+	return if ok and type(value) == "table" then value else nil
+end
+
+local function readPlan(value: any): Plan
+	local plan: Plan = { limits = {}, markOn = "" }
+	if type(value) == "table" then
+		for name, limit in if type(value.limits) == "table" then value.limits else {} do
+			if type(name) == "string" and type(limit) == "number" and limit > 0 then
+				plan.limits[name] = limit
+			end
+		end
+		plan.markOn = if type(value.markOn) == "string" then string.sub(value.markOn, 1, LONGEST_TEXT) else ""
+	end
+	return plan
 end
 
 local function fits(name: string, value: any): boolean
@@ -190,7 +224,12 @@ end
 
 -- `place` names the game, so that each game has its own list of ignored problems.
 function Settings.new(plugin: any, place: string): Settings
-	local self = setmetatable({ plugin = plugin, values = {}, off = {}, views = {}, ignoredKey = "ChatRuleChecker_Ignored_" .. place, ignored = {} }, Settings)
+	local self = setmetatable({
+		plugin = plugin, values = {}, off = {}, views = {},
+		ignoredKey = "ChatRuleChecker_Ignored_" .. place, ignored = {},
+		planKey = "ChatRuleChecker_Plan_" .. place, plan = { limits = {}, markOn = "" },
+		playtestsKey = "ChatRuleChecker_Playtests_" .. place, playtests = {},
+	}, Settings)
 	self:load()
 	return self
 end
@@ -226,6 +265,22 @@ function Settings.load(self: Settings)
 		if type(key) == "string" and value == true then
 			-- Versions before 2026-12-25 kept the text itself.
 			self.ignored[if isCode(key) then key else Settings.code(key)] = true
+		end
+	end
+	self.plan = readPlan(unpackTable(read(self.planKey).plan))
+	self:loadPlaytests()
+end
+
+-- The window that is open can be older than the last playtest.
+function Settings.loadPlaytests(self: Settings)
+	local ok, saved = pcall(function()
+		return self.plugin:GetSetting(self.playtestsKey)
+	end)
+	self.playtests = {}
+	for index = 1, if ok and type(saved) == "table" then MOST_PLAYTESTS else 0 do
+		local playtest = unpackTable(saved[tostring(index)] or saved[index])
+		if playtest then
+			table.insert(self.playtests, playtest)
 		end
 	end
 end
@@ -272,6 +327,32 @@ end
 function Settings.showIgnored(self: Settings)
 	self.ignored = {}
 	write(self, self.ignoredKey, self.ignored)
+end
+
+function Settings.setPlan(self: Settings, plan: any)
+	self.plan = readPlan(plan)
+	write(self, self.planKey, { plan = packTable(self.plan) })
+end
+
+-- Keeps what the checker program made of a playtest, to compare the next one with it.
+function Settings.keepPlaytest(self: Settings, playtest: any)
+	if #packTable(playtest) > LONGEST_PLAYTEST then
+		return
+	end
+	table.insert(self.playtests, playtest)
+	if #self.playtests > MOST_PLAYTESTS then
+		table.remove(self.playtests, 1)
+	end
+	local list = {}
+	for index, one in self.playtests do
+		list[tostring(index)] = packTable(one)
+	end
+	write(self, self.playtestsKey, list)
+end
+
+function Settings.forgetPlaytests(self: Settings)
+	self.playtests = {}
+	write(self, self.playtestsKey, {})
 end
 
 function Settings.isOff(self: Settings, rule: string): boolean
@@ -536,14 +617,19 @@ end
 
 -- During a playtest the plugin runs a second time, inside the running game. The program carries its news to the
 -- plugin in the window where the game is made.
-function Program.report(events: { any })
-	ask("/report", HttpService:JSONEncode({ process = process(), events = events }))
+-- News has a number, so that nothing is told twice when an answer got lost. `left` says how many pieces of each kind
+-- were too many so far.
+local sender = HttpService:GenerateGUID(false)
+-- `looks` are measurements, if the person wants them.
+function Program.report(events: { any }, left: { [string]: number }, looks: { any })
+	ask("/report", HttpService:JSONEncode({ process = process(), sender = sender, at = os.time(), events = events, left = left, looks = looks }))
 end
 
--- What the playtests of this window told, and how much more there is that could also be from another window.
-function Program.reports(): ({ any }, number)
-	local answer = ask("/reports", HttpService:JSONEncode({ window = window, process = process() }))
-	return answer.events, answer.unclear
+-- What the playtests of this window told, what they had to leave out, how much more there is that could also be from
+-- another window, and what was measured. That is compared with the `limits` of the person and with `past` playtests.
+function Program.reports(limits: { [string]: number }, past: { any }): ({ any }, { any }, number, any)
+	local answer = ask("/reports", HttpService:JSONEncode({ window = window, process = process(), limits = limits, past = past }))
+	return answer.events, answer.left or {}, answer.unclear, answer.playtest
 end
 
 -- Tries the fixes of these findings. Returns whether each one solves its problem without causing another, in any script,
@@ -603,6 +689,8 @@ end)()
 
 local ReportModule = (function()
 -- Turns findings into groups, a one-line summary, plain text and a question for an AI.
+
+local Paths = PathsModule
 
 local Report = {}
 
@@ -773,7 +861,7 @@ end
 
 -- Names a finding in a way that survives edits elsewhere in the script, so it can be ignored for good.
 function Report.key(finding): string
-	local key = `{finding.rule}|{finding.where or ""}|{finding.code or ""}`
+	local key = `{finding.rule}|{finding.where or ""}|{finding.code or (if finding.measured then finding.measured.name else "")}`
 	-- Without this, ignoring a problem in one script would also hide it in another one with the same name.
 	return if (finding.twin or 1) > 1 then `{key}|#{finding.twin}` else key
 end
@@ -1114,6 +1202,75 @@ function Report.stepText(step, script: number?): string
 	return if step.says then `because of {if step.script == script then `line {step.line}` else Report.placeText(step)}: {step.says}` else "then " .. Report.placeText(step)
 end
 
+-- How a number of a playtest was measured, so that the person can check it.
+function Report.measuredText(measured: any): string
+	return table.concat({
+		`How it was measured: {measured.how}`,
+		`For how long: {measured.lasted}`,
+		`Expected: {measured.expected}`,
+		`Seen: {measured.seen}`,
+		`Possible reasons: {table.concat(measured.reasons, "; ")}`,
+		`To see more: {measured.tool}`,
+	}, "\n")
+end
+
+local function playtestLength(seconds: number): string
+	return if seconds < 120 then `{math.round(seconds)} seconds` else `{math.round(seconds / 60)} minutes`
+end
+
+function Report.playtestTitle(playtest: any): string
+	return `Your last playtest: {playtestLength(playtest.seconds)}`
+end
+
+-- What is different from the playtest before, one line each. Nothing if there was none.
+function Report.comparison(playtest: any): { string }
+	local comparison, lines = playtest.comparison, {}
+	if not comparison then
+		return lines
+	end
+	if comparison.why then
+		return { `It can't be compared with the one before. {comparison.why}` }
+	end
+	for _, part in { { "Solved", comparison.solved }, { "New", comparison.new } } do
+		for _, text in part[2] do
+			table.insert(lines, `{part[1]}: {text}`)
+		end
+	end
+	for _, text in comparison.changed do
+		table.insert(lines, text)
+	end
+	if #lines == 0 then
+		table.insert(lines, "About the same as the one before.")
+	end
+	return lines
+end
+
+local ANSWERS = {
+	expected = "It rose, and then stopped.",
+	short = "Short peaks.",
+	steady = "Steady.",
+	suspicious = "It keeps growing.",
+	["too little to say"] = "Too little to say how it goes on.",
+}
+local function amount(value: number, unit: string?): string
+	local text = if math.abs(value) >= 100 or value % 1 == 0 then string.format("%.0f", value) else string.format("%.1f", value)
+	text = string.gsub(text, "(%d)(%d%d%d)$", "%1,%2")
+	return if unit and unit ~= "" then `{text} {unit}` else text
+end
+
+-- The numbers of one side of a playtest, one line each.
+function Report.seriesText(series: any): string
+	local title = string.upper(string.sub(series.title, 1, 1)) .. string.sub(series.title, 2)
+	if series.answer == "not measured" then
+		return `{title}: not measured. Studio didn't tell it.`
+	end
+	return `{title}: usually {amount(series.usual, series.unit)}, at most {amount(series.high, series.unit)}. {ANSWERS[series.answer] or ""}`
+end
+
+function Report.slowText(slow: any): string
+	return `{math.round(slow.share * 100)}%: {if slow.name ~= "" then slow.name else "a function without a name"}, {Paths.original(slow.script)}{if slow.line > 0 then `, line {slow.line}` else ""}`
+end
+
 function Report.toText(findings, scripts: number, unread: number, gaps: { Gap }?): string
 	local lines = { "Chat Rule Checker", Report.summary(findings, scripts, unread), "" }
 	for _, group in Report.group(findings) do
@@ -1138,7 +1295,8 @@ function Report.toText(findings, scripts: number, unread: number, gaps: { Gap }?
 			local place = entry.places[1]
 			local finding = place.finding
 			table.insert(lines, "- " .. Report.placeText(place))
-			for _, text in { finding.note or "", finding.code or "", if (finding.holds or 0) > 0 then Report.holdsText(finding.holds) else "" } do
+			local measured = if finding.measured then string.gsub(Report.measuredText(finding.measured), "\n", "\n    ") else ""
+			for _, text in { finding.note or "", measured, finding.code or "", if (finding.holds or 0) > 0 then Report.holdsText(finding.holds) else "" } do
 				if text ~= "" then
 					table.insert(lines, "    " .. text)
 				end
@@ -2597,11 +2755,25 @@ function Session.setEvents(self: Session, events: { any }, step: (() -> ())?)
 				-- An error only has the name in it.
 				note = `{note or ""}\n{found.count} scripts have this name, so it can also be about another one of them.`
 			end
-			table.insert(self.events, { rule = event.rule, where = where, line = tonumber(event.line), note = note, script = if found then found.id else nil })
+			table.insert(self.events, { rule = event.rule, where = where, line = tonumber(event.line), note = note, measured = event.measured, script = if found then found.id else nil })
 		end
 	end
 	self.isStale = true
 	self:update({}, step)
+end
+
+-- The script with this path in a playtest, or nil if there is none or more than one.
+function Session.find(self: Session, path: string): Instance?
+	local where, found = Paths.original(path), nil
+	for _, item in self.known do
+		if item.path == where then
+			if found then
+				return nil
+			end
+			found = item.target
+		end
+	end
+	return found
 end
 
 -- Checks only what is inside one model, apart from everything else. Used for models that were just added.
@@ -2984,6 +3156,448 @@ end
 return Watcher
 end)()
 
+local RecorderModule = (function()
+-- Measures a playtest: once per second a few numbers that Studio tells, and what happens in the game meanwhile.
+-- It only looks, and only if the person turned it on. What Studio doesn't tell is noted as missing, never as 0.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats") :: any
+
+local Cleaner = CleanerModule
+
+local Recorder = {}
+
+local LOOK_EVERY = 1
+-- Looks go away in groups. What isn't sent yet when the playtest ends is lost, so not too many.
+local LOOKS_TOGETHER = 3
+local CLASSES_EVERY = 5
+local MOST_CLASSES = 60
+-- A game that makes more objects than this in a second would feel it if each one was counted.
+local MOST_CHANGES = 5000
+local PROFILE_SECONDS, PROFILE_RATE = 5, 1000
+local PATIENCE = 10
+local MOST_PARTS, MOST_FUNCTIONS, LONGEST_TEXT = 200, 10, 200
+
+-- The names are those of sharp-luau/src/playtest/report.rs.
+type Reader = { name: string, property: string, times: number? }
+local READERS: { Reader } = {
+	{ name = "instances", property = "InstanceCount" },
+	{ name = "physics", property = "PhysicsStepTime", times = 1000 },
+	{ name = "physics.moving", property = "MovingPrimitivesCount" },
+	{ name = "physics.contacts", property = "ContactsCount" },
+	{ name = "net.send", property = "DataSendKbps" },
+	{ name = "net.receive", property = "DataReceiveKbps" },
+}
+-- Only the server knows this one, and only a player's side draws.
+local SERVER_READERS: { Reader } = { { name = "heartbeat", property = "HeartbeatTime", times = 1000 } }
+local PLAYER_READERS: { Reader } = {
+	{ name = "draw.calls", property = "SceneDrawcallCount" },
+	{ name = "draw.triangles", property = "SceneTriangleCount" },
+}
+local TAGS = { ["memory.scripts"] = "LuaHeap", ["memory.instances"] = "Instances", ["memory.signals"] = "Signals" }
+local EFFECTS = {
+	ParticleEmitter = true, Beam = true, Trail = true, Fire = true, Smoke = true, Sparkles = true, Explosion = true, Highlight = true,
+	PointLight = true, SpotLight = true, SurfaceLight = true,
+}
+-- Where a game keeps its things. Studio's own parts of the tree aren't the game's.
+local PLACES = { "Workspace", "Players", "Lighting", "ReplicatedFirst", "ReplicatedStorage", "ServerScriptService", "ServerStorage", "SoundService", "StarterGui", "StarterPack", "StarterPlayer", "Teams" }
+
+type Look = { side: string?, number: number?, points: { any }, marks: { any }, missing: { string }, held: { any }, slow: { any } }
+type Recorder = {
+	mark: (kind: string) -> (),
+	snapshot: () -> string?, -- Why it didn't work, if it didn't.
+	profile: () -> string?,
+}
+
+local function isNumber(value: any): boolean
+	return type(value) == "number" and value == value and math.abs(value) < 1e15
+end
+
+local function newLook(): Look
+	return { points = {}, marks = {}, missing = {}, held = {}, slow = {} }
+end
+
+-- Seconds on the clock of this computer, which all copies of the plugin share.
+local function now(): number
+	return DateTime.now().UnixTimestampMillis / 1000
+end
+
+local function service(name: string): any
+	local found, result = pcall(function()
+		return game:GetService(name :: any)
+	end)
+	return if found then result else nil
+end
+
+-- What a player's copy sent, with nothing in it but what a copy of the plugin sends. A player of the game could send
+-- anything. Only the plugin's own button makes a mark there.
+function Recorder.clean(look: any): Look
+	local clean = newLook()
+	if type(look) ~= "table" then
+		return clean
+	end
+	local function each(name: string, most: number, take: (any) -> ())
+		local list = look[name]
+		if type(list) == "table" then
+			for index = 1, math.min(#list, most) do
+				take(list[index])
+			end
+		end
+	end
+	local function text(value: any): string?
+		return if type(value) == "string" and utf8.len(value) then string.sub(value, 1, LONGEST_TEXT) else nil
+	end
+	each("points", 2 * LOOKS_TOGETHER, function(point)
+		if type(point) ~= "table" or not isNumber(point.t) or type(point.v) ~= "table" then
+			return
+		end
+		local values, count = {}, 0
+		for name, value in point.v do
+			count += 1
+			if count <= 2 * MOST_CLASSES and type(name) == "string" and string.find(name, "^[%w.]+$") and #name < 80 and isNumber(value) then
+				values[name] = value
+			end
+		end
+		table.insert(clean.points, { t = point.t, v = values, away = point.away == true, busy = point.busy == true })
+	end)
+	each("marks", 10, function(mark)
+		if type(mark) == "table" and isNumber(mark.t) and mark.kind == "mark" then
+			table.insert(clean.marks, { t = mark.t, kind = "mark", players = #Players:GetPlayers() })
+		end
+	end)
+	each("missing", MOST_CLASSES, function(name)
+		if text(name) then
+			table.insert(clean.missing, text(name) :: string)
+		end
+	end)
+	each("held", 1, function(snapshot)
+		if type(snapshot) ~= "table" or not isNumber(snapshot.t) or type(snapshot.parts) ~= "table" then
+			return
+		end
+		local parts = {}
+		for index = 1, math.min(#snapshot.parts, MOST_PARTS) do
+			local part = snapshot.parts[index]
+			if type(part) == "table" and text(part.script) and text(part.class) and isNumber(part.count) then
+				table.insert(parts, { script = text(part.script), class = text(part.class), count = part.count })
+			end
+		end
+		table.insert(clean.held, { t = snapshot.t, parts = parts })
+	end)
+	return clean
+end
+
+-- How many objects of each class are in the game. Counts, and never holds an object.
+local function countClasses(cleaner: any): { get: (name: string) -> number?, moved: () -> { [string]: number }?, look: () -> () }
+	local counts: { [string]: number }? = {}
+	local moved: { [string]: boolean }, kinds = {}, 0
+	local changes = 0
+	local mine = Cleaner.new()
+	cleaner:add(function()
+		mine:clean()
+	end)
+	local function change(object: Instance, by: number)
+		if not counts then
+			return
+		end
+		changes += 1
+		if changes > MOST_CHANGES then
+			counts = nil
+			mine:clean()
+			return
+		end
+		local class = object.ClassName
+		counts[class] = (counts[class] or 0) + by
+		if not moved[class] and kinds < MOST_CLASSES then
+			moved[class] = true
+			kinds += 1
+		end
+	end
+	for _, name in PLACES do
+		local place = service(name)
+		if place and counts then
+			for _, object in place:GetDescendants() do
+				counts[object.ClassName] = (counts[object.ClassName] or 0) + 1
+			end
+			mine:listen(place.DescendantAdded, function(object)
+				change(object, 1)
+			end)
+			mine:listen(place.DescendantRemoving, function(object)
+				change(object, -1)
+			end)
+		end
+	end
+	local self = {}
+	function self.get(class: string): number?
+		return if counts then counts[class] or 0 else nil
+	end
+	-- The classes with another number than at the start, now or before.
+	function self.moved(): { [string]: number }?
+		if not counts then
+			return nil
+		end
+		local result = {}
+		for class in moved do
+			result[class] = counts[class]
+		end
+		return result
+	end
+	function self.look()
+		changes = 0
+	end
+	return self
+end
+
+-- Whether somebody plays, and whether they look at the window at all.
+local function watchPerson(cleaner: any): (() -> (boolean?, boolean))
+	local input = service("UserInputService")
+	if not input then
+		return function()
+			return nil, false
+		end
+	end
+	local held, wasBusy, isAway = 0, false, false
+	cleaner:listen(input.InputBegan, function()
+		held += 1
+		wasBusy = true
+	end)
+	cleaner:listen(input.InputEnded, function()
+		held = math.max(0, held - 1)
+	end)
+	cleaner:listen(input.WindowFocused, function()
+		isAway = false
+	end)
+	cleaner:listen(input.WindowFocusReleased, function()
+		-- Keys that are let go of now are never heard.
+		isAway, held = true, 0
+	end)
+	return function()
+		local isBusy = wasBusy or held > 0
+		wasBusy = false
+		return isBusy, isAway
+	end
+end
+
+-- `send` gets a group of looks every few seconds. `isPlayed` says on the server whether somebody plays, or nil if nobody
+-- can know. A change of the attribute `markOn` of the workspace is a mark, if it has a name.
+function Recorder.start(cleaner: any, send: (look: Look) -> (), isPlayed: (() -> boolean?)?, markOn: string): Recorder
+	local isServer = RunService:IsServer()
+	local look, looks = newLook(), 0
+	local classes = countClasses(cleaner)
+	local person = if isServer then nil else watchPerson(cleaner)
+	local missing: { [string]: boolean } = {}
+	local running = true
+	local frames, longest, seconds = 0, 0, 0
+
+	cleaner:listen(RunService.Heartbeat, function(passed)
+		frames += 1
+		seconds += passed
+		longest = math.max(longest, passed)
+	end)
+
+	local function flush()
+		if #look.points + #look.marks + #look.held + #look.slow > 0 then
+			local full = look
+			look = newLook()
+			send(full)
+		end
+	end
+	local function readAll(): { [string]: number }
+		local values: { [string]: number } = {}
+		local function note(name: string, get: () -> any, times: number?)
+			local ok, value = pcall(get)
+			if ok and isNumber(value) then
+				values[name] = value * (times or 1)
+			elseif not missing[name] then
+				missing[name] = true
+				table.insert(look.missing, name)
+			end
+		end
+		for _, readers in { READERS, if isServer then SERVER_READERS else PLAYER_READERS } do
+			for _, reader in readers do
+				note(reader.name, function()
+					return Stats[reader.property]
+				end, reader.times)
+			end
+		end
+		note("memory", function()
+			return Stats:GetTotalMemoryUsageMb()
+		end)
+		for name, tag in TAGS do
+			note(name, function()
+				-- Without this the answer is 0, and that isn't true.
+				return if Stats.MemoryTrackingEnabled then Stats:GetMemoryUsageMbForTag((Enum.DeveloperMemoryTag :: any)[tag]) else nil
+			end)
+		end
+		note("effects", function()
+			local count = 0
+			for class in EFFECTS do
+				count += classes.get(class) :: number
+			end
+			return count
+		end)
+		if not isServer and frames > 0 then
+			values.frame, values["frame.worst"] = seconds / frames * 1000, longest * 1000
+		end
+		frames, longest, seconds = 0, 0, 0
+		return values
+	end
+	local function measure()
+		local point: any = { t = now(), v = readAll() }
+		if person then
+			point.busy, point.away = person()
+		elseif isPlayed then
+			point.busy = isPlayed()
+		end
+		looks += 1
+		if looks % CLASSES_EVERY == 0 then
+			for class, count in classes.moved() or {} do
+				point.v["class." .. class] = count
+			end
+		end
+		classes.look()
+		table.insert(look.points, point)
+		if #look.points >= LOOKS_TOGETHER then
+			flush()
+		end
+	end
+	task.spawn(function()
+		while running do
+			task.wait(LOOK_EVERY)
+			if running then
+				-- Measuring must never be what goes wrong in a playtest.
+				pcall(measure)
+			end
+		end
+	end)
+	cleaner:add(function()
+		running = false
+		pcall(flush)
+	end)
+
+	local self = {}
+	function self.mark(kind: string)
+		table.insert(look.marks, { t = now(), kind = kind, players = #Players:GetPlayers() })
+	end
+	if isServer and markOn ~= "" then
+		pcall(function()
+			cleaner:listen(workspace:GetAttributeChangedSignal(markOn), function()
+				self.mark("mark")
+			end)
+		end)
+	end
+
+	-- Which objects are still in the memory, although they aren't in the game any more, and which script holds them.
+	-- The game stands still for a moment, so this only happens when the person asks.
+	function self.snapshot(): string?
+		local result, isDone = nil, false
+		task.spawn(function()
+			local ok, tree = pcall(function()
+				return (service("SceneAnalysisService") :: any):GetUnparentedInstancesAsync()
+			end)
+			result, isDone = if ok then tree else nil, true
+		end)
+		local started = os.clock()
+		while not isDone and os.clock() - started < PATIENCE do
+			task.wait(0.1)
+		end
+		if type(result) ~= "table" or type((result :: any).Children) ~= "table" then
+			return "Studio didn't tell what is still in the memory."
+		end
+		local parts = {}
+		for _, host in (result :: any).Children do
+			for _, class in if type(host) == "table" and type(host.Children) == "table" then host.Children else {} do
+				if #parts < MOST_PARTS and type(class) == "table" and isNumber(class.Size) then
+					table.insert(parts, { script = string.sub(tostring(host.Name), 1, LONGEST_TEXT), class = string.sub(tostring(class.Name), 1, LONGEST_TEXT), count = class.Size })
+				end
+			end
+		end
+		table.insert(look.held, { t = now(), parts = parts })
+		flush()
+		return nil
+	end
+
+	-- Which functions of the server take the time, for a few seconds. It is always switched off again.
+	local isProfiling = false
+	function self.profile(): string?
+		if isProfiling then
+			return "It is measuring already."
+		end
+		local profiler = service("ScriptProfilerService")
+		if not profiler then
+			return "This Studio can't measure scripts."
+		end
+		isProfiling = true
+		local mine = Cleaner.new()
+		cleaner:add(function()
+			mine:clean()
+		end)
+		local data: string? = nil
+		local ok = pcall(function()
+			mine:listen(profiler.OnNewData, function(player, text)
+				if player == nil then
+					data = text
+				end
+			end)
+			mine:add(function()
+				profiler:ServerStop()
+			end)
+			profiler:ServerStart(PROFILE_RATE)
+			task.wait(PROFILE_SECONDS)
+			profiler:ServerRequestData()
+			local started = os.clock()
+			while running and not data and os.clock() - started < PATIENCE do
+				task.wait(0.1)
+			end
+		end)
+		mine:clean()
+		isProfiling = false
+		local read, slow = pcall(function()
+			return Recorder.slowest(profiler:DeserializeJSON(data))
+		end)
+		if not ok or not read or #slow == 0 then
+			return "Studio didn't tell which scripts were busy."
+		end
+		look.slow = slow
+		flush()
+		return nil
+	end
+	return self
+end
+
+-- The functions that took the most time, without those of plugins and of Roblox. The form of the data isn't promised by
+-- Roblox, so anything else than expected gives an empty list.
+function Recorder.slowest(data: any): { any }
+	local slow, all = {}, 0
+	for _, func in if type(data) == "table" and type(data.Functions) == "table" then data.Functions else {} do
+		if type(func) ~= "table" or not isNumber(func.TotalDuration) then
+			continue
+		end
+		all += func.TotalDuration
+		local source = if type(func.Source) == "string" then func.Source else ""
+		local place = string.match(source, "^([%a]+)%.")
+		-- Plugins are "user_Name.rbxmx.Script" or "cloud_1234.Script", and Roblox's own code isn't in a service of the game.
+		if place and (table.find(PLACES, place) or place == "Workspace") then
+			table.insert(slow, { script = string.sub(source, 1, LONGEST_TEXT), name = string.sub(tostring(func.Name or ""), 1, LONGEST_TEXT), line = tonumber(func.Line) or 0, time = func.TotalDuration })
+		end
+	end
+	table.sort(slow, function(one, other)
+		return one.time > other.time
+	end)
+	for index = #slow, 1, -1 do
+		if index > MOST_FUNCTIONS or all <= 0 then
+			table.remove(slow, index)
+		else
+			slow[index].share = slow[index].time / all
+			slow[index].time = nil
+		end
+	end
+	return slow
+end
+
+return Recorder
+end)()
+
 local PlaytestModule = (function()
 -- The part that runs inside a playtest: it notes errors, and players who appear in the wrong place.
 -- It only looks. The checker program carries the news to the plugin in the window where the game is made.
@@ -2998,10 +3612,17 @@ local Cleaner = CleanerModule
 local Objects = ObjectsModule
 local Paths = PathsModule
 local Program = ProgramModule
+local Recorder = RecorderModule
 
 local Playtest = {}
 
 local MOST_EVENTS = 100
+-- What is left out is counted, but not without an end. The panel then says "more than".
+Playtest.MOST_LEFT = 10000
+-- Groups of measurements that wait for the checker program: a few minutes. Older ones make room, and leave a gap.
+local MOST_LOOKS = 100
+-- After this long without a word from a player's copy, nobody knows whether somebody plays.
+local PLAYER_SILENCE = 10
 local SEND_EVERY = 0.5
 -- Roblox places a character on a spawn within a moment. After that, how far is still "at" it?
 local SETTLE, NEAR, NEAR_HEIGHT = 0.5, 12, 30
@@ -3111,12 +3732,30 @@ function Playtest.since(events: { any }, started: number): { any }
 	return new
 end
 
+-- How to say how much was left out, or nil if nothing was.
+function Playtest.leftText(left: { any }, started: number): string?
+	local count = 0
+	for _, part in Playtest.since(left, started) do
+		count += tonumber(part.count) or 0
+	end
+	if count == 0 then
+		return nil
+	end
+	local isMany = count >= Playtest.MOST_LEFT
+	local number = string.gsub(tostring(if isMany then Playtest.MOST_LEFT else count), "(%d)(%d%d%d)$", "%1,%2")
+	return `{if isMany then "More than " else ""}{number} more {if count == 1 then "was" else "were"} left out.`
+end
+
 -- Only the server of a playtest can send requests, so the players' copies of the plugin tell their news to the
 -- server's copy. The way there is only in the playtest, never in the game itself.
-local function openWay(cleaner: any, tell: (any) -> ())
+local function openWay(cleaner: any, tell: (any) -> (), leave: (player: Player, count: number) -> (), hear: (player: Player, looks: any, wish: any) -> ())
 	local remote = Instance.new("RemoteEvent")
 	remote.Name = REMOTE
-	cleaner:listen(remote.OnServerEvent, function(_, events)
+	cleaner:listen(remote.OnServerEvent, function(player, events, left, looks, wish)
+		hear(player, looks, wish)
+		if type(left) == "number" and left > 0 and left <= Playtest.MOST_LEFT then
+			leave(player, math.floor(left))
+		end
 		if type(events) ~= "table" then
 			return
 		end
@@ -3134,22 +3773,36 @@ local function openWay(cleaner: any, tell: (any) -> ())
 	end)
 end
 
-function Playtest.watch(cleaner: any)
+-- `measure` is nil if the person didn't ask for measurements. Returns what the person can do with them.
+function Playtest.watch(cleaner: any, measure: { markOn: string }?): any?
 	local waiting: { any } = {}
 	local seen: { [string]: boolean } = {}
 	local count, running = 0, true
+	-- What was too much, by the name of its rule. Each kind of news is only counted once, like the news itself.
+	local left: { [string]: number } = {}
+	local leftByPlayer: { [Player]: number } = {}
+	local leftHere, leftSent = 0, 0
+	local function leave(rule: string, more: number)
+		left[rule] = math.min((left[rule] or 0) + more, Playtest.MOST_LEFT)
+		leftHere = math.min(leftHere + more, Playtest.MOST_LEFT)
+	end
 	local function tell(event: any)
 		local key = `{event.rule}|{event.where}|{event.line}|{event.note}`
 		if event.rule ~= "test-error" then
 			-- Once for each spawn is enough.
 			key = `{event.rule}|{event.where}`
 		end
-		if not seen[key] and count < MOST_EVENTS then
-			seen[key] = true
-			count += 1
-			event.at = os.time()
-			table.insert(waiting, event)
+		if seen[key] or leftHere >= Playtest.MOST_LEFT then
+			return
 		end
+		seen[key] = true
+		if count >= MOST_EVENTS then
+			leave(event.rule, 1)
+			return
+		end
+		count += 1
+		event.at, event.number = os.time(), count
+		table.insert(waiting, event)
 	end
 
 	local function tellError(message: string, trace: string, source: Instance?)
@@ -3163,17 +3816,74 @@ function Playtest.watch(cleaner: any)
 	pcall(readOutput, tellError)
 	-- The game's own copy of the players is on the server. Looking at them twice would tell everything twice.
 	local isServer = RunService:IsServer()
+	local looks: { any } = {}
+	local lookNumber = 0
+	local function addLook(side: string, look: any)
+		lookNumber += 1
+		look.side, look.number = side, lookNumber
+		table.insert(looks, look)
+		if #looks > MOST_LOOKS then
+			table.remove(looks, 1)
+		end
+	end
+	local recorder: any? = nil
+	local wish: string? = nil
+	-- Players only get a number, because their names are nobody's business.
+	local sides: { [Player]: string } = {}
+	local sideCount, lastHeard = 0, -math.huge
 	if isServer then
-		openWay(cleaner, tell)
+		openWay(cleaner, tell, function(player, total)
+			-- Each copy says how many it left out altogether.
+			local known = leftByPlayer[player] or 0
+			if total > known then
+				leftByPlayer[player] = total
+				leave("test-error", total - known)
+			end
+		end, function(player, sent, wished)
+			if not recorder then
+				return
+			end
+			if type(sent) == "table" then
+				if not sides[player] then
+					sideCount += 1
+					sides[player] = `player {sideCount}`
+				end
+				for index = 1, math.min(#sent, MOST_LOOKS) do
+					addLook(sides[player], Recorder.clean(sent[index]))
+				end
+				lastHeard = os.clock()
+			end
+			if wished == "snapshot" then
+				recorder.snapshot()
+			elseif wished == "profile" then
+				recorder.profile()
+			end
+		end)
 		local function watchPlayer(player: any)
 			cleaner:listen(player.CharacterAdded, function(character)
+				if recorder then
+					recorder.mark("character")
+				end
 				watchCharacter(player, character, tell)
 			end)
 			if player.Character then
 				task.spawn(watchCharacter, player, player.Character, tell)
 			end
 		end
-		cleaner:listen(Players.PlayerAdded, watchPlayer)
+		cleaner:listen(Players.PlayerAdded, function(player)
+			if recorder then
+				recorder.mark("join")
+			end
+			watchPlayer(player)
+		end)
+		if measure then
+			cleaner:listen(Players.PlayerRemoving, function(player)
+				sides[player], leftByPlayer[player] = nil, nil
+				if recorder then
+					recorder.mark("leave")
+				end
+			end)
+		end
 		for _, player in Players:GetPlayers() do
 			watchPlayer(player)
 		end
@@ -3181,20 +3891,29 @@ function Playtest.watch(cleaner: any)
 	task.spawn(function()
 		while running do
 			task.wait(SEND_EVERY)
-			if #waiting > 0 then
-				local events = waiting
-				waiting = {}
+			if #waiting > 0 or #looks > 0 or leftHere > leftSent or wish then
+				local events, leaving = waiting, leftHere
+				local measured, wished = looks, wish
+				waiting, looks, wish = {}, {}, nil
 				local isTold = pcall(function()
 					if isServer then
-						Program.report(events)
+						Program.report(events, left, measured)
 					else
-						LocalizationService:WaitForChild(REMOTE, 10):FireServer(events)
+						LocalizationService:WaitForChild(REMOTE, 10):FireServer(events, leaving, measured, wished)
 					end
 				end)
+				if isTold then
+					leftSent = leaving
+				end
 				-- Without the program there is nobody to tell yet, and a playtest is no time to complain about it.
 				if not isTold then
 					table.move(waiting, 1, #waiting, #events + 1, events)
 					waiting = events
+					table.move(looks, 1, #looks, #measured + 1, measured)
+					while #measured > MOST_LOOKS do
+						table.remove(measured, 1)
+					end
+					looks, wish = measured, wish or wished
 				end
 			end
 		end
@@ -3202,6 +3921,35 @@ function Playtest.watch(cleaner: any)
 	cleaner:add(function()
 		running = false
 	end)
+	if not measure then
+		return nil
+	end
+	local function isPlayed(): boolean?
+		if #Players:GetPlayers() == 0 then
+			return false
+		end
+		-- The player's copy knows better.
+		return if os.clock() - lastHeard < PLAYER_SILENCE then nil else true
+	end
+	recorder = Recorder.start(cleaner, function(look)
+		addLook("server", look)
+	end, if isServer then isPlayed else nil, measure.markOn)
+	if isServer then
+		return recorder
+	end
+	-- What the server's copy has to do too, or can do better.
+	local here = recorder :: any
+	return {
+		mark = here.mark,
+		snapshot = function()
+			wish = "snapshot"
+			return here.snapshot()
+		end,
+		profile = function()
+			wish = "profile"
+			return nil
+		end,
+	}
 end
 
 return Playtest
@@ -4146,7 +4894,10 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 
 	local advice = controls.area(page, 4, 0)
 
-	local searchArea = controls.area(page, 5, 8)
+	-- What the last playtest measured, or during a playtest what the person can do.
+	local playtestArea = controls.area(page, 5, 8)
+	playtestArea.Visible = false
+	local searchArea = controls.area(page, 6, 8)
 	local searchRow = Instance.new("Frame")
 	searchRow.BackgroundTransparency = 1
 	searchRow.Size = UDim2.fromScale(1, 0)
@@ -4173,8 +4924,8 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	local chips = controls.area(searchArea, 2, 6, true)
 	local more = controls.card(searchArea, 3, 8)
 	local count = controls.area(searchArea, 4, 14, true)
-	local results = controls.area(page, 6, 8)
-	local bottom = controls.area(page, 7, 6, true)
+	local results = controls.area(page, 7, 8)
+	local bottom = controls.area(page, 8, 6, true)
 	local ignoredButton = controls.quiet("", bottom, 1, actions.showIgnored)
 
 	local waitingToSearch = false
@@ -4207,6 +4958,9 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		end, if place.line then "Open the script at this line" else "Select it in the Explorer")
 		if finding.note then
 			controls.text(finding.note, area, 2)
+		end
+		if finding.measured then
+			controls.text(Report.measuredText(finding.measured), area, 3, "dim")
 		end
 		if finding.code then
 			controls.code(finding.code, area, 3)
@@ -4678,9 +5432,89 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		renderResults()
 	end
 
+	-- Playtests ----------------------------------------------------------------------------
+
+	local playtest: any = nil
+	local measuring: any = nil
+	local showsNumbers = false
+	local function renderPlaytest()
+		look.clear(playtestArea)
+		playtestArea.Visible = playtest ~= nil or measuring ~= nil
+		if measuring then
+			local card = controls.card(playtestArea, 1, 8)
+			controls.title("This playtest is measured", card, 1)
+			controls.text("Play for a few minutes, and leave the game alone for the last one. What was found is shown after you stop.", card, 2)
+			local row = controls.area(card, 3, 8, true)
+			controls.button("Mark", "main", row, 1, function()
+				measuring.mark("mark")
+				say("Marked. Do the same thing at least 5 times and press Mark after each, to see what it leaves behind.")
+			end, "Press this after each round, or after closing a window. What is left after each mark is compared.")
+			controls.button("Look what is still in memory", "button", row, 2, function()
+				say("Looking. The game can stand still for a moment.")
+				local problem = measuring.snapshot()
+				say(problem or "Done. Do it once more later: the difference shows which script holds more and more.", if problem then "warning" else "success")
+			end, "Asks Studio which scripts hold objects that aren't in the game any more")
+			controls.button("Measure scripts for 5 seconds", "button", row, 3, function()
+				say("Measuring the scripts of the server.")
+				local problem = measuring.profile()
+				say(problem or "Done. The slowest functions are shown after the playtest.", if problem then "warning" else "success")
+			end, "Shows which functions take the most time. That makes the game a little slower while it runs.")
+		end
+		if not playtest then
+			return
+		end
+		local card = controls.card(playtestArea, 2, 4)
+		controls.title(Report.playtestTitle(playtest), card, 1)
+		for index, line in Report.comparison(playtest) do
+			controls.text(line, card, 1 + index)
+		end
+		if #playtest.slow > 0 then
+			controls.title("Most time in scripts", card, 200, "text")
+			for index, slow in playtest.slow do
+				if slow.target and slow.line > 0 then
+					controls.link(Report.slowText(slow), card, 200 + index, function()
+						actions.open({ target = slow.target, line = slow.line })
+					end, "Open the script at this line")
+				else
+					controls.text(Report.slowText(slow), card, 200 + index)
+				end
+			end
+			controls.small("From samples, so short functions can be missing.", card, 300)
+		end
+		controls.quiet(if showsNumbers then "Hide the numbers" else "Show the numbers", card, 301, function()
+			showsNumbers = not showsNumbers
+			renderPlaytest()
+			controls.redraw(playtestArea)
+		end)
+		if showsNumbers then
+			for index, side in playtest.sides do
+				local area = controls.area(card, 301 + index, 2)
+				controls.title(string.upper(string.sub(side.name, 1, 1)) .. string.sub(side.name, 2), area, 1, "text")
+				for order, series in side.series do
+					controls.text(Report.seriesText(series), area, 1 + order, if series.answer == "not measured" then "dim" else nil)
+				end
+				if side.gap > 0 then
+					controls.text(`For {math.ceil(side.gap)} seconds nothing was heard, so something can be missing.`, area, 1000, "dim")
+				end
+			end
+			controls.small("Measured in Studio on this computer, which is no phone. Studio and its plugins use memory too.", card, 1000)
+		end
+	end
+	-- `new` is what the checker program made of the last playtest.
+	function self.showPlaytest(new: any)
+		playtest = new
+		renderPlaytest()
+	end
+	-- `tools` is what a playtest that runs now can do.
+	function self.showMeasuring(tools: any)
+		measuring = tools
+		renderPlaytest()
+	end
+
 	-- What the window can do with the page -------------------------------------------------
 
 	function render()
+		renderPlaytest()
 		local isEmpty = view == nil
 		welcome.Visible = isEmpty
 		for _, area in { top, advice, searchArea, results, bottom } do
@@ -4851,6 +5685,13 @@ local WINDOW = {
 	{ name = "motion", text = "Animations" },
 }
 
+-- The names are those of sharp-luau/src/playtest/report.rs.
+local LIMITS = {
+	{ name = "frame", text = "Time per frame in milliseconds (16.7 is 60 frames per second)" },
+	{ name = "memory", text = "Memory in MB (with Studio's own)" },
+	{ name = "instances", text = "Objects" },
+	{ name = "draw.calls", text = "Draw calls" },
+}
 local DEPTHS = {
 	{ name = "Fast", says = "Simple calculations inside one script." },
 	{ name = "Balanced", says = "Also small functions, and values that come from your module scripts." },
@@ -4880,7 +5721,44 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 
 	addSwitches(WORK, section("While you work", 1))
 
-	local work = section("Find more mistakes (experimental)", 2)
+	local measuring = section("Measure playtests (experimental)", 2)
+	controls.text("Looks once per second at memory, objects and speed while you playtest, and says what keeps growing, what is left behind and when it was slow. It never changes your game. Everything stays on this computer.", measuring, 2)
+	addSwitches({ { name = "measure", text = "Measure my playtests (new)" } }, measuring)
+	controls.text("Tell me when one of these is passed. Leave empty what you don't mind.", measuring, 20)
+	local limitBoxes: { [string]: any } = {}
+	local function savePlan()
+		local plan = { limits = {}, markOn = (string.gsub(limitBoxes.markOn.Text, "^%s*(.-)%s*$", "%1")) }
+		for _, limit in LIMITS do
+			local text = string.gsub(limitBoxes[limit.name].Text, ",", ".")
+			plan.limits[limit.name] = tonumber(text)
+		end
+		actions.setPlan(plan)
+	end
+	for index, limit in LIMITS do
+		controls.small(limit.text, measuring, 20 + index * 2)
+		limitBoxes[limit.name] = controls.input(measuring, 21 + index * 2, "No limit")
+	end
+	controls.small("If your game has rounds: an attribute of Workspace that changes with each round. What is left after each one is then compared.", measuring, 40)
+	limitBoxes.markOn = controls.input(measuring, 41, "No attribute")
+	local function showPlan()
+		local plan = actions.getPlan()
+		for name, box in limitBoxes do
+			box.Text = if name == "markOn" then plan.markOn elseif plan.limits[name] then tostring(plan.limits[name]) else ""
+		end
+	end
+	for _, box in limitBoxes do
+		box.FocusLost:Connect(function()
+			savePlan()
+			showPlan()
+		end)
+	end
+	table.insert(refreshers, showPlan)
+	controls.quiet("Forget my earlier playtests", measuring, 42, function()
+		actions.forgetPlaytests()
+		say("Forgotten. The next playtest starts a new comparison.", "success")
+	end, "The numbers of your last playtests, which new ones are compared with")
+
+	local work = section("Find more mistakes (experimental)", 3)
 	controls.text("The checker program can work out safe calculations in your scripts, like 16 * 2, and use the results to find mistakes before you press Play. Your scripts never run for this.", work, 2)
 	table.insert(refreshers, controls.switch("Work out safe calculations", work, 3, function()
 		return actions.getSetting("evaluate")
@@ -4907,11 +5785,11 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	controls.text("Scripts go to things by their names, like workspace.Door.Handle. This looks whether something with that name is there right now.", work, 6)
 	addSwitches({ { name = "names", text = "Look for names that aren't in the game (new)" } }, work)
 
-	local tidy = section("Tidy up", 3)
+	local tidy = section("Tidy up", 4)
 	controls.text("Code that nothing uses or reaches, old functions, and lines that look like a small mistake. They come last on the list, and don't count as problems.", tidy, 2)
 	addSwitches({ { name = "hints", text = "Also show what I could tidy up" } }, tidy)
 
-	local window = section("This window", 4)
+	local window = section("This window", 5)
 	controls.text("Text size", window, 2)
 	local sizes = controls.area(window, 3, 6, true)
 	local function showSizes()
@@ -4928,10 +5806,10 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	addSwitches(WINDOW, window)
 	controls.small("The colours follow the theme that you chose for Studio.", window, 20)
 
-	local hidden = section("Hidden problems", 5)
+	local hidden = section("Hidden problems", 6)
 	local hiddenList = controls.area(hidden, 2, 6)
 
-	local move = section("On another computer", 6)
+	local move = section("On another computer", 7)
 	controls.text("Settings, saved searches and what you ignored in this game, as text.", move, 2)
 	local settingsBox, pasteArea, pasteBox
 	local row = controls.area(move, 3, 8, true)
@@ -5090,6 +5968,9 @@ type Actions = {
 	getSetting: (name: string) -> any,
 	setSetting: (name: string, value: any) -> (),
 	selectionOnly: (on: boolean) -> (),
+	getPlan: () -> any,
+	setPlan: (plan: any) -> (),
+	forgetPlaytests: () -> (),
 }
 -- `off` has the checks that are turned off, `views` the saved searches, and `note` a few words about this update.
 type View = {
@@ -5368,6 +6249,8 @@ function Window.new(widget: any, cleaner: any, given: Actions)
 	local problems = pages.Problems.content
 	self.setOpenScript = problems.setOpenScript
 	self.setInside = problems.setInside
+	self.showPlaytest = problems.showPlaytest
+	self.showMeasuring = problems.showMeasuring
 	self.step = problems.step
 	function self.search()
 		self.go("Problems")
@@ -5614,6 +6497,10 @@ end
 -- Returns whether it worked.
 local function openPlace(place: any): boolean
 	local target = place.target
+	if not target and place.finding and place.finding.measured then
+		window.say("This was measured for the whole game, so there is no single place to open.")
+		return false
+	end
 	if not target or (target ~= workspace and not target.Parent) then
 		window.say("That item isn't in the game any more. Check again to refresh the list.", "warning")
 		return false
@@ -5707,7 +6594,7 @@ local function details(): string
 		`Checker program: {if answers then "answers" else "doesn't answer. " .. tostring(problem)}`,
 		`Last check: {session.scripts} {if session.scripts == 1 then "script" else "scripts"}, {session.unread} not read, {Report.problems(session.findings)} problems, {fixes} with a fix`,
 		`List is up to date: {if session:isBehind() then "no" else "yes"}`,
-		`Settings: watch {settingsStore:get("watch")}, models {settingsStore:get("models")}, playtest {settingsStore:get("playtest")}, calculations {session.wishes.interpreter}, names {session.wishes.ways}, hints {session.wishes.hints}`,
+		`Settings: watch {settingsStore:get("watch")}, models {settingsStore:get("models")}, playtest {settingsStore:get("playtest")}, measure {settingsStore:get("measure")}, calculations {session.wishes.interpreter}, names {session.wishes.ways}, hints {session.wishes.hints}`,
 		`Last message: {if string.find(lastProblem, "^The checker program") or lastProblem == STOPPED or lastProblem == "none" then lastProblem else "another error"}`,
 	}, "\n")
 end
@@ -5828,6 +6715,15 @@ window = Window.new(widget, cleaner, {
 		selectionOnly = on
 		applySelection()
 	end,
+	getPlan = function()
+		return settingsStore.plan
+	end,
+	setPlan = function(plan)
+		settingsStore:setPlan(plan)
+	end,
+	forgetPlaytests = function()
+		settingsStore:forgetPlaytests()
+	end,
 })
 cleaner:listen(Selection.SelectionChanged, function()
 	if selectionOnly then
@@ -5852,6 +6748,9 @@ widget:GetPropertyChangedSignal("Enabled"):Connect(function()
 end)
 openButton:SetActive(widget.Enabled)
 
+-- What the person can do while a playtest is measured, in the copy of the plugin that runs in it.
+local measuring: any = nil
+
 -- Actions can get a key in Studio's shortcut settings.
 for id, action in {
 	Check = { "Check my game", "Check the whole game with Chat Rule Checker", function()
@@ -5870,6 +6769,11 @@ for id, action in {
 	end },
 	Redo = { "Redo fix", "Do the last undone fix of Chat Rule Checker again", function()
 		move(false)
+	end },
+	Mark = { "Mark this moment", "While Chat Rule Checker measures a playtest: a round ended, or a window was closed", function()
+		if measuring then
+			measuring.mark("mark")
+		end
 	end },
 	Previous = { "Previous problem", "Open the problem before this one", function()
 		window.step(-1)
@@ -5922,8 +6826,11 @@ local function inspectModel(root: Instance)
 end
 
 if RunService:IsRunning() then
-	if settingsStore:get("playtest") then
-		Playtest.watch(cleaner)
+	if settingsStore:get("playtest") or settingsStore:get("measure") then
+		measuring = Playtest.watch(cleaner, if settingsStore:get("measure") then { markOn = settingsStore.plan.markOn } else nil)
+		if measuring then
+			window.showMeasuring(measuring)
+		end
 	end
 else
 	local missed: { [Instance]: boolean } = {}
@@ -6037,7 +6944,7 @@ else
 	if found then
 		local started = os.time()
 		cleaner:listen(StudioTestService:GetPropertyChangedSignal("EditModeActive"), function()
-			if not settingsStore:get("playtest") then
+			if not settingsStore:get("playtest") and not settingsStore:get("measure") then
 				return
 			end
 			if not StudioTestService.EditModeActive then
@@ -6045,12 +6952,26 @@ else
 				return
 			end
 			task.wait(1) -- The last news may still be on its way.
-			local ok, answer, unclear = pcall(Program.reports)
+			-- Another window with this game can have had a playtest since.
+			settingsStore:loadPlaytests()
+			local ok, answer, left, unclear, playtest = pcall(Program.reports, settingsStore.plan.limits, settingsStore.playtests)
+			if not ok or #Playtest.since({ playtest }, started) == 0 then
+				playtest = nil
+			end
 			local events = if ok then Playtest.since(answer, started) else {}
+			if not settingsStore:get("playtest") then
+				-- Only the measurements were asked for.
+				for index = #events, 1, -1 do
+					if not events[index].measured then
+						table.remove(events, index)
+					end
+				end
+				left = {}
+			end
 			if ok and unclear > 0 then
 				window.say("Your playtest told something, but it could also be from another Studio window that is open. Close the other one and playtest again.", "warning")
 			end
-			if #events == 0 then
+			if #events == 0 and not playtest then
 				return
 			end
 			while busy do
@@ -6062,7 +6983,19 @@ else
 				end
 				session:setEvents(events, newBreather(SECONDS_PER_STEP))
 				widget.Enabled = true
-				show(`Your playtest had {#events} {if #events == 1 then "problem" else "problems"}.`, "warning")
+				if playtest then
+					settingsStore:keepPlaytest(playtest.summary)
+					for _, slow in playtest.slow do
+						slow.target = session:find(slow.script)
+					end
+					window.showPlaytest(playtest)
+				end
+				if #events == 0 then
+					show("Your playtest was measured. Nothing stood out.", "success")
+					return
+				end
+				local more = Playtest.leftText(left, started)
+				show(`Your playtest had {#events} {if #events == 1 then "problem" else "problems"}.{if more then " " .. more else ""}`, "warning")
 			end)
 		end)
 	end
