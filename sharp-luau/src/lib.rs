@@ -32,6 +32,7 @@ pub mod lexer;
 pub mod lint;
 pub mod lookups;
 pub mod loops;
+pub mod measure;
 pub mod notes;
 mod number;
 pub mod parser;
