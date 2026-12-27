@@ -13,6 +13,7 @@ local LABELS = {
 	{ name = "Check this", count = "to check", meaning = "Might be a problem. You need to look." },
 	{ name = "February 2027", count = "to change by February 2027", meaning = "May break when Roblox changes R15 avatars on February 18, 2027." },
 	{ name = "May 2027", count = "to change by May 2027", meaning = "Roblox lists it as unsupported in the new chat system." },
+	{ name = "Your rule", count = "against your own rules", meaning = "A rule, a limit or a description that you wrote for this game says so. Nothing else is wrong with it." },
 	{ name = "Tidy up", count = "to tidy up", meaning = "No mistake, but the script would be clearer without it. You asked for these in Settings." },
 }
 local MANY = 3
@@ -34,7 +35,7 @@ export type Meet = { where: string, line: number, twin: number?, count: number, 
 -- What a group shows, one below the other: a place, or many places with one cause. `step` is a line that is the cause,
 -- and `note` what all of them say.
 export type Entry = { key: string, places: { Place }, isOne: boolean, step: any, note: string? }
-export type Group = { key: string, label: string, title: string, why: string, todo: string, places: { Place }, entries: { Entry }, meet: Meet? }
+export type Group = { key: string, label: string, title: string, why: string, todo: string, places: { Place }, entries: { Entry }, meet: Meet?, order: string? }
 
 -- In a big game, twenty problems can all pass through one function. Fixing it there is far less work.
 local function findMeet(places: { Place }): Meet?
@@ -122,7 +123,25 @@ end
 
 -- Problems with the same reason and the same advice belong together.
 function Report.groupKey(finding): string
-	return finding.rule .. finding.why .. finding.todo
+	return finding.rule .. finding.why .. finding.todo .. (finding.order or "")
+end
+
+-- What a person moved to the start or the end of the list stays recognizable.
+local RANKS = { first = -1, last = 1 }
+local function rankOf(group: Group): number
+	return RANKS[group.order or ""] or 0
+end
+function Report.orderText(group: Group): string?
+	return if group.order then `Your settings put this {group.order}.` else nil
+end
+
+-- What the settings of the person hide of what matters most, or nil. `hidden` is from the program.
+function Report.hiddenText(hidden: { { what: string, count: number } }): string?
+	local parts = {}
+	for _, one in hidden do
+		table.insert(parts, if one.count > 0 then `{one.count} under "{one.what}"` else `"{one.what}" (nothing there now)`)
+	end
+	return if #parts > 0 then `Your settings hide {table.concat(parts, ", ")}. Settings can show it again.` else nil
 end
 
 -- Several parts of the page need the same groups, and with thousands of problems they take a while.
@@ -139,7 +158,7 @@ function Report.group(findings): { Group }
 		local key = Report.groupKey(finding)
 		local group = byKey[key]
 		if not group then
-			group = { key = key, label = finding.label, title = finding.title, why = finding.why, todo = finding.todo, places = {}, entries = {}, meet = nil }
+			group = { key = key, label = finding.label, title = finding.title, why = finding.why, todo = finding.todo, places = {}, entries = {}, meet = nil, order = finding.order }
 			byKey[key] = group
 			table.insert(groups, group)
 		end
@@ -160,7 +179,9 @@ function Report.group(findings): { Group }
 		group.meet = findMeet(group.places)
 	end
 	table.sort(groups, function(a, b)
-		if ORDER[a.label] ~= ORDER[b.label] then
+		if rankOf(a) ~= rankOf(b) then
+			return rankOf(a) < rankOf(b)
+		elseif ORDER[a.label] ~= ORDER[b.label] then
 			return ORDER[a.label] < ORDER[b.label]
 		end
 		return position[a] < position[b]
@@ -421,6 +442,38 @@ function Report.headline(findings, gaps: { Gap }?): string
 	return if tidy > 0 then `{text}, {tidy} to tidy up` else text
 end
 
+-- What a person should know about their own settings when they look at the list, or nil.
+function Report.ownText(own: any, hidden: { { what: string, count: number } }): string?
+	local parts = {}
+	if own and #own.problems > 0 then
+		table.insert(parts, "What you set for this game has a mistake, so none of it is used. Settings says where.")
+	end
+	table.insert(parts, Report.hiddenText(hidden))
+	if own and #own.notes > 0 then
+		table.insert(parts, `Settings has {if #own.notes == 1 then "a note" else `{#own.notes} notes`} about your own rules.`)
+	end
+	return if #parts > 0 then table.concat(parts, " ") else nil
+end
+
+-- The folders that these places are in, the one with the most first, as the settings name them.
+function Report.folders(places: { Place }, most: number): { string }
+	local count: { [string]: number }, list = {}, {}
+	for _, place in places do
+		local folder = string.match(place.where or "", "^(.*)%.[^.]*$")
+		-- A star has a meaning of its own in the settings.
+		if folder and not string.find(folder, "*", 1, true) then
+			if not count[folder] then
+				table.insert(list, folder)
+			end
+			count[folder] = (count[folder] or 0) + 1
+		end
+	end
+	table.sort(list, function(one, other)
+		return if count[one] ~= count[other] then count[one] > count[other] else one < other
+	end)
+	return table.move(list, 1, math.min(#list, most), 1, {})
+end
+
 -- What couldn't be looked into, for one reason. Not all places have to be in the list.
 export type Gap = { title: string, why: string, count: number, places: { any } }
 local GAPS = {
@@ -592,6 +645,9 @@ function Report.toText(findings, scripts: number, unread: number, gaps: { Gap }?
 	for _, group in Report.group(findings) do
 		table.insert(lines, `{string.upper(group.label)}: {group.title}`)
 		table.insert(lines, group.why)
+		if group.order then
+			table.insert(lines, Report.orderText(group) :: string)
+		end
 		table.insert(lines, "What to do: " .. group.todo)
 		if group.meet then
 			table.insert(lines, Report.meetText(group.meet))

@@ -139,20 +139,40 @@ end
 
 -- What a check can do besides the usual. `interpreter` is how much the program may work out: "off", "fast", "balanced" or
 -- "deep". With `ways`, the answer also has the ways to things in the game that the scripts write: see Ways. With `hints`
--- it has what could be tidied up. An older program doesn't know some of these and leaves them out.
-export type Wishes = { interpreter: string, ways: boolean, hints: boolean }
-export type Answer = { scripts: number, findings: { any }, ways: { any }?, gaps: { any }?, calls: { all: number, open: number }? }
+-- it has what could be tidied up. `settings` is the text with what is set for this game. An older program doesn't know
+-- some of these and leaves them out.
+export type Wishes = { interpreter: string, ways: boolean, hints: boolean, settings: string? }
+-- What the settings of the game did. `places` are those of which the rules of the person have to know everything, and
+-- `hidden` counts what they hide of the things that matter most.
+export type Own = { problems: { string }, notes: { string }, places: { string }, hidden: { { what: string, count: number } } }
+export type Answer = { scripts: number, findings: { any }, ways: { any }?, gaps: { any }?, calls: { all: number, open: number }?, own: Own? }
 
--- Checks what was sent. `revision` and `count`, the number of scripts, say what the answer has to be about.
-function Program.check(check: string, revision: number, count: number, numbers: { string }, items: { Item }, wishes: Wishes): Answer
+-- Checks what was sent. `revision` and `count`, the number of scripts, say what the answer has to be about. `complete` are
+-- the places of which everything was sent.
+function Program.check(check: string, revision: number, count: number, numbers: { string }, items: { Item }, wishes: Wishes, complete: { string }): Answer
 	local answer = ask("/check", HttpService:JSONEncode({
 		check = check, revision = revision, count = count, numbers = numbers, items = items,
 		interpreter = wishes.interpreter, ways = wishes.ways, hints = wishes.hints, gaps = true,
+		settings = wishes.settings, complete = if wishes.settings then complete else nil,
 	}))
 	if answer.check ~= check or answer.revision ~= revision then
 		error(Program.OUT_OF_STEP, 0)
 	end
 	return answer
+end
+
+-- What the program says about a text with settings: whether it is `good`, and if not, the `problems`. If it is, `words` say
+-- what is set for the game and by whom, `changes` what is different from the `old` settings, and `text` is the same with
+-- lines that a person can read.
+export type Word = { says: string, from: string, rule: number? }
+export type Opinion = { good: boolean, problems: { string }, words: { Word }, changes: { string }, text: string }
+function Program.settings(text: string, old: string?): Opinion
+	return ask("/settings", HttpService:JSONEncode({ text = Paths.clean(text), old = old }))
+end
+
+-- Settings with a first description of what a module gives and takes, as a text.
+function Program.describe(check: string, revision: number, script: number): string
+	return ask("/describe", HttpService:JSONEncode({ check = check, revision = revision, script = script })).text
 end
 
 -- Forgets a whole check. The program only has room for a few.

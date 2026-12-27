@@ -112,7 +112,7 @@ impl Choice {
             && (self.places.is_empty() || self.places.iter().any(|place| is_in(place, about.place, steps)))
     }
 
-    fn words(&self) -> String {
+    pub fn words(&self) -> String {
         let what = match (&self.rule, &self.label) {
             (Some(rule), _) => {
                 let known = RULES.iter().find(|one| one.name == rule);
@@ -253,6 +253,8 @@ pub struct Settings {
     pub own: Vec<Rule>,
     pub libraries: Vec<Library>,
     personal: Personal,
+    /// From a version that had nothing for a game. So it says nothing about the game, and takes nothing away.
+    is_old: bool,
 }
 
 impl Settings {
@@ -270,6 +272,18 @@ impl Settings {
                     let texts = |name| spot.value.get(name).and_then(Json::list).unwrap_or_default().iter();
                     let texts = |name| texts(name).filter_map(Json::text).map(str::to_owned).collect();
                     (settings.personal.off, settings.personal.ignored) = (texts("off"), texts("ignored"));
+                    let views = spot.value.get("views").and_then(Json::list).unwrap_or_default().iter();
+                    settings.personal.views =
+                        views.filter_map(|view| view.get("name")?.text()).map(str::to_owned).collect();
+                    for (name, choices) in VALUES {
+                        let words = match spot.value.get("values").and_then(|values| values.get(name)) {
+                            Some(Json::Bool(is_on)) if choices.is_empty() => if *is_on { "on" } else { "off" }.into(),
+                            Some(Json::Text(text)) if choices.contains(&text.as_str()) => format!("\"{text}\""),
+                            _ => continue,
+                        };
+                        settings.personal.values.push((name, words));
+                    }
+                    settings.is_old = true;
                     return Some(settings);
                 }
                 Some(FORMAT) => {}
@@ -411,6 +425,7 @@ impl Settings {
     /// only added, and never taken away.
     pub fn changes(&self, new: &Self) -> Vec<String> {
         let (before, after) = (self.words(), new.words());
+        let after = if new.is_old { before.clone() } else { after };
         let missing = |all: &[(String, Origin)], one: &str| !all.iter().any(|(words, _)| words == one);
         let mut all = Vec::new();
         all.extend(after.iter().filter(|(words, _)| missing(&before, words)).map(|(words, _)| format!("New: {words}")));

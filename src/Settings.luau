@@ -10,8 +10,9 @@ local OFF_KEY, VIEWS_KEY = "ChatRuleChecker_Off", "ChatRuleChecker_Views"
 local MOST_VIEWS, LONGEST_TEXT = 20, 200
 -- Playtests to compare with, of one game. The oldest one makes room.
 local MOST_PLAYTESTS, LONGEST_PLAYTEST = 8, 20000
--- Goes up when older versions could no longer read what `export` makes.
+-- Goes up when older versions could no longer read what `export` makes. The first one had nothing about the game itself.
 local FORMAT = 2
+local OLDEST_FORMAT = 1
 local DEFAULTS = {
 	watch = true, -- Check again by itself when a script changes.
 	models = true, -- Look at models as they are added.
@@ -34,6 +35,9 @@ export type View = { name: string, text: string, labels: { string }, new: boolea
 -- What the person set for measuring a game: numbers that shouldn't be passed, and an attribute of the workspace. Each
 -- change of that is a mark.
 export type Plan = { limits: { [string]: number }, markOn: string }
+-- What is set for one game: a profile, rules, limits and so on. Only the checker program knows what can be in it, see
+-- sharp-luau/src/own/settings.rs. The limits for playtests are in the plan instead.
+export type Game = { [string]: any }
 export type Settings = typeof(setmetatable({} :: {
 	plugin: any,
 	values: { [string]: any },
@@ -43,6 +47,8 @@ export type Settings = typeof(setmetatable({} :: {
 	ignored: { [string]: boolean },
 	planKey: string,
 	plan: Plan,
+	gameKey: string,
+	game: Game,
 	playtestsKey: string,
 	playtests: { any }, -- The newest one is at the end.
 }, Settings))
@@ -79,6 +85,16 @@ local function unpackTable(text: any): { [any]: any }?
 		return HttpService:JSONDecode(unpack(text))
 	end)
 	return if ok and type(value) == "table" then value else nil
+end
+local function copy(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local new = {}
+	for key, inner in value do
+		new[key] = copy(inner)
+	end
+	return new
 end
 
 local function readPlan(value: any): Plan
@@ -128,6 +144,7 @@ function Settings.new(plugin: any, place: string): Settings
 		plugin = plugin, values = {}, off = {}, views = {},
 		ignoredKey = "ChatRuleChecker_Ignored_" .. place, ignored = {},
 		planKey = "ChatRuleChecker_Plan_" .. place, plan = { limits = {}, markOn = "" },
+		gameKey = "ChatRuleChecker_Game_" .. place, game = {},
 		playtestsKey = "ChatRuleChecker_Playtests_" .. place, playtests = {},
 	}, Settings)
 	self:load()
@@ -168,6 +185,7 @@ function Settings.load(self: Settings)
 		end
 	end
 	self.plan = readPlan(unpackTable(read(self.planKey).plan))
+	self.game = unpackTable(read(self.gameKey).game) or {}
 	self:loadPlaytests()
 end
 
@@ -234,6 +252,29 @@ function Settings.setPlan(self: Settings, plan: any)
 	write(self, self.planKey, { plan = packTable(self.plan) })
 end
 
+-- The checker program checks the game's settings each time that it uses them, so a damaged text does no harm.
+function Settings.setGame(self: Settings, game: Game)
+	self.game = game
+	write(self, self.gameKey, if next(game) then { game = packTable(game) } else {})
+end
+
+-- What the checker program is told, or nil if nothing is set for this game.
+function Settings.gameText(self: Settings): string?
+	return if next(self.game) then HttpService:JSONEncode({ chatRuleChecker = FORMAT, game = self.game }) else nil
+end
+
+-- A copy of the game's settings with one of the parts in it that are lists, such as "rules", ready to be changed.
+function Settings.gameWith(self: Settings, part: string): (Game, { any })
+	local game = copy(self.game)
+	game[part] = if type(game[part]) == "table" then game[part] else {}
+	return game, game[part]
+end
+
+-- Everything that an import or a new rule can change, to bring it back with `restore`.
+function Settings.keep(self: Settings): any
+	return copy({ values = self.values, off = self.off, views = self.views, ignored = self.ignored, plan = self.plan, game = self.game })
+end
+
 -- Keeps what the checker program made of a playtest, to compare the next one with it.
 function Settings.keepPlaytest(self: Settings, playtest: any)
 	if #packTable(playtest) > LONGEST_PLAYTEST then
@@ -297,6 +338,17 @@ function Settings.removeView(self: Settings, name: string)
 	writeViews(self)
 end
 
+-- `kept` is what `keep` gave.
+function Settings.restore(self: Settings, kept: any)
+	self.values, self.off, self.views, self.ignored = kept.values, kept.off, kept.views, kept.ignored
+	write(self, KEY, self.values)
+	write(self, OFF_KEY, self.off)
+	writeViews(self)
+	write(self, self.ignoredKey, self.ignored)
+	self:setPlan(kept.plan)
+	self:setGame(kept.game)
+end
+
 local function names(set: { [string]: boolean }): { string }
 	local list = {}
 	for name in set do
@@ -308,15 +360,22 @@ end
 
 -- Everything as text, to use on another computer or to give to the rest of the team.
 function Settings.export(self: Settings): string
-	return HttpService:JSONEncode({ chatRuleChecker = FORMAT, values = self.values, off = names(self.off), views = self.views, ignored = names(self.ignored) })
+	local game = copy(self.game)
+	if next(self.plan.limits) then
+		game.limits = if type(game.limits) == "table" then game.limits else {}
+		game.limits.playtest = self.plan.limits
+	end
+	return HttpService:JSONEncode({ chatRuleChecker = FORMAT, values = self.values, off = names(self.off), views = self.views, ignored = names(self.ignored), game = if next(game) then game else nil })
 end
 
--- Takes over what `export` made. What was ignored and saved here stays. Returns false if it isn't such a text.
+-- Takes over what `export` made, or what somebody wrote. The checker program has to agree with the text first. What was
+-- ignored and saved here stays, but what is set for the game becomes what the text says. Returns false if it isn't such
+-- a text.
 function Settings.import(self: Settings, text: string): boolean
 	local ok, data = pcall(function()
 		return HttpService:JSONDecode(text)
 	end)
-	if not ok or type(data) ~= "table" or data.chatRuleChecker ~= FORMAT then
+	if not ok or type(data) ~= "table" or type(data.chatRuleChecker) ~= "number" or data.chatRuleChecker < OLDEST_FORMAT or data.chatRuleChecker > FORMAT then
 		return false
 	end
 	local function part(name: string): { [any]: any }
@@ -346,6 +405,14 @@ function Settings.import(self: Settings, text: string): boolean
 		end
 	end
 	write(self, self.ignoredKey, self.ignored)
+	if data.chatRuleChecker > OLDEST_FORMAT then
+		local game = part("game")
+		local limits = if type(game.limits) == "table" then game.limits else {}
+		self:setPlan({ limits = limits.playtest, markOn = self.plan.markOn })
+		limits.playtest = nil
+		game.limits = if next(limits) then limits else nil
+		self:setGame(game)
+	end
 	return true
 end
 

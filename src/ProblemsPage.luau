@@ -10,6 +10,8 @@ local PLACES_SHOWN, KINDS_SHOWN = 20, 30
 local LINKS_SHOWN = 5
 -- A longer way is folded, with its first and last step in sight.
 local STEPS_SHOWN = 4
+-- Of the folders in which a kind of problem can be hidden.
+local FOLDERS_SHOWN = 5
 local OPEN_AT_FIRST = 2
 -- Of what a fix takes away, and of what it puts there.
 local PREVIEW_LINES = 20
@@ -56,6 +58,8 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 	local headline = controls.title("", top, 1, "head")
 	local coverage = controls.small("", top, 2)
 	local sinceLine = controls.small("", top, 3)
+	-- What the settings of the person do that nobody should forget.
+	local ownLine = controls.text("", top, 3)
 	local gapsButton
 	local showsGaps = false
 	local gapsArea = controls.area(top, 5, 6)
@@ -373,6 +377,10 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			body = controls.area(card, 2, 8)
 			controls.pad(body, 0, 12).PaddingBottom = UDim.new(0, 12)
 			controls.text(group.why, body, 1)
+			local orderText = Report.orderText(group)
+			if orderText then
+				controls.small(orderText, body, 1)
+			end
 			local todo = controls.area(body, 2, 2)
 			controls.title("What to do", todo, 1, "text")
 			controls.text(group.todo, todo, 2)
@@ -408,9 +416,30 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 			end
 			controls.divider(body, 1e6)
 			local last = controls.area(body, 1e6 + 1, 14, true)
-			controls.quiet("Turn this check off", last, 1, function()
-				actions.turnOff(group.places[1].finding.rule, group.title, true)
-			end, "Never look for this again, in all your games. Settings can turn it on again.")
+			local rule = group.places[1].finding.rule
+			local where
+			-- Rules of the person are only in this game.
+			if group.label ~= "Your rule" then
+				controls.quiet("Turn this check off", last, 1, function()
+					actions.turnOff(rule, group.title, true)
+				end, "Never look for this again, in all your games. Settings can turn it on again.")
+			end
+			controls.quiet("Hide it only here", last, 1, function()
+				where.Visible = not where.Visible
+				if where.Visible and #where:GetChildren() == 1 then
+					controls.chip("This game", where, 1, false, nil, function()
+						actions.hideHere(rule, group.title, nil)
+					end)
+					for index, folder in Report.folders(group.places, FOLDERS_SHOWN) do
+						controls.chip(folder, where, 1 + index, false, nil, function()
+							actions.hideHere(rule, group.title, folder)
+						end)
+					end
+				end
+				controls.reveal(where)
+			end, "Hides this kind of problem in this game, or in one folder of it. Settings can show it again.")
+			where = controls.area(body, 1e6 + 3, 6, true)
+			where.Visible = false
 			local details
 			controls.quiet("Technical details", last, 2, function()
 				details.Visible = not details.Visible
@@ -756,6 +785,8 @@ function ProblemsPage.new(page: any, look: any, controls: any, actions: any, say
 		coverage.Text = (if view.note then view.note .. " " else "") .. Report.coverage(view.shown, view.scripts, view.unread)
 		local since = Report.since(view.shown, view.solved)
 		sinceLine.Text, sinceLine.Visible = since or "", since ~= nil
+		local ownText = Report.ownText(view.own, view.hidden)
+		ownLine.Text, ownLine.Visible = ownText or "", ownText ~= nil
 		undoButton.Visible, redoButton.Visible, copyButton.Visible = view.undo > 0, view.redo > 0, hasProblems
 		tools.Visible = undoButton.Visible or redoButton.Visible or hasProblems
 		reportBox.Visible = false

@@ -10,7 +10,7 @@ use super::facts::{About, Game, Load, Thing};
 use super::library::Library;
 use super::read::Problem;
 use super::rules::{self, Found, Rule};
-use super::settings::{self, Order, Settings, OWN_LABEL, OWN_LIMIT};
+use super::settings::{self, Order, Origin, Settings, OWN_LABEL, OWN_LIMIT};
 use crate::budget::{self, Budget, Over, Steps};
 use crate::diag::LineMap;
 use crate::game::rules::{Label, RULES};
@@ -433,13 +433,27 @@ pub fn answer(text: &str, old: Option<&str>) -> Json {
         }
     };
     let before = old.and_then(|old| Settings::read(old).ok()).unwrap_or_default();
-    let words = settings.words().into_iter();
-    let words = words.map(|(says, origin)| map([("says", says.as_str().into()), ("from", origin.name().into())]));
+    // The person's own entries in "rules" are told with their number, so that the plugin can take one away.
+    let mut own = settings.choices.iter().filter(|choice| choice.origin == Origin::Own).map(settings::Choice::words);
+    let mut next = own.next();
+    let mut number = 0;
+    let words = settings.words().into_iter().map(|(says, origin)| {
+        let mut told = vec![("says".to_owned(), says.as_str().into()), ("from".to_owned(), origin.name().into())];
+        if origin == Origin::Own && next.as_ref() == Some(&says) {
+            number += 1;
+            told.push(("rule".to_owned(), number.into()));
+            next = own.next();
+        }
+        Json::Map(told)
+    });
+    let words: Vec<_> = words.collect();
+    let pretty = Json::parse(text).map(|read| read.pretty()).unwrap_or_default();
     let limits = settings.playtest.iter().map(|(name, limit, _)| ((*name).to_owned(), Json::Number(*limit)));
     map([
         ("good", Json::Bool(true)),
         ("problems", Json::List(Vec::new())),
-        ("words", Json::List(words.collect())),
+        ("words", Json::List(words)),
+        ("text", pretty.as_str().into()),
         ("changes", texts(&before.changes(&settings))),
         ("places", texts(&settings.places())),
         ("playtest", Json::Map(limits.collect())),

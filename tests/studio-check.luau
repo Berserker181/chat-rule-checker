@@ -700,6 +700,33 @@ elseif marker then
 			assert(isOff and kept and moved, `{isOff} {kept} {moved}`)
 			assert(before)
 		end)
+		step("rules for one game hide, tell and order, stay in Studio's own file, and can all be taken back", function()
+			local shops = Instance.new("Folder")
+			shops.Name = "CheckerShops"
+			shops.Parent = workspace
+			local bad = Instance.new("Model")
+			bad.Name = 'Bad "shop"'
+			bad.Parent = shops
+			local own = { name = "sign", title = "A shop has a sign", where = { all = { { path = "Workspace.CheckerShops.*" }, { class = "Model" } } }, must = { child = { name = "Sign" } } }
+			changeGame({ rules = { { rule = "client-amount", show = false }, { rule = "own-sign", order = "first" } }, own = { own } }, "Changed.")
+			idle()
+			local first = has("own-sign")
+			local isHidden = not has("client-amount") and onScreen("Your settings hide") ~= nil
+			local kept = Settings.new(plugin, tostring(string.match(settingsStore.gameKey, "Game_(.*)$"))).game
+			local sign = Instance.new("Part")
+			sign.Name = "Sign"
+			sign.Anchored = true
+			sign.Parent = bad
+			waitFor("the shop to be fine", function() return not has("own-sign") end, 20)
+			changeGame({}, "Back.")
+			idle()
+			shops:Destroy()
+			assert(first and first.target == bad and first.order == "first" and first.label == "Your rule", "the own rule")
+			assert(isHidden, "nothing was hidden")
+			equal(kept.own, { own })
+			assert(has("client-amount"), "it didn't come back")
+			return first.note
+		end)
 		step("the program stops in the middle of a fix: undo works, and the list recovers", function()
 			local finding = assert(has("freezing-loop"))
 			local target, source = finding.target, Scanner.read(finding.target)

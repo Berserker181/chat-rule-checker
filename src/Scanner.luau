@@ -125,6 +125,78 @@ function Scanner.scan(step: (Found) -> ()): Found
 	return found
 end
 
+-- Whether a name fits. A star stands for any number of letters, but not for a dot. The first place where each part fits is
+-- always good enough, so this never takes long.
+local function fits(pattern: string, name: string): boolean
+	local parts = string.split(pattern, "*")
+	if #parts == 1 then
+		return pattern == name
+	end
+	local first, last = parts[1], parts[#parts]
+	if #name < #first + #last or string.sub(name, 1, #first) ~= first or string.sub(name, #name - #last + 1) ~= last then
+		return false
+	end
+	local at, stop = #first + 1, #name - #last
+	for index = 2, #parts - 1 do
+		local _, ends = string.find(name, parts[index], at, true)
+		if not ends or ends > stop then
+			return false
+		end
+		at = math.max(at, ends + 1)
+	end
+	return true
+end
+
+-- Everything that is at a place as the rules of a person name it, such as "ServerStorage.*.Pets", or in it. "*" is the
+-- whole game. Stops when there are more than `most`. Returns whether that is all.
+function Scanner.inside(place: string, most: number): ({ Instance }, boolean)
+	local found: { Instance } = {}
+	local isKnown = false
+	local function take(object: Instance)
+		table.insert(found, object)
+		for _, inner in object:GetDescendants() do
+			if #found > most then
+				return
+			end
+			table.insert(found, inner)
+		end
+	end
+	local function look(object: Instance, parts: { string }, at: number)
+		-- A name can have dots in it, and then it is as long as several parts.
+		local names = string.split(Paths.clean(object.Name), ".")
+		for index, name in names do
+			local part = parts[at + index - 1]
+			if not part then
+				break -- This one is in the place, going by its name.
+			elseif not fits(part, name) then
+				return
+			end
+		end
+		isKnown = true
+		if at + #names > #parts then
+			take(object)
+			return
+		end
+		for _, child in object:GetChildren() do
+			if #found > most then
+				return
+			end
+			look(child, parts, at + #names)
+		end
+	end
+	local parts = string.split(place, ".")
+	for _, name in Scanner.PLACES do
+		local ok, service = pcall(function()
+			return game:GetService(name)
+		end)
+		if ok then
+			look(service, parts, 1)
+		end
+	end
+	local isAll = isKnown and #found <= most
+	return if #found > most then table.move(found, 1, most, 1, {}) else found, isAll
+end
+
 -- What is wrong with these objects. With a `world`, also what is wrong with the game as a whole. This is quick
 -- enough to do again and again, because only things worth a look are in the list.
 function Scanner.check(watched: { Instance }, unreadable: { [Instance]: boolean }, world: Objects.World?, step: () -> ()): Things

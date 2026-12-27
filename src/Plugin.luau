@@ -1,6 +1,7 @@
 -- Starts everything, and connects the window with the checked game.
 
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
+local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local ScriptEditorService = game:GetService("ScriptEditorService")
 local Selection = game:GetService("Selection")
@@ -53,6 +54,7 @@ local function applyWishes()
 		interpreter = if settingsStore:get("evaluate") then string.lower(settingsStore:get("depth")) else "off",
 		ways = settingsStore:get("names"),
 		hints = settingsStore:get("hints"),
+		settings = settingsStore:gameText() or "",
 	})
 end
 applyWishes()
@@ -120,11 +122,26 @@ local function isIgnored(finding: any): boolean
 	return settingsStore:isIgnored(Report.exactKey(finding)) or settingsStore:isIgnored(Report.key(finding))
 end
 
--- What the person wants to see.
-local function visible(): ({ any }, number)
+-- What the person wants to see, how much is ignored, and how much that matters most is hidden by a setting.
+local function visible(): ({ any }, number, { any })
 	local shown, ignored = {}, 0
+	local hidden = if session.own then table.clone(session.own.hidden) else {}
+	local function hide(what: string)
+		for index, one in hidden do
+			if one.what == what then
+				hidden[index] = { what = what, count = one.count + 1 }
+				return
+			end
+		end
+		table.insert(hidden, { what = what, count = 1 })
+	end
 	for _, finding in session.findings do
 		if settingsStore:isOff(finding.rule) then
+			if finding.rule == "broken-script" then
+				hide("Broken scripts")
+			elseif MODEL_LABELS[finding.label] then
+				hide(finding.label)
+			end
 			continue
 		elseif isIgnored(finding) then
 			ignored += 1
@@ -132,7 +149,7 @@ local function visible(): ({ any }, number)
 			table.insert(shown, finding)
 		end
 	end
-	return Report.holdBack(shown), ignored
+	return Report.holdBack(shown), ignored, hidden
 end
 
 -- Since when each broken script is broken. The ones that the list already tells of have 0.
@@ -154,7 +171,7 @@ end
 -- Shows the list as it is now. `text` is the answer to what the person clicked, and `offer` something to do about it.
 -- An update that nobody asked for has only a note, so that it doesn't wipe an answer.
 local function show(text: string?, kind: string?, offer: any?, note: string?)
-	local shown, ignored = visible()
+	local shown, ignored, hidden = visible()
 	local titles, off = {}, {}
 	for _, finding in session.findings do
 		titles[finding.rule] = finding.title
@@ -173,7 +190,7 @@ local function show(text: string?, kind: string?, offer: any?, note: string?)
 	for _, finding in if session.changes then session.changes.solved else {} do
 		solved += if settingsStore:isOff(finding.rule) or isIgnored(finding) then 0 else 1
 	end
-	window.show({ shown = shown, solved = solved, gaps = Report.gaps(session.gaps, session.findings), calls = session.calls, ignored = ignored, undo = #session.done, redo = #session.undone, off = off, views = settingsStore.views, scripts = session.scripts, unread = session.unread, note = note, tellsNew = isQuiet })
+	window.show({ shown = shown, solved = solved, gaps = Report.gaps(session.gaps, session.findings), calls = session.calls, ignored = ignored, undo = #session.done, redo = #session.undone, off = off, views = settingsStore.views, scripts = session.scripts, unread = session.unread, own = session.own, hidden = hidden, note = note, tellsNew = isQuiet })
 	if text then
 		window.say(text, kind, offer)
 	elseif not isQuiet then
@@ -185,7 +202,8 @@ end
 
 local function scan()
 	Window.loadFonts()
-	settingsStore:load()
+	settingsStore:load() -- Another window can have changed them.
+	applyWishes()
 	window.goToTop()
 	window.setBusy(true, nil, "Reading...")
 	local breathe = newBreather(SECONDS_PER_STEP)
@@ -328,6 +346,27 @@ local function details(): string
 	}, "\n")
 end
 
+-- Uses other settings right away. `before` is what Settings.keep gave, for whoever changes their mind.
+local function useSettings(text: string, before: any)
+	window.applySettings()
+	applyWishes()
+	run(function()
+		local ok, problem = true, nil
+		if not session:isEmpty() and not RunService:IsRunning() then
+			ok, problem = pcall(session.update, session, {})
+		end
+		show(if ok then text else `{text} The list below is older. {problem}`, if ok then "success" else "warning", if before then { text = "Undo", onClick = function()
+			settingsStore:restore(before)
+			useSettings("Undone.", nil)
+		end } else nil)
+	end)
+end
+local function changeGame(game: any, text: string)
+	local before = settingsStore:keep()
+	settingsStore:setGame(game)
+	useSettings(text, before)
+end
+
 local selectionOnly = false
 local function applySelection()
 	window.setInside(if selectionOnly then Selection:Get() else nil)
@@ -422,16 +461,86 @@ window = Window.new(widget, cleaner, {
 		end } else nil)
 	end,
 	exportSettings = function()
-		return settingsStore:export()
+		local text = settingsStore:export()
+		-- The program can write it in lines, but it is the same without.
+		local ok, opinion = pcall(Program.settings, text)
+		return if ok and opinion.good then opinion.text else text
+	end,
+	previewSettings = function(text)
+		local opinion = nil
+		run(function()
+			opinion = Program.settings(text, settingsStore:export())
+		end)
+		return opinion
 	end,
 	importSettings = function(text)
+		local before = settingsStore:keep()
 		if settingsStore:import(text) then
-			window.applySettings()
-			applyWishes()
-			show("These settings are used now.", "success")
-		else
-			window.say("These aren't settings of this plugin. Copy the whole text on the other computer, and paste it again.", "error")
+			useSettings("These settings are used now.", before)
 		end
+	end,
+	gameSettings = function()
+		local text = settingsStore:gameText()
+		if not text then
+			return nil
+		end
+		local ok, opinion = pcall(Program.settings, text)
+		return if ok then opinion else { good = false, problems = { tostring(opinion) } }
+	end,
+	getProfile = function()
+		return settingsStore.game.profile
+	end,
+	setProfile = function(name)
+		local game = table.clone(settingsStore.game)
+		game.profile = name
+		changeGame(game, if name then "This profile is used in this game now. What you set yourself stays." else "No profile is used in this game any more.")
+	end,
+	hideHere = function(rule, title, place)
+		local game, rules = settingsStore:gameWith("rules")
+		table.insert(rules, { rule = rule, ["in"] = place, show = false })
+		changeGame(game, `"{title}" is hidden in {place or "this game"}.`)
+	end,
+	showHere = function(number)
+		local game, rules = settingsStore:gameWith("rules")
+		table.remove(rules, number)
+		game.rules = if #rules > 0 then rules else nil
+		changeGame(game, "Taken away.")
+	end,
+	clearGame = function()
+		local before = settingsStore:keep()
+		settingsStore:setPlan({ limits = {}, markOn = settingsStore.plan.markOn })
+		settingsStore:setGame({})
+		useSettings("Nothing is set for this game any more.", before)
+	end,
+	describeLibrary = function()
+		local described, name = nil, ""
+		run(function()
+			local target = Selection:Get()[1]
+			if not target or not target:IsA("ModuleScript") then
+				window.say("Select a ModuleScript in the Explorer first, and press this again.", "warning")
+				return
+			end
+			if not session:isEmpty() then
+				session:update({})
+			end
+			local text = session:describe(target)
+			if not text then
+				window.say("Check your game first, and press this again.", "warning")
+				return
+			end
+			described, name = HttpService:JSONDecode(text).game.libraries[1], target.Name
+		end)
+		if not described then
+			return
+		end
+		local game, libraries = settingsStore:gameWith("libraries")
+		for index = #libraries, 1, -1 do
+			if libraries[index].module == described.module then
+				table.remove(libraries, index)
+			end
+		end
+		table.insert(libraries, described)
+		changeGame(game, `"{name}" is described now. Copy my settings has the text, if you want to say more about its types.`)
 	end,
 	getSetting = function(name)
 		return settingsStore:get(name)

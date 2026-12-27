@@ -157,6 +157,23 @@ do
 		studio.press("Show the numbers")
 		picture("23-measured-" .. name, studio, 380, 1500)
 	end
+	-- What is set for one game.
+	for _, theme in { "Dark", "Light" } do
+		local name = string.lower(theme)
+		local studio = open(theme, 380, 900)
+		studio.press("Check my game")
+		studio.press("Hide it only here")
+		picture("24-hide-here-" .. name, studio, 380, 900)
+		studio.press("Settings")
+		studio.press("Paste settings")
+		studio.focus.Text = '{"chatRuleChecker": 2, "game": {"profile": "beginner", "rules": [{"label": "Hackable", "show": false}, {"rule": "freezing-loop", "in": "ServerScriptService", "order": "first"}], "own": [{"name": "main", "title": "A script has a clear name", "where": {"class": "Script"}, "must": {"style": "PascalCase"}}]}}'
+		studio.press("Use these settings")
+		picture("25-what-changes-" .. name, studio, 380, 900)
+		studio.press("Yes, use them")
+		picture("26-rules-for-this-game-" .. name, studio, 380, 2600)
+		studio.press("Problems")
+		picture("27-with-rules-" .. name, studio, 380, 900)
+	end
 	local large = open("Dark", 380, 900)
 	large.press("Settings")
 	large.press("Extra large")

@@ -35,7 +35,15 @@ export type Actions = {
 	saveView: (view: any) -> (),
 	removeView: (name: string) -> (),
 	exportSettings: () -> string,
+	previewSettings: (text: string) -> any, -- What the checker program says about them, or nil if it couldn't be asked.
 	importSettings: (text: string) -> (),
+	gameSettings: () -> any, -- The same about what is set for this game. nil if nothing is.
+	getProfile: () -> string?,
+	setProfile: (name: string?) -> (),
+	hideHere: (rule: string, title: string, place: string?) -> (),
+	showHere: (number: number) -> (), -- Takes away one of the choices for this game.
+	clearGame: () -> (),
+	describeLibrary: () -> (),
 	getSetting: (name: string) -> any,
 	setSetting: (name: string, value: any) -> (),
 	selectionOnly: (on: boolean) -> (),
@@ -54,6 +62,8 @@ export type View = {
 	off: { { rule: string, title: string } },
 	views: { any },
 	note: string?,
+	own: any, -- What the settings of the game did, if there are some.
+	hidden: { { what: string, count: number } }, -- What the person hides of what matters most.
 	tellsNew: boolean?, -- Whether the note names the problems that weren't there before.
 }
 

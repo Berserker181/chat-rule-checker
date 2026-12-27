@@ -124,6 +124,45 @@ impl Json {
     }
 }
 
+/// What is shorter than this stays on one line in [`Json::pretty`].
+const SHORT: usize = 100;
+
+impl Json {
+    /// The same text, but with lines that a person can read and change.
+    pub fn pretty(&self) -> String {
+        let mut out = String::new();
+        self.write_lines(0, &mut out);
+        out
+    }
+
+    fn write_lines(&self, depth: usize, out: &mut String) {
+        let compact = self.to_string();
+        let inside: Vec<(Option<&str>, &Self)> = match self {
+            Self::List(items) => items.iter().map(|item| (None, item)).collect(),
+            Self::Map(entries) => entries.iter().map(|(name, value)| (Some(name.as_str()), value)).collect(),
+            _ => Vec::new(),
+        };
+        if inside.is_empty() || compact.len() <= SHORT && depth > 0 {
+            out.push_str(&compact);
+            return;
+        }
+        let is_map = matches!(self, Self::Map(_));
+        out.push(if is_map { '{' } else { '[' });
+        for (at, (name, value)) in inside.iter().enumerate() {
+            out.push_str(if at > 0 { ",\n" } else { "\n" });
+            out.extend(std::iter::repeat_n('\t', depth + 1));
+            if let Some(name) = name {
+                write_text(name, out);
+                out.push_str(": ");
+            }
+            value.write_lines(depth + 1, out);
+        }
+        out.push('\n');
+        out.extend(std::iter::repeat_n('\t', depth));
+        out.push(if is_map { '}' } else { ']' });
+    }
+}
+
 impl std::fmt::Display for Json {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let mut out = String::new();

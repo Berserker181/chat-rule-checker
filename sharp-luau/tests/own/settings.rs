@@ -263,3 +263,49 @@ fn the_plugin_and_the_program_know_the_same_values() {
     }
     assert!(source.contains(&format!("local FORMAT = {}\n", sharp_luau::own::settings::FORMAT)));
 }
+
+/// The plugin can only take away what it finds again, so the entries of the person have the numbers from their text.
+#[test]
+fn the_words_know_which_entry_they_are_about() {
+    let game = r#"{"profile": "beginner", "hints": false, "rules": [{"label": "Bug", "show": false}, {"in": "A", "show": false}, {"in": "A", "show": false}]}"#;
+    let told = answer(&format!("{{\"chatRuleChecker\": 2, \"game\": {game}}}"), None);
+    let of_person: Vec<_> = list(&told, "words")
+        .iter()
+        .filter(|word| text(word, "from") == "own")
+        .map(|word| (text(word, "says"), word.get("rule").and_then(Json::index)))
+        .collect();
+    assert_eq!(
+        of_person[2..],
+        [
+            ("Hides everything under \"Bug\"", Some(1)),
+            ("Hides everything in \"A\"", Some(2)),
+            ("Hides everything in \"A\"", Some(3))
+        ]
+    );
+    assert!(of_person[..2].iter().all(|(_, number)| number.is_none()), "{of_person:?}");
+}
+
+/// The text with lines is the same text.
+#[test]
+fn settings_can_be_read_by_a_person() {
+    let packed = Json::parse(include_str!("format-2.json")).expect("good").to_string();
+    let told = answer(&packed, None);
+    let lines = text(&told, "text");
+    assert!(lines.lines().count() > 20 && lines.lines().all(|line| line.len() < 200), "{lines}");
+    assert_eq!(Json::parse(lines).expect("good").to_string(), packed);
+}
+
+/// What was exported by an older version has nothing about the game, so it must not take that away.
+#[test]
+fn old_settings_leave_the_game_alone() {
+    let old = r#"{"chatRuleChecker": 2, "values": {"watch": true}, "game": {"profile": "team"}}"#;
+    let new = r#"{"chatRuleChecker": 1, "values": {"watch": false, "tips": 5}, "off": ["odd-name"], "views": [{"name": "Mine"}, 3]}"#;
+    let wanted = [
+        "Your setting \"watch\" becomes off",
+        "Turns off \"odd-name\" in all your games",
+        "Adds the saved search \"Mine\"",
+    ];
+    let told = answer(new, Some(old));
+    let changes: Vec<_> = list(&told, "changes").iter().filter_map(Json::text).collect();
+    assert_eq!(changes, wanted);
+}

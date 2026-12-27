@@ -20,6 +20,8 @@ Session.__index = Session
 local MOST_UNDO = 50
 -- What left the game keeps its number for a while, because Undo in Studio brings the same thing back.
 local MOST_GONE = 500
+-- Of what the rules of a person want to know about, besides scripts. A big game has far more parts than anybody needs.
+local MOST_OBJECTS = 20000
 
 type Change = { target: any, before: string, after: string }
 -- What was changed together. `name` is what Studio's own history calls the step.
@@ -46,6 +48,9 @@ export type Session = typeof(setmetatable({} :: {
 	missing: { any }, -- The names that lead nowhere, as items for the program.
 	gaps: { any }, -- What the program couldn't look into, by reason.
 	calls: { all: number, open: number }, -- How many calls there are, and how many can lead anywhere.
+	own: Program.Own?, -- What the settings of the game did, if there are some.
+	places: { string }, -- Those of which the rules of the person want to know everything.
+	complete: { string }, -- The ones of these that were not too much.
 	count: number, -- How many scripts the program has.
 	isScanning: boolean?,
 	isStopped: boolean?, -- Whether the scan that runs should end.
@@ -76,6 +81,7 @@ local function newScan(): any
 	return {
 		check = "", known = {}, tree = {}, watched = {}, isWatched = {}, unreadable = {}, things = { items = {}, objects = {}, numbers = {} },
 		sent = {}, revision = 0, count = 0, changed = {}, isStale = false, ways = {}, missing = {}, gaps = {}, calls = { all = 0, open = 0 },
+		places = {}, complete = {},
 	}
 end
 
@@ -151,6 +157,14 @@ local function lookAround(self: Session, step: () -> ()): boolean
 	for _, object in self.watched do
 		if Scanner.isScript(object) or Tree.isTracked(object) then
 			table.insert(objects, object)
+		end
+	end
+	self.complete = {}
+	for _, place in self.places do
+		local inside, isAll = Scanner.inside(place, MOST_OBJECTS)
+		table.move(inside, 1, #inside, #objects + 1, objects)
+		if isAll then
+			table.insert(self.complete, place)
 		end
 	end
 	local old = self.tree
@@ -254,11 +268,19 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		local items = table.clone(self.things.items)
 		table.move(self.events, 1, #self.events, #items + 1, items)
 		table.move(self.missing, 1, #self.missing, #items + 1, items)
-		return Program.check(self.check, self.revision, self.count, self.things.numbers, items, self.wishes)
+		return Program.check(self.check, self.revision, self.count, self.things.numbers, items, self.wishes, self.complete)
 	end
 	local answer = ask()
 	if self.isStopped then
 		error("Stopped", 0) -- Not with `pause`: that waits for the next frame, each time after an answer.
+	end
+	-- The rules of a person can be about more than scripts. Only the program knows about what, and it says so.
+	local places = if answer.own then answer.own.places else {}
+	if table.concat(places, "\n") ~= table.concat(self.places, "\n") then
+		self.places = places
+		lookAround(self, pause)
+		sendChanges(self)
+		answer = ask()
 	end
 	self.ways = answer.ways or {}
 	-- Only this side knows what is in the game, and only the program knows the words for a problem. So it is asked a
@@ -291,7 +313,7 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		local item = self.known[finding.script]
 		local isOld = isLate(finding)
 		finding.item = item
-		finding.target = if item then item.target else self.things.objects[finding.object]
+		finding.target = if item then item.target elseif finding.thing then self.tree[finding.thing] and self.tree[finding.thing].target else self.things.objects[finding.object]
 		finding.twin = if item then item.twin elseif finding.target then twinOf(self, finding.target, finding.where) else nil
 		for _, step in finding.path or {} do
 			isOld = isLate(step) or isOld
@@ -334,6 +356,10 @@ local function recheck(self: Session, pause: () -> (), started: boolean?)
 		return false
 	end, started == true, self.isOther)
 	self.isStale, self.isOther = false, false
+	self.own = answer.own
+	if self.own and #self.complete < #self.places then
+		table.insert(self.own.notes, `Your rules look at the first {MOST_OBJECTS} things in a place, and one of yours has more, or isn't in the game.`)
+	end
 	self.gaps, self.calls = answer.gaps or {}, answer.calls or { all = 0, open = 0 }
 	for _, gap in self.gaps do
 		for _, place in gap.places do
@@ -417,6 +443,12 @@ function Session.isEmpty(self: Session): boolean
 	return self.check == ""
 end
 
+-- Settings with a first description of a module that is used as a library, or nil if it wasn't checked.
+function Session.describe(self: Session, target: Instance): string?
+	local id = self.idOf[target]
+	return if id and self.known[id] and self.check ~= "" then Program.describe(self.check, self.revision, id) else nil
+end
+
 -- Whether something changed that isn't in the list of findings yet.
 function Session.isBehind(self: Session): boolean
 	return self.isStale or next(self.changed) ~= nil
@@ -426,8 +458,9 @@ end
 function Session.wish(self: Session, wishes: { [string]: any })
 	local all: any = self.wishes
 	for name, value in wishes do
-		if all[name] ~= value then
-			all[name] = value
+		local wanted = if value == "" then nil else value -- nil wouldn't be in `wishes`.
+		if all[name] ~= wanted then
+			all[name] = wanted
 			self.isOther = self.changes ~= nil
 			self.isStale = self.check ~= ""
 		end

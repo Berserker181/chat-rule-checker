@@ -21,6 +21,14 @@ local LIMITS = {
 	{ name = "instances", text = "Objects" },
 	{ name = "draw.calls", text = "Draw calls" },
 }
+-- The names are those of sharp-luau/src/own/profiles.
+local PROFILES = {
+	{ name = nil, text = "None", says = "The list as it comes." },
+	{ name = "beginner", text = "Beginner", says = "Bugs come first. What only might be a problem comes last, and nothing is said about tidying up." },
+	{ name = "team", text = "Team", says = "Also tells about very long and very tangled functions. Tidying up comes last." },
+	{ name = "strict", text = "Strict", says = "Hackable and hidden code come first. Also shows what could be tidied up, and has lower limits for functions." },
+}
+local CHANGES_SHOWN = 12
 local DEPTHS = {
 	{ name = "Fast", says = "Simple calculations inside one script." },
 	{ name = "Balanced", says = "Also small functions, and values that come from your module scripts." },
@@ -118,7 +126,69 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	controls.text("Code that nothing uses or reaches, old functions, lines that look like a small mistake, and code that can be written in a simpler way. They come last on the list, and don't count as problems.", tidy, 2)
 	addSwitches({ { name = "hints", text = "Also show what I could tidy up" } }, tidy)
 
-	local window = section("This window", 5)
+	local own = section("Rules for this game", 5)
+	controls.text("What you set here counts only in this game, and comes after everything else. A problem always keeps its own label.", own, 2)
+	local profiles = controls.area(own, 3, 6, true)
+	local profileSays = controls.small("", own, 4)
+	local ownList = controls.area(own, 5, 6)
+	local ownRow = controls.area(own, 6, 8, true)
+	controls.button("Describe a library", "button", ownRow, 1, actions.describeLibrary, "Select a ModuleScript in the Explorer first. Then the checker knows what it gives and takes, and tells you where a script uses it in another way.")
+	local clearButton = controls.button("Back to the start", "button", ownRow, 2, actions.clearGame, "Takes away all that is set for this game. You can undo it.")
+	controls.small('You can also write rules of your own, such as "every module in this folder has a function Start". Copy your settings as text below, write the rules under "game", and paste the text again. The guide has examples.', own, 7)
+	local function showProfiles()
+		look.clear(profiles)
+		for index, profile in PROFILES do
+			local isChosen = actions.getProfile() == profile.name
+			controls.chip(profile.text, profiles, index, isChosen, nil, function()
+				if not isChosen then
+					actions.setProfile(profile.name)
+				end
+			end)
+			if isChosen then
+				profileSays.Text = profile.says
+			end
+		end
+	end
+	local lastLook = 0
+	local function showOwn()
+		showProfiles()
+		lastLook += 1
+		local this = lastLook
+		-- The words come from the checker program, and that takes a moment.
+		task.spawn(function()
+			local opinion = actions.gameSettings()
+			if this ~= lastLook then
+				return
+			end
+			look.clear(ownList)
+			clearButton.Visible = opinion ~= nil
+			if not opinion then
+				controls.text("Nothing is set for this game.", ownList, 1, "dim")
+				return
+			end
+			for index, problem in opinion.problems do
+				controls.text(problem, ownList, index)
+			end
+			for index, word in opinion.words or {} do
+				local area = controls.area(ownList, 100 + index, 0)
+				controls.text(word.says, area, 1)
+				controls.small(if word.from == "profile" then "From the profile" else "Set by you", area, 2)
+				local number = word.rule
+				if number then
+					controls.quiet("Take this away", area, 3, function()
+						actions.showHere(number)
+					end)
+				end
+			end
+			for index, note in if view.own then view.own.notes else {} do
+				controls.text(note, ownList, 100_000 + index, "dim")
+			end
+			controls.redraw(ownList)
+		end)
+	end
+	table.insert(refreshers, showOwn)
+
+	local window = section("This window", 6)
 	controls.text("Text size", window, 2)
 	local sizes = controls.area(window, 3, 6, true)
 	local function showSizes()
@@ -135,11 +205,11 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	addSwitches(WINDOW, window)
 	controls.small("The colours follow the theme that you chose for Studio.", window, 20)
 
-	local hidden = section("Hidden problems", 6)
+	local hidden = section("Hidden problems", 7)
 	local hiddenList = controls.area(hidden, 2, 6)
 
-	local move = section("On another computer", 7)
-	controls.text("Settings, saved searches and what you ignored in this game, as text.", move, 2)
+	local move = section("On another computer", 8)
+	controls.text("Settings, the rules for this game, saved searches and what you ignored in it, as text.", move, 2)
 	local settingsBox, pasteArea, pasteBox
 	local row = controls.area(move, 3, 8, true)
 	controls.button("Copy my settings", "button", row, 1, function()
@@ -155,10 +225,32 @@ function SettingsPage.new(page: any, look: any, controls: any, actions: any, say
 	pasteArea.Visible = false
 	pasteBox = controls.input(pasteArea, 1, "", true)
 	pasteBox.MultiLine = true
-	controls.small("What you ignored and saved here stays.", pasteArea, 2)
+	controls.small("You see first what would change. What you ignored and saved here stays.", pasteArea, 2)
+	local mistakes
 	controls.button("Use these settings", "main", pasteArea, 3, function()
-		actions.importSettings(pasteBox.Text)
+		local text = pasteBox.Text
+		look.clear(mistakes)
+		local opinion = actions.previewSettings(text)
+		if not opinion then
+			return
+		elseif not opinion.good then
+			say("Nothing was changed. The mistakes in this text are listed under it.", "error")
+			for index, problem in opinion.problems do
+				controls.text(problem, mistakes, index)
+			end
+		elseif #opinion.changes == 0 then
+			say("Nothing in this text is different from what is set here.")
+		else
+			local lines = table.move(opinion.changes, 1, CHANGES_SHOWN, 1, {})
+			if #opinion.changes > CHANGES_SHOWN then
+				table.insert(lines, `And {#opinion.changes - CHANGES_SHOWN} more.`)
+			end
+			controls.ask("Use these settings?", table.concat(lines, "\n"), "Yes, use them", function()
+				actions.importSettings(text)
+			end)
+		end
 	end)
+	mistakes = controls.area(pasteArea, 4, 4)
 
 	local function refresh()
 		for _, showSetting in refreshers do

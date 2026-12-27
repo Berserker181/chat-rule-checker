@@ -548,9 +548,52 @@ do
 	end)
 	test("invalid input", "damaged exports are refused completely, or only their good parts are used", function()
 		local settings = P.Settings.new(store({}), "1")
-		for _, text in { "", "x", "null", "[]", "{}", '{"chatRuleChecker":2}', string.rep("[", 5000) } do equal(settings:import(text), false, text) end
+		for _, text in { "", "x", "null", "[]", "{}", '{"chatRuleChecker":3}', '{"chatRuleChecker":0}', '{"chatRuleChecker":"2"}', string.rep("[", 5000) } do equal(settings:import(text), false, text) end
 		equal(settings:import('{"chatRuleChecker":1,"values":{"watch":"no","models":false,"evil":true},"off":[5,"odd-name","../x"],"views":[1,{"name":5}],"ignored":["zz",7]}'), true)
 		equal({ settings:get("watch"), settings:get("models"), settings:isOff("odd-name"), #settings.views }, { true, false, true, 0 })
+	end)
+
+	local GAME = { profile = "team", rules = { { label = "Bug", ["in"] = 'A."b"\\', show = false } } }
+	test("persistence", "what is set for a game stays in that game, and doesn't damage the file", function()
+		local disk = store({})
+		local first = P.Settings.new(disk, "1")
+		equal(first:gameText(), nil)
+		first:setGame(GAME)
+		equal(P.Settings.new(disk, "1").game, GAME)
+		equal(P.Settings.new(disk, "2").game, {}, "another game")
+		first:setGame({})
+		equal(P.Settings.new(disk, "1"):gameText(), nil)
+		for _, bad in { 5, "x", { game = 5 }, { game = "%7b" }, { game = "%5" } } :: { any } do
+			equal(P.Settings.new(store({ ChatRuleChecker_Game_1 = bad }), "1").game, {})
+		end
+	end)
+	test("persistence", "the settings of a game go along, with the limits for playtests, and can be taken back", function()
+		local first, second = P.Settings.new(store({}), "1"), P.Settings.new(store({}), "1")
+		first:setGame(GAME)
+		first:setPlan({ limits = { memory = 2000 }, markOn = "Round" })
+		second:setPlan({ limits = { frame = 20 }, markOn = "Mine" })
+		second:ignore("b")
+		local before = second:keep()
+		equal(second:import(first:export()), true)
+		equal(second.game, GAME)
+		equal(second.plan, { limits = { memory = 2000 }, markOn = "Mine" })
+		second:restore(before)
+		equal({ second.game, second.plan, second:isIgnored("b") }, { {}, { limits = { frame = 20 }, markOn = "Mine" }, true })
+		-- A text from before there was anything for a game says nothing about it.
+		first:import('{"chatRuleChecker":1,"values":{"watch":false}}')
+		equal({ first.game, first.plan.limits, first:get("watch") }, { GAME, { memory = 2000 }, false })
+	end)
+	test("unit", "own order comes before the usual one, and the label stays", function()
+		local groups = P.Report.group({ finding({ rule = "a", order = "last", label = "Fix this" }), finding({ rule = "b" }), finding({ rule = "c", label = "Your rule", order = "first" }), finding({ rule = "b", order = "first" }) })
+		local seen = {}
+		for index, group in groups do seen[index] = `{group.places[1].finding.rule} {group.label} {group.order}` end
+		equal(seen, { `b {finding({}).label} first`, "c Your rule first", `b {finding({}).label} nil`, "a Fix this last" })
+	end)
+	test("unit", "folders to hide something in", function()
+		local places = {}
+		for index, where in { "A.B.C", "A.B.D", "A.X", "A.*.Y", "Workspace" } do places[index] = { where = where } end
+		equal(P.Report.folders(places, 5), { "A.B", "A" })
+		equal(P.Report.folders(places, 1), { "A.B" })
 	end)
 
 	-- Where to start
