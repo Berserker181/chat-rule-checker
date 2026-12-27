@@ -164,7 +164,7 @@ Studio's. It refuses to run while another checker runs.
 | `sharp-luau/tests/memory.rs` | That the table of `--timings` finds at least nine tenths of the memory |
 | `sharp-luau/tests/annotations.rs`, `declared.rs` | The types that people write: that the tree keeps them, which hints come from them, and where none may come |
 | `sharp-luau/tests/api.rs` | What Roblox's lists say about a value, and that `data/roblox.txt` is whole and has all that the program goes by |
-| `sharp-luau/tests/types_compared.rs`, `tests/types/` | Our hints next to official Luau's on 59 small scripts. `node tests/types/compare.mjs` asks the official program again |
+| `sharp-luau/tests/types_compared.rs`, `tests/types/` | Our hints next to official Luau's on 107 small scripts. `node tests/types/compare.mjs` asks the official program again |
 | `sharp-luau/tools/roblox_data_test.py` | The program that makes `data/roblox.txt`, with two small lists. `tools-test.mjs` starts it |
 | `sharp-luau/tests/names.rs` | The names that saved settings and other programs depend on, in `tests/stable-names.json` |
 | `tests/agreement/` | Cases for comparing our interpreter with official Luau |
@@ -343,7 +343,7 @@ Five more ways to look closer:
     cargo bench --bench checker -- modes 2000 balanced calculations
 
 The first prints a table after each check that Studio asks for. `LIST` has the scripts of real projects, as described in
-`sharp-luau/examples/findings.rs`. `--reasons` counts what can't be followed, and why. `--loops` lists all loops with their kind. `lost-lines` loses one line of a real project after the other.
+`sharp-luau/examples/findings.rs`. `--reasons` counts what can't be followed, and why. `examples/unknown.rs` reads the same list and counts for each variable and field why its value isn't known. `--loops` lists all loops with their kind. `lost-lines` loses one line of a real project after the other.
 `modes` measures how much time each setting of the interpreter takes: off, fast, balanced or deep, for a game that has little to work out (`ordinary`) or much (`calculations`). `INTERPRETER=off cargo test --test accuracy -- --nocapture` counts what is found with another setting. Then the saved lists differ, so it fails.
 
 `sharp-luau/tests/memory.rs` counts all memory, and fails if the table misses more than a tenth of it.

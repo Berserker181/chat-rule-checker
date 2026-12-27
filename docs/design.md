@@ -251,6 +251,21 @@ How we know that it holds: `tests/values_hold.rs` makes random scripts, asks abo
 
 What it doesn't do: a variable that inner functions change can be anything, except when every change of it is known. The powers of numbers (`^`) aren't worked out. A table with more than 250 items counts as unknown.
 
+## What a call does (2026-12-27)
+
+Until now a call was a wall: whatever a function could reach was unknown after it. Now it isn't, as long as every call of the function is known. A function that is handed to somebody else, or kept in a table, can be called at any time, so nothing changes for it.
+
+- **Variables around a function.** The analysis gives them to the function like more parameters, and gets them back like more results (`flow/shared.rs`). So after `reset()` the variable `count` is nil. A function that calls itself gets no such care for variables of its own, because each run has other ones.
+- **What a function keeps.** The function that `maker(2)` makes sees `n` as everything that any call of `maker` gave it. If a new value comes in, whoever reads it is looked at again.
+- **Tables.** A function that gets a table tells which fields it changed, and whether anybody has the table afterwards. If two of its tables are the same one, or the same statement uses the table somewhere else, the table counts as unknown.
+- **Results that belong together.** `return true, data` and `return false, nil` stay two pairs. A question about the first value says something about the second.
+- **Functions that are handed over.** In `each(list, function(v) ... end)` the inner function gets what `each` calls it with.
+- **Luau's order.** In `a, b = c, f()` Luau can give `a` its value before it calls `f`. In `v = t or f()` the table has a second name even if `f` never runs. Random scripts found both.
+
+Two ideas were counted first and then left out, because public projects have next to no place where they would find a mistake: values with one left out ("not 5") or a known beginning, and two variables that depend on each other (`b = a + 1`, then `b <= a`).
+
+How we know that it holds: `tests/values.rs` has exact cases, and `whatever_goes_through_functions_holds` in `tests/values_hold.rs` makes random scripts of such functions and runs them. Eleven mistakes were built in on purpose, and each of them makes a test fail.
+
 ## Small pieces that really run (2026-12-26)
 
 Some values can only be known by running code: `string.format("Level%02d", 3)`, or a small function of the script with a loop. The checker gives such pieces to our own Luau interpreter while the person types. It never runs a script, and never loads a module.
@@ -285,6 +300,10 @@ The checker knows two sources for this, and treats them differently. What Roblox
 - fields and types that don't exist, if no name is nearly like it, and fields that a new table lacks
 - what a function gives back if nobody wrote it down, `unknown`, `...: number`, and texts such as `"easy" | "hard"`
 - types from other scripts (`Shop.Item`) in `sharp-luau check`, which reads one file at a time: they count as "anything". The check of a game follows them, see below
+
+Since 2026-12-27 `sharp-luau check` also uses: values that can be nil and that nobody asked about, how many values a function gives back, fields that a new table lacks, types with a few allowed texts, functions with several forms, `...` with a type, casts that can't be right, and names of types that are nearly right. It asks less than official Luau on purpose: once a script asked about a value anywhere above, it says nothing.
+
+A class may be built on one other class (`setmetatable({}, Cart)`). A function that neither of them has is reported, unless another script adds it. In the script of the class itself, `self:sel()` is only reported if nothing is built on the class and a function with nearly the same name exists.
 
 ## Which module a name means (2026-12-26)
 
