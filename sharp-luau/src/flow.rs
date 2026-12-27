@@ -1541,7 +1541,8 @@ impl<'t, 'p> Walk<'t, 'p> {
     fn further(&self, expr: &Expr, number: usize, state: &State) -> Value {
         let ExprKind::Call(call) = &expr.kind else { return Value::ALL };
         if let Some(value) = self.worked_out(call, number, state) {
-            return value;
+            // What is in a new table isn't followed from here, and the next line can change it.
+            return outside(value);
         }
         self.result(call, &State::default(), number, &mut Vec::new())
     }
