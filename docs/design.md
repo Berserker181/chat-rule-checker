@@ -181,6 +181,19 @@ Off at first (`measure` in the settings). **Nothing of it has run in the real St
 - **Without Studio** (`project/`): a Rojo project becomes the same list of scripts and things that the plugin sends, so all checks are the same. Without `--fail-on` the program doesn't fail because of a finding.
 - **Places as files are an option that is off** (`place-files`): it works for `.rbxl` and `.rbxlx`, but makes the program 2.9 MB larger, and a damaged file can stop the library that reads them. That is caught, and told as a file that can't be read.
 
+## Where something is used, and what a change does (2026-12-27)
+
+The code is in `sharp-luau/src/uses/` and `sharp-luau/src/game/session/uses.rs`, the page is `src/ProjectPage.luau`. **It hasn't run in the real Studio yet.**
+
+- **No second index.** An answer comes from what the last check knows anyway, plus one more look at the scripts that could have the name. So nothing is kept between questions that an edit could make wrong, and a check costs the same as before.
+- **Four words for how sure it is:** exact, worked out, possible, can't be followed. A place that only has the same letters is not listed. `elsewhere` counts the places that take a name which is only known while the game runs, `x[key]`. Known limit: writing through such a name, `x[key] = v`, isn't counted.
+- **A change is tried on a copy** of the scripts, and the usual check says what is new. If a module gets another name, the check has nothing to say about lines that lead nowhere, so the lines that would fail come from the uses.
+- **A new name is all or nothing** (`change::rename`). It is refused if one place isn't certain, if a script can't be read, if the new name means something there already, or if the old name also stands as text while others look things up. Then the changed copy is asked again: every place has to be the same one, and a check has to find the same. The plugin compares the text of each script before it writes, takes everything back if one script refuses, and makes one step for undo, the name of a folder included.
+- **Tidying up is a question of its own** and never a part of a check. A module counts as used if anything at all could load it. A loop that loads a folder uses all of the folder. If one script can load any module, no module is called unused. Empty folders, very deep folders and settings that nobody reads are left out: too often they are there on purpose.
+- **The summary of a day** (`src/History.luau`) goes by the same name of a problem as ignoring does. Other settings, another version, a script that is broken for a moment, and ignoring something never count as solved. At most 40 days are kept for each game, with at most 40 names for what came and 40 for what went. There is no score.
+- **No picture of the connections.** The list answers the same questions, also for thousands of scripts and with a screen reader's order. A picture would have been a second way to show the same.
+- **From the command line,** `sharp-luau uses` and `tidy` only look at the scripts that the project file puts into the game.
+
 ## Checking only what a change needs (2026-12-25)
 
 A complete check reads every script, puts together what they say about themselves, and then checks each one with that.
@@ -398,9 +411,9 @@ These came from judging what the checker says about 60 public projects. Each has
 - `src/Fixes.luau`: shows and applies text edits
 - `src/Changes.luau`: what is new, came back, changed or solved since the last check
 - `src/Report.luau`: grouping, search, presets, summary, the copied report and the question for an AI
-- `src/Settings.luau`: what is remembered
+- `src/Settings.luau`: what is remembered. `src/History.luau` makes the summary of each day
 - `src/Window.luau`: the frame of the panel: tabs, main button, progress and messages
-- `src/ProblemsPage.luau`, `src/SettingsPage.luau`, `src/HelpPage.luau`: the three pages
+- `src/ProblemsPage.luau`, `src/ProjectPage.luau`, `src/SettingsPage.luau`, `src/HelpPage.luau`: the four pages
 - `src/Controls.luau`: buttons, switches, cards, tips and questions, all in one style
 - `src/Look.luau`: colours from Studio's theme, text sizes and motion
 - `src/Paths.luau`, `src/Cleaner.luau`: names of places in the game, and cleaning up
@@ -414,6 +427,7 @@ These came from judging what the checker says about 60 public projects. Each has
 - `sharp-luau/src/proofs.rs`: which texts have to be a name that the game knows
 - `sharp-luau/src/game/passed.rs`: which checks are on every path to a place
 - `sharp-luau/src/server.rs`: answers the plugin. `server/snapshot.rs` is what it knows about a game, and `server/playtests.rs` carries the news of playtests
+- `sharp-luau/src/uses/`: where something is used. `read.rs` reads one script, `local.rs` is for local variables, `change.rs` says what a change does and makes new names, `sides.rs` is for a script that runs elsewhere, and `written.rs` looks whether a name stands as text. `server/questions.rs` answers the plugin
 - `sharp-luau/src/playtest/`: what was measured in a playtest. `recording.rs` keeps it, `trend.rs` says whether a number keeps growing, `report.rs` makes findings, the summary and the comparison, and `fits.rs` joins them with the code
 - `sharp-luau/src/own/`: settings and own rules for one game. `settings.rs` reads the text, `rules.rs` answers the questions of a rule with `facts.rs` and `patterns.rs`, `library.rs` has descriptions, `apply.rs` joins all with the findings
 - `sharp-luau/src/project/`: a game in files instead of in Studio, and the reports about it

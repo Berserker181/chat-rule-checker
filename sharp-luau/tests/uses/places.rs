@@ -101,6 +101,84 @@ end
     );
 }
 
+/// A number, a yes or no, and a player's number are never the name of a field.
+#[test]
+fn a_key_that_is_no_name() {
+    holds(
+        "field ReplicatedStorage.Config Damage",
+        r#"
+== ReplicatedStorage.Config
+return {
+	Damage = 5, --! exact defines
+}
+== ServerScriptService.Fight (Script)
+local Config = require(game.ReplicatedStorage.Config)
+local function get(player, thing, name)
+	print(Config[1], Config[true], Config[player.UserId], Config[#thing])
+	print(thing[1], thing[player.UserId])
+	print(Config[name]) --! can't be followed reads
+end
+for at = 1, 3 do
+	print(Config[at])
+end
+get()
+"#,
+    );
+}
+
+/// Here nobody knows what `thing` is, and so its keys could be fields of any module. Numbers couldn't.
+#[test]
+fn keys_that_are_no_names_do_not_stop_a_new_name() {
+    let can_be_renamed = |line: &str| {
+        let mut game = Small::new(&format!(
+            r#"
+== ReplicatedStorage.Config
+local Config = {{}}
+function Config.damage()
+end
+return Config
+== ServerScriptService.Fight (Script)
+local Config = require(game.ReplicatedStorage.Config)
+Config.damage()
+require(script.Parent.Other)({{ Config }}, "damage", 1)
+== ServerScriptService.Other
+return function(things, name, player)
+	for _, thing in things do
+		{line}
+	end
+end
+"#
+        ));
+        let about = game.about("field ReplicatedStorage.Config damage");
+        game.rename(&about, "harm").why_not.is_none()
+    };
+    assert!(!can_be_renamed("thing[name]()"));
+    assert!(can_be_renamed("thing[1](thing[player.UserId](), thing[#things]())"));
+}
+
+/// Where neither the thing nor the name is known, there is no place to show. It is counted instead.
+#[test]
+fn a_child_that_nobody_can_know_is_counted() {
+    let count = |line: &str| {
+        let mut game = Small::new(&format!(
+            r#"
+== ServerScriptService.Main (Script)
+print(workspace.Door)
+return function(part, name)
+	{line}
+end
+"#
+        ));
+        let about = game.about("thing Workspace.Door");
+        game.ask(&about).elsewhere
+    };
+    assert_eq!(count("print(part:FindFirstChild(name))"), 1);
+    assert_eq!(count("print(part.Map:FindFirstChild(name))"), 1);
+    assert_eq!(count("print(part:WaitForChild(\"Map\"):FindFirstChild(name))"), 1);
+    assert_eq!(count("print(part.Map[name])"), 1);
+    assert_eq!(count("print(part[1], part.Map:FindFirstChild(\"Window\"))"), 0);
+}
+
 #[test]
 fn a_module_that_goes_to_somebody_else() {
     holds(
@@ -257,6 +335,8 @@ map:FindFirstChild("Door").Name = "Gate" --! exact writes
 local function open(part)
 	part.Door.Transparency = 0 --! possible writes
 	part.Window.Transparency = 0
+	-- Many things have a "Map" in them. Naming these too would name half of all loops.
+	print(part.Map:GetChildren())
 end
 open(map)
 for _, one in workspace.Map:GetChildren() do --! can't be followed reads

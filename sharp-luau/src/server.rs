@@ -52,7 +52,7 @@
 //! Questions about the whole game, as of the last check. See `server/questions.rs` for what each one takes and answers:
 //! `/find` searches for a script, a thing, or what a module gives. `/around` says what a script needs and who needs it.
 //! `/uses` says where something is used. `/impact` says what a change would do, and changes nothing. `/rename` gives the
-//! edits for another name, or why there are none.
+//! edits for another name, or why there are none. `/tidy` lists what nobody seems to need.
 //!
 //! `/finish` with `{check}` forgets a check, to make room. `/snapshot` with `{check}` answers what is known about it.
 //!

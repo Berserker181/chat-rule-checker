@@ -46,6 +46,10 @@
 | Work with keys | Choose your own in **File > Customize Shortcuts**: check, search, next and previous problem, undo and redo |
 | Use the same settings on another computer | **Settings > Copy my settings**, then paste them there. You see first what would change |
 | Hide a kind of problem in one folder only | Click **Hide it only here** under it, and choose the folder |
+| See where something is used | Open the page **Project** and search for it, or click on a name in a script and press **What my cursor is on** |
+| Know what breaks before you change something | Open it on the page **Project**, and choose under **What would a change do?**. It is tried on a copy |
+| Give something another name in all scripts | Turn on **Settings > Offer to rename things in all scripts**, then choose **Another name** on the page **Project** |
+| Tell us that a problem is none | Click **This is wrong** under it. The page **Project** copies all of these as text |
 | Set limits, or write rules of your own for a game | **Settings > Rules for this game**, and [this page](rules.md) with examples |
 
 If the checker program stops, nothing in your game is lost: undo still works, and the list catches up when the program is back.

@@ -4,6 +4,7 @@ mod changes;
 #[allow(dead_code)]
 #[path = "../own/game.rs"]
 mod game;
+mod grown;
 mod happens;
 #[allow(dead_code)]
 #[path = "../support/hold.rs"]
@@ -13,4 +14,5 @@ mod projects;
 mod renames;
 mod server;
 mod small;
+mod speed;
 mod tidy;

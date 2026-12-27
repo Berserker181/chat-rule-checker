@@ -171,6 +171,7 @@ Studio's. It refuses to run while another checker runs.
 | `sharp-luau/tools/roblox_data_test.py` | The program that makes `data/roblox.txt`, with two small lists. `tools-test.mjs` starts it |
 | `sharp-luau/tests/names.rs` | The names that saved settings and other programs depend on, in `tests/stable-names.json` |
 | `sharp-luau/tests/own/` | Settings, own rules and descriptions of libraries: the eight examples, wrong texts with the line of each mistake, and `many.rs` with made-up settings, rules and damaged files, whose results are worked out a second time in the simplest way. `ROUNDS=20000 SEED=NUMBER cargo test --release --test own many` tries more. `speed.rs` measures 100 own rules |
+| `sharp-luau/tests/uses/` | Where something is used, and what a change does: small games with a label at each place, twins that only look alike, and the server's answers. `happens.rs` makes up games that really run, before and after a change: what fails or prints something else has to be in the answer, and after a new name nothing may be different. `grown.rs` compares the answers after random edits with those of a new start. `ROUNDS` and `SEED` choose others, and `SIZE=2000 cargo test --release --test uses speed -- --ignored --nocapture` measures |
 | `sharp-luau/tests/project.rs`, `place_files.rs` | Checking a Rojo project without Studio, its reports, and places as an option (`--features place-files`) |
 | `tests/agreement/` | Cases for comparing our interpreter with official Luau |
 | `sharp-luau/tests/ulua.rs`, `tests/ulua/` | The option `ulua`, and the comparison of the parsers with official Luau |
@@ -180,7 +181,7 @@ A new test goes next to its likes: `test(kind, name, body)`. Write it first, and
 
 The kinds: `unit`, `integration`, `end to end`, `user interface`, `accuracy`, `edge case`, `invalid input`, `randomized`,
 `regression`, `persistence`, `compatibility`, `undo and redo`, `failure recovery`, `cancellation`, `concurrency`,
-`lifecycle`, `performance`, `scalability`, `stress` and `memory`.
+`lifecycle`, `performance`, `scalability`, `stress`, `memory`, `security`, `project page` and `history`.
 
 The stand-in is only as good as what we know about Studio. When the real Studio behaves differently, change the stand-in
 first, so that a test fails.
@@ -327,6 +328,11 @@ after a script that stops in the middle.
     node tests/changes.mjs --rounds 40 --seed 1
 
 changes 55 public projects at random, and compares the findings with those of a complete check after every change.
+
+    node tests/renames.mjs --rounds 10 --seed 1
+
+gives things in the public projects other names, and looks whether the findings, the places and the way back are the same.
+With `--left FILE` it writes down each line that still has an old name, for somebody to read.
 
 ## Measuring
 

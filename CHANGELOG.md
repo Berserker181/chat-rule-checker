@@ -25,6 +25,17 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Settings as text say what is wrong and in which line,** and show what would change before anything does. All of it can be undone. Settings copied from older versions still work.
 - **For programmers: `sharp-luau game FOLDER` checks a whole Rojo project without Studio,** with the same settings. It writes text, JSON, Markdown or SARIF, can fail on the labels that you choose, and can leave out what an older report has already. It sends nothing anywhere.
 
+### Look around your project
+
+- **A new page, Project.** Search for a script, a function in a module, a folder, an attribute or a tag. The page shows what a script needs, what needs it, and every place where something is used. A click leads on, and another opens the script.
+- **It says how sure it is:** used for certain, worked out from other lines, only possible, or can't be followed. Text that only looks alike is never listed.
+- **What would a change break?** Delete something, move it, take a function out of a module or change its parameters: the checker tries it on a copy and lists what would fail. Nothing in your game changes.
+- **Give something another name in all scripts at once** (off at first: **Settings > Offer to rename things in all scripts**). You see every place first. It is only offered if each place is certain. Otherwise the panel says why not. It is one step, for the panel's undo and for Studio's.
+- **What nobody needs any more:** scripts without code, and modules that nothing we can see uses. If your scripts load modules by names that are only known while the game runs, it says that instead of guessing.
+- **How your game develops** (off at first): a short summary of each day, with how many problems there were and which came, went or came back. It stays on your computer, and one button deletes it.
+- **"This is wrong"** under a problem hides it, and remembers it. You can copy all of these as text to tell us. Nothing is sent by itself.
+- **For programmers:** `sharp-luau uses PROJECT WHAT` and `sharp-luau tidy PROJECT` answer the same for a Rojo project without Studio.
+
 ### Simpler code (off at first)
 
 - **With Settings > "Also show what I could tidy up", the panel also points out code that can be written in a simpler way:** `yes == true`, `not (a == b)`, an `if` with nothing in it but another `if`, both branches the same, `tostring` of a text, and `if a == b then return true end return false`.
