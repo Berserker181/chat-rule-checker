@@ -4,6 +4,7 @@
 use std::cell::LazyCell;
 use std::sync::Arc;
 
+use super::bugs::makes_store;
 use super::checker::{Checking, Edit, Problem};
 use super::facts::{At, Call, File, FileId, Step, Target};
 use super::parse::{Name, Parsed, Range};
@@ -14,6 +15,7 @@ use super::whole::Ask;
 use crate::budget;
 use crate::picture::Sort;
 use crate::remotes::Reach;
+use crate::sources::{Given, Kind as Thing};
 
 /// A function that a module gives to other scripts. We can't always see its parameters.
 #[derive(Clone, Default, PartialEq, Hash, Debug)]
@@ -51,6 +53,8 @@ pub struct Module<'a> {
     /// If what "Module.new()" makes has the functions of the module and nothing unknown: the names of all that is put
     /// into something here.
     pub objects: Option<Vec<&'a str>>,
+    /// The data stores and the player that it gives.
+    pub things: Vec<Given>,
 }
 
 /// Who listens to a remote.
@@ -115,10 +119,20 @@ fn describe<'a>(p: &Parsed<'a>, file: &File<'a>) -> Module<'a> {
     let size = p.size();
     let mut info = Module { open: true, loads: p.loads.clone(), extends: file.extends.clone(), ..Module::default() };
     p.find_made(&mut info.makes);
+    info.things.clone_from(&p.sources.gives);
     info.types = p.exports.iter().map(|(name, sort)| (name.clone(), p.typed(*sort))).collect();
     let Some(at) = p.return_at else { return info };
+    // "if IsServer() then return require(script.Server) end return require(script.Client)"
+    if (1..at).any(|index| p.code(index) == "return" && !p.in_function(index)) {
+        return info;
+    }
     let at = if (p.code(at + 1), p.code(at + 2), p.code(at + 3)) == ("table", ".", "freeze") { at + 4 } else { at };
     info.is = p.first_value(at + 1, size).and_then(|value| p.taken_at(value)).filter(|target| target.is_whole());
+    // "if IsServer() then Kit = require(script.Server) else Kit = require(script.Client) end"
+    let sets = |index: &At| p.code(*index) == "=" && p.name(index - 1) == p.name(at + 1) && !p.is_part(index - 1);
+    if (2..at).filter(sets).count() > 1 {
+        info.is = None;
+    }
     if p.code(at + 1) == "{" && p.end_of(at + 1) >= size - 1 {
         info.open = false;
         keys_of(p, at + 1, &mut info);
@@ -302,10 +316,22 @@ impl<'w, 'a> Class<'w, 'a> {
 /// The remote that a message is sent through at `index`.
 fn fires_at<'a>(p: &Parsed<'a>, index: At) -> Option<&'a str> {
     if matches!(p.code(index), "FireServer" | "InvokeServer") && p.code(index - 1) == ":" {
-        p.name_ending(index - 2)
+        remote_at(p, index - 2)
     } else {
         None
     }
+}
+/// The name of the remote that ends at `index`, also if it comes through a table or a function of this script.
+fn remote_at<'a>(p: &Parsed<'a>, index: At) -> Option<&'a str> {
+    remote_from(p, index).or_else(|| p.name_ending(index))
+}
+/// The same, but only if it comes through something. "Make("RemoteEvent", key)" doesn't say its name.
+fn remote_from<'a>(p: &Parsed<'a>, index: At) -> Option<&'a str> {
+    let last = p.source_at(index)?.last;
+    let open = p.open_of(last).filter(|_| p.code(last) == ")");
+    let is_named =
+        open.is_none_or(|open| open + 2 == last || matches!(p.code(open - 1), "WaitForChild" | "FindFirstChild"));
+    p.name_ending(last).filter(|_| is_named)
 }
 /// Does this script give the field another name than the remote has, as in "{ open = Remotes.get("OpenRequest") }" and
 /// "self.buyRemote = Remotes.Buy"?
@@ -321,6 +347,10 @@ fn is_called_otherwise(p: &Parsed, field: &str) -> bool {
         texts.last().map_or_else(is_other_path, |text| text != field)
     };
     (1..p.size()).any(|at| gives(at) && another(at))
+}
+/// Is it said which remote ends at `index`, and not only how a variable is called?
+fn is_known(p: &Parsed, index: At) -> bool {
+    !is_bare(p, index) || p.paths.contains(p.name(index)) || remote_from(p, index).is_some()
 }
 /// Is the thing that ends at `index` just a name, not part of a path?
 fn is_bare(p: &Parsed, index: At) -> bool {
@@ -346,6 +376,7 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
         }
         if let Some(name) = fires_at(p, index) {
             fired.insert(name);
+            fired.extend(p.name_ending(index - 2));
         } else if matches!(value, "OnServerEvent" | "OnServerInvoke") && p.code(index - 1) == "." {
             learn_listener(p, index, &mut all);
         } else if value == "OnServer" && p.code(index - 1) == ":" && p.code(index + 1) == "(" {
@@ -391,8 +422,8 @@ fn learn_listener<'a>(p: &Parsed<'a>, index: At, all: &mut Learned<'a>) {
             return;
         }
     }
-    let remote = p.name_ending(index - 2);
-    let is_unknown = is_bare(p, index - 2) && !p.paths.contains(p.name(index - 2));
+    let remote = remote_at(p, index - 2);
+    let is_unknown = !is_known(p, index - 2);
     let Some(remote) = remote.filter(|_| !is_unknown) else {
         let reaches = p.remotes.heard.iter().find(|(at, _)| p.index_of(*at) == Some(index));
         // Without a syntax tree nobody knows what it is.
@@ -465,6 +496,42 @@ fn circle(start: FileId, game: Ask) -> Option<Vec<FileId>> {
 }
 
 impl<'a> Checking<'_, 'a> {
+    /// The data store or the player that the value ending at `index` stands for, also if another script gives it.
+    pub fn thing_at(&self, index: At) -> Option<Thing> {
+        let p = self.p;
+        let range = p.source_at(index).unwrap_or_else(|| Range { first: p.path_start(index), last: index });
+        let open = p.open_of(range.last).filter(|_| p.code(range.last) == ")");
+        if p.code(range.last) == "LocalPlayer" {
+            return Some(Thing::Player);
+        } else if open.is_some_and(|open| makes_store(p.code(open - 1))) {
+            return Some(Thing::Store);
+        }
+        let game = self.game?;
+        let is_result = open.is_some() && p.code(range.first) != "require";
+        // "Shared.Stores.Coins"
+        let is_deeper = !is_result && range.first + 4 == range.last && p.code(range.first + 1) == ".";
+        let target = if is_result {
+            p.made_at(range).filter(Target::is_made)
+        } else if is_deeper {
+            let table = p.taken_at(Range { first: range.first, last: range.last - 2 });
+            table.and_then(|table| table.field(p.code(range.last)))
+        } else {
+            p.taken_at(range)
+        }?;
+        game.thing(target)
+    }
+
+    /// The module that the value ending at `index` stands for, if it comes through a table, a function or an object.
+    fn source_module(&self, index: At) -> Option<Target<'a>> {
+        let (p, game) = (self.p, self.game?);
+        let source = p.source_at(index).or_else(|| {
+            // "require(Shop).buy()"
+            let first = p.path_start(index);
+            (p.code(index) == ")" && p.code(first) == "require").then_some(Range { first, last: index })
+        })?;
+        p.taken_at(source).or_else(|| game.handed_by(p.made_at(source)?))
+    }
+
     pub fn check_links(&mut self) {
         let Some(game) = self.game else { return };
         let _timer = timings::part(Part::Links);
@@ -509,12 +576,25 @@ impl<'a> Checking<'_, 'a> {
                         {
                             self.check_module_call(index, module)
                         }
+                        // "self.shop.buy()", "shops.food.buy()"
+                        None if self.source_module(index).is_some() => {
+                            let module = self.source_module(index).expect("it was just there");
+                            self.check_module_call(index, module);
+                        }
                         None if is_first && separator == "." => self.check_object_call(index),
                         _ => {}
+                    }
+                    if let Some(module) = module.filter(Target::is_made).and_then(|made| game.handed_by(made)) {
+                        self.check_module_call(index, module);
                     }
                     if separator == "." && p.code(index - 1) == "." {
                         self.check_part_call(index);
                     }
+                }
+            }
+            if p.code(index) == ")" && matches!(p.code(index + 1), "." | ":") && p.code(index + 3) == "(" {
+                if let Some(module) = self.source_module(index) {
+                    self.check_module_call(index, module);
                 }
             }
             if let Some(remote) = fires_at(p, index) {
@@ -581,7 +661,8 @@ impl<'a> Checking<'_, 'a> {
         let (p, game) = (self.p, self.game.expect("only called with a game"));
         let (name, separator, called) = (p.code(index), p.code(index + 1), p.code(index + 2));
         let reached = game.reach(module);
-        let (module, None) = (reached.module, reached.part) else { return };
+        let None = reached.part else { return };
+        let module = game.real(reached.module);
         let Some(info) = game.only_module(module) else { return };
         let word = module.name;
         let Some(def) = info.defs.get(called) else {
@@ -619,6 +700,8 @@ impl<'a> Checking<'_, 'a> {
         };
         if is_shifted {
             let right = if separator == "." { ":" } else { "." };
+            let start = p.token(if name == ")" { p.path_start(index) } else { index });
+            let name = start.zip(p.token(index)).map_or(name, |(first, last)| &p.source[first.start()..last.end()]);
             let todo = format!("Write {name}{right}{called}(...) instead of {name}{separator}{called}(...).");
             self.report(self.swap(index, right, todo));
         }
@@ -750,11 +833,10 @@ impl<'a> Checking<'_, 'a> {
 
     fn check_message(&mut self, index: At, remote: &str, game: Ask<'_, 'a>) {
         let p = self.p;
-        let is_known = !is_bare(p, index - 2) || p.paths.contains(p.name(index - 2));
         let Some((file, listener)) = game.heard(remote) else {
             let sent = p.remotes.sent.iter().find(|sent| p.index_of(sent.at) == Some(index));
             let way = sent.map(|sent| &*sent.steps);
-            let is_missing = is_known && !game.hears(remote, way) && !game.is_mentioned(remote);
+            let is_missing = is_known(p, index - 2) && !game.hears(remote, way) && !game.is_mentioned(remote);
             if is_missing && !is_called_otherwise(p, remote) {
                 self.report(Problem::new("unheard-remote", p.line(index)));
             }
@@ -777,7 +859,8 @@ impl<'a> Checking<'_, 'a> {
         }
         let Some(sent) = p.arguments(index + 1).into_iter().next() else { return };
         let is_local = |range: &Range| p.code(range.last) == "LocalPlayer";
-        if is_local(&sent) || sent.first == sent.last && p.assigned.get(p.name(sent.first)).is_some_and(is_local) {
+        let is_named = || sent.first == sent.last && p.assigned.get(p.name(sent.first)).is_some_and(is_local);
+        if is_local(&sent) || is_named() || self.thing_at(sent.last) == Some(Thing::Player) {
             let todo =
                 format!("Leave the player out: start with \"{second}\", because Roblox adds the player for you.");
             self.report(Problem { todo: Some(todo), ..Problem::new("player-sent-twice", p.line(index)) });

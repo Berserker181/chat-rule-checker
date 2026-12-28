@@ -264,7 +264,12 @@ impl<'a> Guards<'a> {
             }
             let name = p.code(index);
             let is_pcall = matches!(name, "pcall" | "xpcall");
-            let is_promise = matches!(name, "try" | "new") && p.code(index - 2) == "Promise";
+            // A promise catches what goes wrong in it: Promise.new(function(resolve) ... end), load():andThen(...)
+            let is_promise = match name {
+                "try" | "Try" | "new" | "defer" | "Defer" | "async" | "Async" => p.code(index - 2) == "Promise",
+                "andThen" | "AndThen" => p.code(index - 1) == ":",
+                _ => false,
+            };
             let last = if is_pcall || is_promise { index + 2 } else { p.end_of(index + 1).min(index + 10) };
             if !is_pcall && !(index + 2..=last).any(|inner| p.function_at(inner).is_some()) {
                 continue;

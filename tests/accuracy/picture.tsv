@@ -44,6 +44,13 @@ regressions/eighth-look	unclear-names	ServerScriptService.Vaccine.spec:1	script.
 regressions/eighth-look	scrambled-code	ServerScriptService.Vaccine.spec:2	local word = ("eriuqer"):reverse()
 regressions/eighth-look	hidden-code	ServerScriptService.OwnActions:9	return loadstring(source)()
 regressions/eighth-look	failing-line	StarterPlayer.StarterCharacterScripts.HitEffects:8	if name >= 3 then
+regressions/eleventh-look	unprotected-save	ServerScriptService.Promises:15	store:SetAsync(key, 1)
+regressions/eleventh-look	freezing-loop	ServerScriptService.Yields:10	while true do
+regressions/eleventh-look	no-minute-limit	ServerScriptService.Chat:7	events.PetName.OnServerEvent:Connect(function(player, text)
+regressions/eleventh-look	feb-2027	StarterPlayer.StarterPlayerScripts.Creatures:11	if joint:IsA("Motor6D") then
+regressions/eleventh-look	ignored-load-error	ServerScriptService.Ranks:11	local _, found = pcall(function()
+regressions/eleventh-look	may-2027	StarterPlayer.StarterPlayerScripts.Tags:1	game:GetService("TextChatService").OnIncomingMessage = function(message)
+regressions/eleventh-look	may-2027	StarterPlayer.StarterPlayerScripts.Tags:2	message.PrefixText = "[VIP]" .. message.PrefixText
 regressions/fifth-look	missing-function	ReplicatedStorage.Uses:7	Codec.unpack("5")
 regressions/fifth-look	missing-function	ReplicatedStorage.Uses:8	Plain.round(5)
 regressions/fifth-look	missing-function	ServerScriptService.Prompts:5	builder:withName("Door")
@@ -178,6 +185,10 @@ regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:8	Text = 
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:13	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:18	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:24	Shared.TextLabel({ Text = text })
+regressions/tenth-look	unprotected-save	ServerScriptService.Loads:3	local coins = Shared.Stores.Coins:GetAsync(player.UserId)
+regressions/tenth-look	unprotected-save	ServerScriptService.Cart:9	self.store:SetAsync(key, value)
+regressions/tenth-look	missing-function	ServerScriptService.UsesShop:3	all.shop.close()
+regressions/tenth-look	unheard-remote	StarterPlayer.StarterPlayerScripts.Sends:9	all.sell:FireServer()
 regressions/third-look	missing-function	ReplicatedStorage.Screen.Lights:10	State.erase(part)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:6	Signs:Say(words)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:9	Signs.Say(Signs, words)

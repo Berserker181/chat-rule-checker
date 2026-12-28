@@ -17,8 +17,9 @@ use crate::effects;
 use crate::lint::roblox::api;
 use crate::loops::{self, Act, Kind};
 use crate::picture::Why;
+use crate::sources::Kind as Thing;
 
-fn makes_store(name: &str) -> bool {
+pub fn makes_store(name: &str) -> bool {
     matches!(name, "GetDataStore" | "GetOrderedDataStore" | "GetGlobalDataStore")
 }
 /// Does this call on a store save (true) or load (false)?
@@ -127,6 +128,15 @@ impl<'a> Checking<'_, 'a> {
         !(from..=last).any(|at| p.code(at) == p.code(ok))
     }
 
+    /// "xpcall(load, function() return { coins = 0 } end)": the second function decides what counts after a failure.
+    fn has_fallback(&self, index: At) -> bool {
+        let p = self.p;
+        let handler = p.arguments(index + 1).get(1).and_then(|given| p.function_at(given.first));
+        let Some(number) = handler.filter(|_| p.code(index) == "xpcall") else { return false };
+        let gives = |(at, from): (&At, &usize)| *from == number && p.code(at + 1) == "{";
+        p.returns_from.iter().any(gives)
+    }
+
     /// "if not ok then warn(problem) end" is all that happens after a failed load, and the script saves later. Gives the
     /// place of that "if".
     fn only_tells(&self, ok: At, from: At, inside: At) -> Option<At> {
@@ -172,6 +182,7 @@ impl<'a> Checking<'_, 'a> {
             && p.is_name(back - 2)
             && p.code(back - 3) == ","
             && p.is_name(back - 4)
+            && !self.has_fallback(back)
         {
             if self.is_ignored(back - 4, close, back) {
                 self.report(Problem::new("ignored-load-error", p.line(back)));
@@ -212,7 +223,9 @@ impl<'a> Checking<'_, 'a> {
             }
         }
         let mut guard = None;
-        for index in 1..=if may_store { p.size() } else { 0 } {
+        let may_use = may_store
+            || self.game.is_some() && p.mentions.iter().any(|name| name.ends_with("Async") && writes(name).is_some());
+        for index in 1..=if may_use { p.size() } else { 0 } {
             if matches!(p.code(index), "pcall" | "xpcall") && p.code(index + 1) == "(" {
                 guard = Some(index);
             }
@@ -227,7 +240,11 @@ impl<'a> Checking<'_, 'a> {
                 (")", Some(open)) => makes_store(p.code(open - 1)),
                 (name, _) => p.is_name(index - 2) && stores.contains(name),
             };
-            if !is_store {
+            let is_mock = || {
+                let made = p.source_at(index - 2).and_then(|source| p.open_of(source.last));
+                self.is_mock(index - 2) || made.is_some_and(|open| self.is_mock(open - 1))
+            };
+            if !is_store && (self.thing_at(index - 2) != Some(Thing::Store) || is_mock()) {
                 continue;
             }
             if let (Some(guard), false) = (guard, writes) {
@@ -292,7 +309,10 @@ impl<'a> Checking<'_, 'a> {
                 None => world.call_surely_has(&p.call_at(given.range.last), facts::LOADS, OWN),
             };
             let ok = first - 4;
-            if catches && loads() && (p.code(ok) == "_" || self.is_ignored(ok, p.end_of(given.index + 1), given.index))
+            if catches
+                && loads()
+                && !self.has_fallback(given.index)
+                && (p.code(ok) == "_" || self.is_ignored(ok, p.end_of(given.index + 1), given.index))
             {
                 self.report(Problem::new("ignored-load-error", p.line(given.index)));
             }
@@ -370,11 +390,16 @@ impl<'a> Checking<'_, 'a> {
         let is_library = |value: &&Range| {
             matches!(p.code(value.first), "task" | "coroutine") && !p.assigned.contains(p.name(value.first))
         };
-        !p.is_part(index)
-            && p.assigned
-                .get(p.name(index))
-                .filter(is_library)
-                .is_some_and(|value| value.last == value.first + 2 && effects::pauses(p.code(value.last)))
+        // "local pause = coroutine.yield", and then "local rest = pause"
+        let mut at = index;
+        for _ in 0..4 {
+            let Some(value) = p.assigned.get(p.name(at)).filter(|_| !p.is_part(at)) else { return false };
+            if value.first < value.last {
+                return is_library(&value) && value.last == value.first + 2 && effects::pauses(p.code(value.last));
+            }
+            at = value.first;
+        }
+        false
     }
 
     /// What a call of this function does. The paths of other scripts aren't here, so there one wait anywhere is enough
@@ -600,8 +625,14 @@ impl<'a> Checking<'_, 'a> {
                         }
                     } else if p.code(index - 1) == "Value" && p.code(index - 2) == "." {
                         let first = p.chain_start(index - 1);
+                        // "self.player.leaderstats.Coins.Value"
+                        let is_players = || {
+                            let stats = (first..index).find(|at| p.code(*at) == "leaderstats");
+                            stats.is_some_and(|at| at > first && self.thing_at(at - 2) == Some(Thing::Player))
+                        };
                         if local_stats.contains(p.code(first))
                             || any(first, index, &local_players) && is_stats(first, index)
+                            || is_players()
                         {
                             self.report(Problem::new("client-stats", p.line(index)));
                         }

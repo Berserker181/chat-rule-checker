@@ -22,6 +22,12 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Corrected:** a loop that only the first call starts, as in `if not started then started = true ... end`, is no longer reported as one that piles up.
 - **Corrected:** the checker also sees that a helper has a pcall if a script gives it a name of its own first: `local Try = Tools.Try`.
 - **Corrected:** what the server tells a player's device through `OnClientEvent` no longer counts as something that a player sent.
+- **Finds more:** the checker follows remotes, data stores, modules and the player through tables, functions, objects and other scripts, as in `Shared.Stores.Coins:GetAsync(id)` and `self.store:SetAsync(id, 1)`. Before, it only knew them under their own name.
+- **Corrected:** a save inside a promise, as in `Promise.defer(function(resolve) ... end)`, is no longer reported as unprotected, because the promise catches the error.
+- **Corrected:** a loop that waits with `coroutine.yield` under two other names is no longer reported as one that freezes the game.
+- **Corrected:** the one-minute limit is for text that stays, such as names and signs. An own chat no longer needs it.
+- **Corrected:** `xpcall` with a second function that says what counts after a failure is no longer reported as a load whose error is ignored.
+- **Fewer wrong "February 2027" and "May 2027" warnings:** code that looks for bones next to joints is about the game's own creatures, and `self.PrefixText` is a field of the script's own.
 
 ## 2.3.0 (December 2026)
 

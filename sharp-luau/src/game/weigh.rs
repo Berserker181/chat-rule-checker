@@ -157,7 +157,12 @@ impl Weigh for Typed<'_> {
         }
     }
 }
-weigh!(Module<'_> { defs, loads, holds, makes, extends, types, objects } open, is);
+weigh!(Module<'_> { defs, loads, holds, makes, extends, types, objects, things } open, is);
+impl Weigh for crate::sources::Given {
+    fn inside(&self, _: &mut Seen) -> usize {
+        COUNTERS + self.name.len()
+    }
+}
 
 weigh!(Def<'_> { params } method);
 weigh!(Heard<'_> { params, call });

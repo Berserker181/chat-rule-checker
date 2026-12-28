@@ -16,6 +16,7 @@ use crate::paths::Paths;
 use crate::picture::{Elsewhere, Picture, Root, Sort, Why};
 use crate::proofs::{Atom, Proof, Proofs};
 use crate::remotes::Remotes;
+use crate::sources::Sources;
 
 /// The first and last token of a value.
 #[derive(Clone, Copy, Debug)]
@@ -172,6 +173,7 @@ pub struct Parsed<'a> {
     pub flow: Arc<Paths>,
     pub proofs: Arc<Proofs>,
     pub remotes: Arc<Remotes>,
+    pub sources: Arc<Sources>,
     /// The places of types, which aren't among the tokens.
     types: Arc<[Span]>,
     /// The types of other scripts, for [`Sort::Elsewhere`].
@@ -649,6 +651,13 @@ impl<'a> Parsed<'a> {
         At::try_from(found + 1).ok()
     }
 
+    /// What the value that ends at `index` stands for, if it comes through a table, a function or an object of this script.
+    pub fn source_at(&self, index: At) -> Option<Range> {
+        let span = self.sources.at(u32::try_from(self.token(index)?.end()).ok()?)?;
+        let (first, last) = (self.index_of(span.start)?, self.index_of(span.end.checked_sub(1)?)?);
+        Some(Range { first, last })
+    }
+
     /// Where a token ends in the text, or the type right behind it.
     pub fn end_with_type(&self, index: At) -> usize {
         let end = self.token(index).map_or(0, Token::end);
@@ -726,6 +735,7 @@ impl<'a> Parsed<'a> {
             flow: picture.paths.clone(),
             proofs: picture.proofs.clone(),
             remotes: picture.remotes.clone(),
+            sources: picture.sources.clone(),
             types: picture.types.clone().unwrap_or_default(),
             elsewhere: picture.elsewhere.clone(),
             exports: picture.exports.clone(),
@@ -1196,7 +1206,7 @@ impl<'a> Parsed<'a> {
     }
 
     /// What a function of a module makes in "Pet.new(...)" or "All.Pet.new(...)".
-    fn made_at(&self, range: Range) -> Option<Target<'a>> {
+    pub fn made_at(&self, range: Range) -> Option<Target<'a>> {
         let name = self.name(range.first);
         let is_part = |index: At| matches!(self.code(index), "." | ":") && self.is_name(index + 1);
         let module = self.aliases.get(name).or(self.taken.get(name)).copied()?;

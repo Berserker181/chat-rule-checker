@@ -29,6 +29,7 @@ use super::timings::{self, Part};
 use super::util::{Map, Ordered, Quick, Set};
 use super::weigh::{weigh, Seen, Weigh};
 use crate::picture::Sort;
+use crate::sources::{Given as Gives, Kind as Thing};
 
 /// The kinds of facts, one bit for each.
 pub type Kinds = u32;
@@ -607,6 +608,37 @@ impl<'w, 'a> Ask<'w, 'a> {
         }
         now
     }
+    /// The module that a function of another one gives back: "function Kit.shop() return require(script.Shop) end".
+    pub fn handed_by(self, target: Target<'a>) -> Option<Target<'a>> {
+        let (way, _) = target.steps().last().filter(|(_, makes)| *makes)?;
+        let holder = if target.steps().count() == 1 { target.itself() } else { return None };
+        let (_, info) = self.info(holder, FARTHEST)?;
+        let held = info.makes.get(way).filter(|held| !held.is_made())?;
+        let reached = self.reach(*held);
+        reached.part.is_none().then_some(reached.module)
+    }
+    /// The module itself, or the one that it only is another name for.
+    pub fn real(self, module: Target<'a>) -> Target<'a> {
+        self.info(module, FARTHEST).map_or(module, |(module, _)| module)
+    }
+    /// The data store or the player that a module gives in this field, or by this function.
+    pub fn thing(self, target: Target<'a>) -> Option<Thing> {
+        if let [(table, false), (part, false)] = target.steps().collect::<Vec<_>>()[..] {
+            let (_, info) = self.info(target.itself(), FARTHEST)?;
+            let is_it = |given: &&Gives| given.name.split_once('.') == Some((table, part));
+            return info.things.iter().find(is_it).map(|given| given.kind);
+        }
+        let reached = self.reach(target);
+        let last = target.steps().last();
+        let (name, is_result) = match (reached.part, last) {
+            (Some(part), _) => (part, false),
+            (None, Some((way, true))) => (way, true),
+            (None, None) => ("", false),
+            (None, Some(_)) => return None,
+        };
+        let info = self.only_module(reached.module)?;
+        info.things.iter().find(|given| &*given.name == name && given.is_result == is_result).map(|given| given.kind)
+    }
     /// What a module says about itself, or the one that it stands for: "return require(script.Real)".
     fn info(self, module: Target<'a>, left: usize) -> Option<(Target<'a>, &'w Module<'a>)> {
         let info = self.only_module(module)?;
@@ -1086,7 +1118,7 @@ pub fn tells(script: &Learned, number: usize) -> (Vec<(Cell, u64)>, Vec<u64>) {
 /// [`candidates`](super::follow::World::candidates) looks at, except the call.
 pub fn has_same_names(old: &Learned, new: &Learned) -> bool {
     let gives = |script: &Learned| {
-        let Module { is, holds, makes, extends, open: _, defs: _, loads: _, types: _, objects: _ } =
+        let Module { is, holds, makes, extends, open: _, defs: _, loads: _, types: _, objects: _, things: _ } =
             &script.links.module;
         print(&(is, shape::by_name(holds), shape::by_name(makes), extends))
     };

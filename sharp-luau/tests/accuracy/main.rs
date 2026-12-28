@@ -10,6 +10,7 @@ mod lab;
 mod pairs;
 mod saved;
 mod unchanged;
+mod ways;
 
 use std::collections::{BTreeMap, BTreeSet};
 

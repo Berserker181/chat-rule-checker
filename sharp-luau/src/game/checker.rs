@@ -526,13 +526,24 @@ impl<'a> Checking<'_, 'a> {
         writes.count() == 1 && is_path && open + 2 == made.last && is_player(p.name(open + 1))
     }
 
+    /// The minute is for text that stays, such as names and signs. In a chat everybody writes as often as they like:
+    /// Events.ChatEvent.OnServerEvent:Connect(function(player, message)
+    fn is_for_chat(&self, func: &Func<'a>) -> bool {
+        let p = self.p;
+        let is_chat = |name: &str| name.contains("Chat") || name.starts_with("chat");
+        let handler = func.start;
+        let is_connected = p.code(handler - 1) == "(" && p.code(handler - 2) == "Connect";
+        let is_heard = || (p.chain_start(handler - 2)..handler - 2).any(|at| is_chat(p.code(at)));
+        is_connected && is_heard() || func.name.is_some_and(is_chat)
+    }
+
     /// The text is filtered, but players may only change it once a minute.
     fn check_limit(&mut self, number: usize, trust: Trust) {
         let _timer = timings::part(Part::Limits);
         let (p, func, world) = (self.p, &self.p.functions[number], self.world());
         // Nobody types an id or an action.
         let is_typed = func.params.iter().skip(1).any(|name| !super::trace::names_choice(name));
-        if !is_typed || trust.limited || !world.has(own(number), facts::FILTERS) {
+        if !is_typed || trust.limited || !world.has(own(number), facts::FILTERS) || self.is_for_chat(func) {
             return;
         }
         if !world.has(own(number), facts::LIMITS) {
@@ -1037,7 +1048,16 @@ impl<'a> Checking<'_, 'a> {
                     let knows_new = new_joints.iter().any(|new| {
                         (index - 12..=index + 12).contains(new) || around.is_some_and(|func| func.holds(*new))
                     });
+                    // "joint:IsA("Motor6D") or joint:IsA("Bone")": avatars have no bones, so it is about the game's own.
+                    let asks = p.path_start(index - 4);
+                    let is_other = |at: At, thing: At| {
+                        p.text(at) == Some("Bone") && p.code(at - 2) == "IsA" && p.name(thing) == p.name(asks)
+                    };
+                    let with_bones = finder == "IsA"
+                        && (p.code(index + 2) == "or" && is_other(index + 7, index + 3)
+                            || p.code(asks - 1) == "or" && is_other(asks - 3, asks - 7));
                     if matches!(finder, "IsA" | "FindFirstChildOfClass" | "FindFirstChildWhichIsA")
+                        && !with_bones
                         && !knows_new
                         && *joints != Joints::Others
                         && (finder == "IsA" || *joints == Joints::Avatars && is_body(p, index - 4))
@@ -1095,6 +1115,8 @@ impl<'a> Checking<'_, 'a> {
                         .any(|func| func.name == Some(value) && func.owner == Some(p.code(index - 2))) => {}
                 // if TextChatService.ChatVersion ~= Enum.ChatVersion.TextChatService then
                 ("Chatted", ".") if p.mentions.contains("ChatVersion") && self.asks_for_chat(index) => {}
+                // A text box of your own with something in front: self.PrefixText = Label.new(...)
+                ("PrefixText", ".") if p.code(index - 2) == "self" && !p.is_part(index - 2) => {}
                 ("Chatted" | "OnIncomingMessage" | "PrefixText", ".") => {
                     self.report(later(value, line));
                 }

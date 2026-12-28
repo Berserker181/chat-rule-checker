@@ -16,6 +16,7 @@ use crate::notes::TypeNote;
 use crate::paths::Paths;
 use crate::proofs::Proofs;
 use crate::remotes::Remotes;
+use crate::sources::Sources;
 use crate::types::{Meant, Thing, Types};
 use crate::ways::{self, Need, Ways};
 
@@ -115,6 +116,8 @@ pub struct Picture {
     pub ups: Vec<Need>,
     /// Which remotes it listens to without their names, and which ones it sends something through.
     pub remotes: Arc<Remotes>,
+    /// What things stand for that come through a table, a function or an object.
+    pub sources: Arc<Sources>,
     /// Where each function starts, in bytes, that always gives back nothing or something that it has just made.
     pub makers: Vec<u32>,
 }
@@ -231,6 +234,9 @@ impl Picture {
         let (needs, ups) = needs(&calls, &of, flow);
         let value = |id: LocalId| if let Origin::Value(value) = of[id] { Some(value) } else { None };
         let remotes = Arc::new(Remotes::new(ast, flow, &value));
+        budget::between();
+        let sources = Arc::new(Sources::new(ast));
+        budget::between();
         let mut makers: Vec<u32> =
             makers.into_iter().filter(|func| only_makes(func, &of)).map(|func| func.span.start).collect();
         makers.sort_unstable();
@@ -256,6 +262,7 @@ impl Picture {
             needs,
             ups,
             remotes,
+            sources,
             makers,
         }
     }
