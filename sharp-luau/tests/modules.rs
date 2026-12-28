@@ -340,7 +340,7 @@ return Shop";
     assert!(with(&[], "print(rows[Shop.other(3)].X)").is_empty());
     // Somebody else can change what the function reads.
     for writes in
-        ["Shop.Price = 5", "Shop.Deep.Rate = 5", "Shop[script.Name] = 5", "print(Shop.Deep) script.Parent.F(Shop)"]
+        ["Shop.Price = 5", "Shop.Deep.Rate = 5", "Shop[script.Name] = 5", "print(Shop.Deep) require(script.F)(Shop)"]
     {
         let other = format!("local Shop = require(game.ReplicatedStorage.Shop)\n{writes}");
         let found = with(&[("ServerScriptService.Other", &other)], "print(rows[Shop.cost(4)].X)");

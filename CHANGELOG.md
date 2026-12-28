@@ -28,6 +28,11 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Corrected:** the one-minute limit is for text that stays, such as names and signs. An own chat no longer needs it.
 - **Corrected:** `xpcall` with a second function that says what counts after a failure is no longer reported as a load whose error is ignored.
 - **Fewer wrong "February 2027" and "May 2027" warnings:** code that looks for bones next to joints is about the game's own creatures, and `self.PrefixText` is a field of the script's own.
+- **Finds more:** functions, properties and Enum items that Roblox doesn't have, as in `RunService:GetPlayers()`, `part:GetPivot().CFrame` and `Enum.HttpMethod`, are now shown as "The script stops with an error here". They were found before, but only `sharp-luau check` told about them. Names that only Roblox's own scripts can use are still only shown there.
+- **Finds more:** a failed load that gives the player the same start values as a new player, without anything that remembers the failure, is reported even if the script writes a message or looks at the result.
+- **Finds more:** the checker knows a data store that a script gets inside a `pcall`, as in `local ok, store = pcall(function() return service:GetDataStore("Coins") end)`.
+- **Corrected:** after `local target = ...` the checker lost what the player sent, because it read the next line as a part of the same value.
+- **Finds more:** "Players can delete anything" also sees `data.model:Destroy()` and `local thing = sent`, if nothing asks who owns it.
 
 ## 2.3.0 (December 2026)
 

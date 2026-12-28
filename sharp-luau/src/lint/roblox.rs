@@ -18,6 +18,8 @@ pub struct Api {
     pub types: Names<Type>,
     /// The names of all methods of all types, and whether Roblox describes them.
     pub methods: Names<bool>,
+    /// Members that exist, but only for Roblox's own scripts. Code that uses one mostly tries whether it can.
+    pub hidden: Names<()>,
 }
 
 pub struct Type {
@@ -78,6 +80,9 @@ fn parse(data: &'static str) -> Api {
             }
             "E" => {
                 api.enums.insert(name, words.map(|item| (item, ())).collect());
+            }
+            "H" => {
+                api.hidden = std::iter::once(name).chain(words).map(|name| (name, ())).collect();
             }
             "D" | "C" => {
                 let is_class = kind == "C";

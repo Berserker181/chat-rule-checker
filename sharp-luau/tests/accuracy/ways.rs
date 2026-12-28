@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use sharp_luau::game::side::Runs;
 use sharp_luau::game::{check_with_all, Script};
 
 /// `THING` in the mistake and in the right line is what they are about. `others` are scripts that belong to it.
@@ -160,6 +161,46 @@ const PLACES: &[(&str, &str)] = &[
     ("own wrapper", "local function run(what)\n\twhat()\nend\nrun(function()\n\tLINE\nend)"),
 ];
 
+/// How many of the ways were found the last time. A change may only find more. Then the numbers here go up as well.
+const FOUND: &[(&str, usize)] = &[
+    ("blank-filter", 152),
+    ("client-amount", 20),
+    ("client-delete", 20),
+    ("client-hit", 18),
+    ("client-kick", 20),
+    ("client-stats", 152),
+    ("failing-line", 84),
+    ("free-item", 18),
+    ("invoke-client", 133),
+    ("may-2027", 152),
+    ("missing-function", 144),
+    ("old-chat-call", 152),
+    ("player-sent-twice", 112),
+    ("sends-data", 152),
+    ("unfiltered-text", 19),
+    ("unheard-remote", 112),
+    ("unprotected-save", 144),
+    ("wrong-call", 144),
+];
+
+fn script<'a>(path: &'a str, source: &'a str) -> Script<'a> {
+    let class = match path {
+        SERVER => "Script",
+        PLAYER => "LocalScript",
+        _ => "ModuleScript",
+    };
+    let runs = Runs::new(class, None, None, path.split('.').next());
+    Script { name: path.rsplit('.').next(), path: Some(path), source, runs }
+}
+
+fn tell(counts: &BTreeMap<&str, (usize, usize)>) {
+    for (rule, (found, all)) in counts {
+        println!("ACCURACY\tways\t{rule}\t{found}\t{all}");
+        let before = FOUND.iter().find(|(name, _)| name == rule).map(|(_, before)| before);
+        assert_eq!(Some(found), before, "{rule}: another number of ways than before");
+    }
+}
+
 fn finds(case: &Case, line: &str, delivery: (&str, &str, &str), place: &str) -> (usize, String) {
     let (before, name, module) = delivery;
     let main = if name == "IN" {
@@ -176,9 +217,7 @@ fn finds(case: &Case, line: &str, delivery: (&str, &str, &str), place: &str) -> 
         scripts.push(("ReplicatedStorage.All", "return { Kit = require(script.Parent.Kit) }"));
     }
     scripts.extend(case.others);
-    let scripts: Vec<Script> = (scripts.iter())
-        .map(|(path, source)| Script { name: path.rsplit('.').next(), path: Some(path), source, ..Script::default() })
-        .collect();
+    let scripts: Vec<Script> = scripts.iter().map(|(path, source)| script(path, source)).collect();
     let all = check_with_all(&scripts, &[]);
     (all.iter().filter(|finding| finding.rule.name == case.rule).count(), main)
 }
@@ -207,9 +246,6 @@ fn a_mistake_is_found_however_it_is_written() {
             }
         }
     }
-    for (rule, (found, all)) in &counts {
-        println!("ACCURACY\tways\t{rule}\t{found}\t{all}");
-    }
     let missed: Vec<String> = missed
         .iter()
         .map(|((rule, delivery), places)| {
@@ -221,4 +257,78 @@ fn a_mistake_is_found_however_it_is_written() {
         .collect();
     println!("{}", missed.join("\n"));
     assert!(false_alarms.is_empty(), "{}", false_alarms.join("\n\n"));
+    tell(&counts);
+}
+
+/// A player's message does something that it must not decide. `VALUE` is what the player sent. In the right line the
+/// server decides. These are all made-up scripts: no game's security is tried out here.
+const SENT: &[(&str, &str, &str)] = &[
+    ("client-amount", "player.leaderstats.Coins.Value += VALUE", "player.leaderstats.Coins.Value += 5\nprint(VALUE)"),
+    ("client-hit", "VALUE.Humanoid:TakeDamage(20)", "player.Character.Humanoid:TakeDamage(20)\nprint(VALUE)"),
+    ("client-delete", "VALUE:Destroy()", "if VALUE:GetAttribute(\"Owner\") == player.UserId then VALUE:Destroy() end"),
+    ("client-kick", "VALUE:Kick(\"Bye\")", "player:Kick(\"Bye\")\nprint(VALUE)"),
+    (
+        "free-item",
+        "game.ServerStorage.Tools[VALUE]:Clone().Parent = player.Backpack",
+        "game.ServerStorage.Tools.Torch:Clone().Parent = player.Backpack\nprint(VALUE)",
+    ),
+    ("unfiltered-text", "workspace.Sign.Gui.Label.Text = VALUE", "workspace.Sign.Gui.Label.Text = #VALUE"),
+];
+
+/// How the message gets to the line: the script, the name of the value there, and a module that belongs to it.
+const MESSAGES: &[(&str, &str, &str, &str)] = &[
+    ("handler", "remote.OnServerEvent:Connect(function(player, sent)\nLINE\nend)", "sent", ""),
+    ("named handler", "local function act(player, sent)\nLINE\nend\nremote.OnServerEvent:Connect(act)", "sent", ""),
+    ("asked", "ask.OnServerInvoke = function(player, sent)\nLINE\nend", "sent", ""),
+    ("variable", "remote.OnServerEvent:Connect(function(player, sent)\nlocal thing = sent\nLINE\nend)", "thing", ""),
+    ("type check", "remote.OnServerEvent:Connect(function(player, sent)\nif sent == nil then return end\nLINE\nend)", "sent", ""),
+    ("second value", "remote.OnServerEvent:Connect(function(player, name, sent)\nif name == \"act\" then\nLINE\nend\nend)", "sent", ""),
+    ("table", "remote.OnServerEvent:Connect(function(player, data)\nLINE\nend)", "data.thing", ""),
+    ("deep table", "remote.OnServerEvent:Connect(function(player, data)\nLINE\nend)", "data.deep.thing", ""),
+    ("unpacked", "remote.OnServerEvent:Connect(function(player, ...)\nlocal sent = ...\nLINE\nend)", "sent", ""),
+    ("function", "local function act(player, thing)\nLINE\nend\nremote.OnServerEvent:Connect(function(player, sent)\nact(player, sent)\nend)", "thing", ""),
+    ("two functions", "local function act(player, thing)\nLINE\nend\nlocal function pass(player, it)\nact(player, it)\nend\nremote.OnServerEvent:Connect(function(player, sent)\npass(player, sent)\nend)", "thing", ""),
+    ("task.spawn", "remote.OnServerEvent:Connect(function(player, sent)\ntask.spawn(function()\nLINE\nend)\nend)", "sent", ""),
+    ("method", "local Class = {}\nClass.__index = Class\nfunction Class:act(player, thing)\nLINE\nend\nlocal object = setmetatable({}, Class)\nremote.OnServerEvent:Connect(function(player, sent)\nobject:act(player, sent)\nend)", "thing", ""),
+    ("list of actions", "local actions = {}\nfunction actions.act(player, thing)\nLINE\nend\nremote.OnServerEvent:Connect(function(player, name, sent)\nactions[name](player, sent)\nend)", "thing", ""),
+    ("own table", "remote.OnServerEvent:Connect(function(player, sent)\nlocal request = { thing = sent }\nLINE\nend)", "request.thing", ""),
+    ("queue", "local queue = {}\nremote.OnServerEvent:Connect(function(player, sent)\ntable.insert(queue, { player = player, thing = sent })\nend)\nwhile task.wait() do\nfor _, request in queue do\nlocal player = request.player\nLINE\nend\ntable.clear(queue)\nend", "request.thing", ""),
+    ("module function", "local Kit = require(game.ServerStorage.Kit)\nremote.OnServerEvent:Connect(function(player, sent)\nKit.act(player, sent)\nend)", "thing", "local Kit = {}\nfunction Kit.act(player, thing)\nLINE\nend\nreturn Kit"),
+    ("module handler", "local Kit = require(game.ServerStorage.Kit)\nremote.OnServerEvent:Connect(Kit.act)", "thing", "local Kit = {}\nfunction Kit.act(player, thing)\nLINE\nend\nreturn Kit"),
+    ("module object", "local Kit = require(game.ServerStorage.Kit)\nlocal object = Kit.new()\nremote.OnServerEvent:Connect(function(player, sent)\nobject:act(player, sent)\nend)", "thing", "local Kit = {}\nKit.__index = Kit\nfunction Kit.new()\nreturn setmetatable({}, Kit)\nend\nfunction Kit:act(player, thing)\nLINE\nend\nreturn Kit"),
+    ("module that listens", "local Kit = require(game.ServerStorage.Kit)\nKit.listen(remote, function(player, sent)\nLINE\nend)", "sent", "local Kit = {}\nfunction Kit.listen(remote, work)\nremote.OnServerEvent:Connect(work)\nend\nreturn Kit"),
+];
+
+#[test]
+fn a_message_is_followed_however_it_is_passed_on() {
+    let mut counts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    let (mut missed, mut false_alarms) = (Vec::new(), Vec::new());
+    for &(rule, mistake, right) in SENT {
+        for &(way, around, name, module) in MESSAGES {
+            let finds = |line: &str| {
+                let line = line.replace("VALUE", name);
+                let start = "local remote, ask = game.ReplicatedStorage.Act, game.ReplicatedStorage.Ask\n";
+                let main = format!("{start}{}", around.replace("LINE", &line));
+                let kit = module.replace("LINE", &line);
+                let mut scripts = vec![script(SERVER, main.as_str())];
+                if !module.is_empty() {
+                    scripts.push(script("ServerStorage.Kit", &kit));
+                }
+                check_with_all(&scripts, &[]).iter().any(|finding| finding.rule.name == rule)
+            };
+            let count = counts.entry(rule).or_default();
+            count.1 += 1;
+            if finds(mistake) {
+                count.0 += 1;
+            } else {
+                missed.push(format!("{rule}\t{way}"));
+            }
+            if finds(right) {
+                false_alarms.push(format!("{rule}\t{way}"));
+            }
+        }
+    }
+    println!("{}", missed.join("\n"));
+    assert!(false_alarms.is_empty(), "{}", false_alarms.join("\n"));
+    tell(&counts);
 }

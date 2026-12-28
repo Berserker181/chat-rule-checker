@@ -96,14 +96,23 @@ impl Sources {
     }
 }
 
+pub fn makes_store(name: &str) -> bool {
+    matches!(name, "GetDataStore" | "GetOrderedDataStore" | "GetGlobalDataStore")
+}
+
+fn is_nil(expr: &Expr) -> bool {
+    matches!(expr.ungrouped().kind, ExprKind::Nil)
+}
+
 /// `game:GetService("DataStoreService"):GetDataStore("Coins")` and `Players.LocalPlayer`
 fn kind_of(expr: &Expr) -> Option<Kind> {
     match &expr.kind {
         ExprKind::Call(call) => {
             let (name, _) = call.method.as_ref()?;
-            matches!(&**name, "GetDataStore" | "GetOrderedDataStore" | "GetGlobalDataStore").then_some(Kind::Store)
+            makes_store(name).then_some(Kind::Store)
         }
-        ExprKind::Field(_, name, _) => (&**name == "LocalPlayer").then_some(Kind::Player),
+        ExprKind::Field(_, name, _) if &**name == "LocalPlayer" => Some(Kind::Player),
+        ExprKind::Field(_, name, _) => makes_store(name).then_some(Kind::Store),
         _ => None,
     }
 }
@@ -223,6 +232,9 @@ impl<'t> Reader<'t> {
             ExprKind::Group(inner) => self.follow(inner, depth),
             ExprKind::Function(func) => Some(End::Func(func)),
             ExprKind::Binary(BinOp::And, _, value) => self.follow(value, depth + 1),
+            // "ok and store or nil", and "if ok then store else nil"
+            ExprKind::Binary(BinOp::Or, value, other) if is_nil(other) => self.follow(value, depth + 1),
+            ExprKind::IfElse(parts) if is_nil(&parts[2]) => self.follow(&parts[1], depth + 1),
             ExprKind::Local(id) => match self.gets.get(id).copied() {
                 Some(Get::Value(value, 0)) => self.follow(value, depth + 1),
                 Some(Get::Value(value, at)) => {
@@ -261,6 +273,17 @@ impl<'t> Reader<'t> {
 
     /// What a function of this script gives back at this place, if every "return" with something gives the same.
     fn result(&mut self, call: &'t Call, at: usize, depth: usize) -> Option<End<'t>> {
+        // "local ok, store = pcall(function() return service:GetDataStore("Coins") end)"
+        if let (None, ExprKind::Global(name)) = (&call.method, &call.func.kind) {
+            if !matches!(&**name, "pcall" | "xpcall") || at == 0 {
+                return None;
+            }
+            return match self.follow(call.args.first()?, depth)? {
+                End::Func(func) => self.returned(func, at - 1, depth),
+                // "pcall(service.GetDataStore, service, "Coins")" stands for the store that this makes.
+                End::Expr(expr) => (at == 1 && kind_of(expr) == Some(Kind::Store)).then_some(End::Expr(expr)),
+            };
+        }
         let func = match &call.method {
             None => self.follow(&call.func, depth)?,
             Some((name, _)) => self.field(&call.func, name, depth)?,

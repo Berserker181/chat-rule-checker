@@ -218,6 +218,10 @@ impl Linter<'_> {
                 _ => {}
             },
             ExprKind::Field(root, ..) if matches!(&root.kind, ExprKind::Global(name) if &**name == "Enum") => {
+                // "local find = Enum.KeyCode.FromName"
+                if self.api.member("Enum", name).is_some() {
+                    return Type::Unknown;
+                }
                 return Type::Object("EnumItem", true);
             }
             _ => {}

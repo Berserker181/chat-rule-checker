@@ -29,6 +29,7 @@ HEADER = """\
 # E enum item...
 # D data type member...
 # C class parent flags member...    N: cannot be created, S: service, D: outdated, U: not described
+# H member...                       exists in a class, but only Roblox's own scripts can use it
 #
 # Members: :method=result .property=type ^read-only-property=type ~event=type,type &callback
 # Types: a name, Enum.Name, number, string, boolean, {{a list of these}}, and ? if it can be nil
@@ -327,7 +328,16 @@ def make(docs, dump, corrections):
             lines.append(" ".join(["L", entry["name"], *names.values()]))
     enums = join_enums(
         {entry["name"]: [item["name"] for item in entry["items"]] for entry in docs["enums"]},
-        {entry["Name"]: [item["Name"] for item in entry["Items"]] for entry in dump["Enums"]},
+        # Old names of an item still work: Enum.RaycastFilterType.Blacklist is Exclude.
+        {
+            entry["Name"]: [
+                name
+                for kind in ("Name", "LegacyNames")
+                for item in entry["Items"]
+                for name in ([item["Name"]] if kind == "Name" else item.get("LegacyNames", []))
+            ]
+            for entry in dump["Enums"]
+        },
         corrections,
     )
     lines.extend(" ".join(["E", name, *items]) for name, items in enums.items())
@@ -339,6 +349,9 @@ def make(docs, dump, corrections):
         members = [write_member(member, about) for member, about in one.members.items()]
         added = (text for other, text in extra if other == name)
         lines.append(" ".join(["C", name, one.parent, one.flags or "-", *members, *added]))
+    known = {name for one in classes.values() for name in one.members}
+    hidden = {item["Name"] for entry in dump["Classes"] for item in entry["Members"]} - known
+    lines.append(" ".join(["H", *sorted(name for name in hidden if " " not in name)]))
     return "\n".join(lines) + "\n"
 
 

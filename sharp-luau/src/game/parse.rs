@@ -1018,7 +1018,7 @@ impl<'a> Parsed<'a> {
             }
             let is_operand = matches!(token.kind, Kind::Text | Kind::Number)
                 || is_closer(value)
-                || value == "end"
+                || matches!(value, "end" | "...")
                 || token.kind == Kind::Name && !not_operand(value);
             // A value directly followed by a name is over: the name starts the next statement.
             if is_operand && next.kind == Kind::Name && !next.joined {

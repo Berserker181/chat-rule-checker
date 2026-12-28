@@ -21,7 +21,7 @@ DOCS = {
     "version": ["0.1.0", "version-abc"],
     "globals": [{"functions": [item("wait", tags=["Deprecated"], deprecation_message="Use `Library.task.wait()`.")]}],
     "libraries": [{"name": "task", "type": "library", "functions": [item("task.wait")]}],
-    "enums": [{"name": "Shape", "items": [item("Ball")]}],
+    "enums": [{"name": "Shape", "items": [item("Ball"), item("Round")]}],
     "datatypes": [{"name": "Vector3", "type": "datatype", "constructors": [item("Vector3.new")],
                    "properties": [item("Vector3.X", type="number")]}],
     "classes": [
@@ -50,7 +50,7 @@ def prop(name, kind, write="None"):
 
 
 DUMP = {
-    "Enums": [{"Name": "Shape", "Items": [{"Name": "Ball"}]}],
+    "Enums": [{"Name": "Shape", "Items": [{"Name": "Ball", "LegacyNames": ["Round"]}]}],
     "Classes": [
         {"Name": "Instance", "Superclass": "<<<ROOT>>>", "Tags": ["NotCreatable"], "Members": [
             member("Function", "GetChildren", ReturnType=of("Instances", "Group")),
@@ -58,7 +58,8 @@ DUMP = {
             member("Event", "Changed", Parameters=[{"Type": of("string")}, {"Type": of("Tuple", "Group")}])]},
         {"Name": "Part", "Superclass": "Instance", "Members": [
             prop("Shape", of("Shape", "Enum")), prop("Mass", of("float"), "RobloxScriptSecurity"),
-            prop("Weld", of("Instance", "Class"))]},
+            prop("Weld", of("Instance", "Class")),
+            {**prop("DataCost", of("int")), "Security": {"Read": "RobloxSecurity", "Write": "RobloxSecurity"}}]},
     ],
 }
 
@@ -76,9 +77,10 @@ class Generator(unittest.TestCase):
         lines, problems = made()
         self.assertEqual(problems, [])
         self.assertEqual(lines, [
-            "G wait!task.wait", "L task wait", "L Vector3 new", "E Shape Ball", "D Vector3 ^X=number",
+            "G wait!task.wait", "L task wait", "L Vector3 new", "E Shape Ball Round", "D Vector3 ^X=number",
             "C Instance - N :GetChildren={Instance} :Destroy ~Changed=string",
             "C Part Instance - .Shape=Enum.Shape ^Mass=number .Weld=Instance?",
+            "H DataCost",
         ])
 
     def test_a_difference_needs_a_line(self):
@@ -100,7 +102,7 @@ class Generator(unittest.TestCase):
         ])
         lines, problems = made(new_things, rows)
         self.assertEqual(problems, [])
-        self.assertIn("E Shape Ball Cylinder", lines)
+        self.assertIn("E Shape Ball Round Cylinder", lines)
         self.assertIn("C Part Instance - .Shape=string ^Mass=number .Weld=Instance?", lines)
         self.assertIn("C Wedge Part U", lines)
 

@@ -4,7 +4,6 @@
 use std::cell::LazyCell;
 use std::sync::Arc;
 
-use super::bugs::makes_store;
 use super::checker::{Checking, Edit, Problem};
 use super::facts::{At, Call, File, FileId, Step, Target};
 use super::parse::{Name, Parsed, Range};
@@ -15,7 +14,7 @@ use super::whole::Ask;
 use crate::budget;
 use crate::picture::Sort;
 use crate::remotes::Reach;
-use crate::sources::{Given, Kind as Thing};
+use crate::sources::{makes_store, Given, Kind as Thing};
 
 /// A function that a module gives to other scripts. We can't always see its parameters.
 #[derive(Clone, Default, PartialEq, Hash, Debug)]
@@ -505,6 +504,8 @@ impl<'a> Checking<'_, 'a> {
             return Some(Thing::Player);
         } else if open.is_some_and(|open| makes_store(p.code(open - 1))) {
             return Some(Thing::Store);
+        } else if makes_store(p.code(range.last)) {
+            return Some(Thing::Store); // pcall(service.GetDataStore, service, "Coins")
         }
         let game = self.game?;
         let is_result = open.is_some() && p.code(range.first) != "require";

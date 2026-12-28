@@ -563,6 +563,8 @@ impl<'a> Tracer<'_, 'a> {
                 if !p.is_name(at) {
                     return None;
                 }
+            } else if value == "}" && p.code(at - 1) == "..." && p.code(at - 2) == "{" {
+                at -= 1; // "local args = { ... }"
             } else if !p.is_name(at) {
                 return if value == "..." { self.chosen.get(&Name::word("...")).cloned() } else { None };
             } else if p.is_part(at) {
@@ -1813,6 +1815,49 @@ impl<'a> Tracer<'_, 'a> {
         chosen.any(|(name, _)| self.checked.is_owned(self.p, *name, index))
     }
 
+    /// Is this the very thing that a player sent, or a part of a table that they sent, and not something that the
+    /// server looked up with it? "local thing = sent", "data.thing"
+    fn is_sent(&self, last: At) -> bool {
+        let (p, mut at) = (self.p, last);
+        for _ in 0..4 {
+            while p.is_name(at) && p.code(at - 1) == "." {
+                at -= 2;
+            }
+            if !p.is_name(at) || p.is_part(at) {
+                return false;
+            }
+            if let Some(position) = self.func.has_param(p.name(at)) {
+                return at == last || self.skip > 0 && position > self.skip;
+            }
+            let Some(value) = p.assigned.get(p.name(at)).filter(|_| self.declared.contains(&p.name(at))) else {
+                return false;
+            };
+            let is_path = |at: At| p.is_name(at) || p.code(at) == ".";
+            if value.first == value.last && p.code(value.last) == "..." {
+                return self.skip > 0;
+            } else if !(value.first..=value.last).all(is_path) {
+                return false;
+            }
+            at = value.last;
+        }
+        false
+    }
+
+    /// "if data.thing:GetAttribute("Owner") == player.UserId then", for the path that ends at `last`.
+    fn asks_about(&self, last: At) -> bool {
+        let (p, func) = (self.p, self.func);
+        let first = p.chain_start(last);
+        let is_path = |at: At| (0..=last - first).all(|step| p.code(at + step) == p.code(first + step));
+        let ifs = (func.first..first).filter(|at| matches!(p.code(*at), "if" | "elseif"));
+        ifs.into_iter().any(|start| {
+            let end = (start..first).find(|at| p.code(*at) == "then").unwrap_or(first);
+            let mut inside = start + 1..end;
+            inside.clone().any(is_path)
+                && inside.clone().any(|at| p.name(at) == func.param_name(1))
+                && inside.any(|at| matches!(p.code(at), "==" | "~="))
+        })
+    }
+
     /// target:Destroy(), target:Kick(), target:TakeDamage(5), or a mark that tells another script to do it.
     fn harm(&mut self, index: At, arguments: &[Range]) {
         let (p, func) = (self.p, self.func);
@@ -1828,7 +1873,11 @@ impl<'a> Tracer<'_, 'a> {
         };
         let picked = self.chosen.get(&deleted).cloned();
         let is_owned = |tracer: &Self, name: Name<'a>| tracer.checked.is_owned(p, name, index);
-        if let (Some(picked), false, Some(_)) = (picked, is_owned(self, deleted), func.has_param(deleted)) {
+        let is_sent = is_delete && self.is_sent(index - 2) && !self.asks_about(index - 2);
+        let picked = if is_sent { picked.or_else(|| self.is_chosen(index - 2)) } else { picked };
+        let is_all = is_sent || func.has_param(deleted).is_some();
+        let root = if is_sent { self.root_of(index - 2) } else { deleted };
+        if let (Some(picked), false, true) = (picked, is_owned(self, root), is_all) {
             self.found.deletes.push(Harmed { index, picked, key: None });
         } else if is_delete {
             if let Some(key) = self.kept_as(index - 2) {

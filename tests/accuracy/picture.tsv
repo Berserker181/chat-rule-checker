@@ -65,6 +65,11 @@ regressions/fifth-look	failing-line	ServerScriptService.Shown:3	print(getui())
 regressions/five-kinds-of-loops	freezing-loop	ServerScriptService.Spinner:1	while true do
 regressions/five-kinds-of-loops	freezing-loop	ServerScriptService.WaitsElsewhere:1	while true do
 regressions/five-kinds-of-loops	freezing-loop	ServerScriptService.NeverChanges:4	repeat
+regressions/fixed-in-public	failing-line	StarterPlayer.StarterPlayerScripts.Links:3	label.Font = Enum.Font.SourceSansUnderline
+regressions/fixed-in-public	failing-line	ServerScriptService.Tells:5	for _, other in RunService:GetPlayers() do
+regressions/fixed-in-public	failing-line	ServerScriptService.Places:6	return thing:GetPivot().CFrame
+regressions/fixed-in-public	failing-line	ServerScriptService.Work:4	game:GetService("SoundService").Volume = 1
+regressions/fixed-in-public	wrong-call	ServerScriptService.Party:4	if Party.Queue:has(member) then
 regressions/formatting-numbers	scrambled-code	ReplicatedStorage.Format:12	Format.secret = ("eriuqer"):reverse()
 regressions/formatting-numbers	scrambled-code	ReplicatedStorage.Format:13	Format.other = string.reverse("gnirtsdaol")
 regressions/formatting-numbers	scrambled-code	ServerScriptService.Codes:2	108, 111, 99, 97, 108, 32, 120, 32, 61, 32, 49, 32, 112, 114, 105, 110, 116, 40, 120, 41, ...
@@ -196,6 +201,14 @@ regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:15	Si
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:21	Signs:Say(Shout.tidy(words))
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:25	Signs:Say(tool.tidy(words, player))
 regressions/through-other-scripts	no-shutdown-save	ServerScriptService.Leaving:2	game:GetService("Players").PlayerRemoving:Connect(function(player)
+regressions/twelfth-look	ignored-load-error	ServerScriptService.Cached:10	if success and data then
+regressions/twelfth-look	ignored-load-error	ServerScriptService.Given:7	if not ok then
+regressions/twelfth-look	ignored-load-error	ServerScriptService.Balance:8	if loaded then
+regressions/twelfth-look	unprotected-save	ServerScriptService.TriedStore:10	crowns:SetAsync("best", 1)
+regressions/twelfth-look	unprotected-save	ServerScriptService.TriedStore:17	gems:SetAsync("best", 1)
+regressions/twelfth-look	client-kick	ServerScriptService.Rest:4	target:Kick("Bye")
+regressions/twelfth-look	client-kick	ServerScriptService.Rest:9	given[2]:Kick("Bye")
+regressions/twelfth-look	client-delete	ServerScriptService.Rest:12	data.model:Destroy()
 regressions/types-are-no-code	unfiltered-text	ServerScriptService.Equip:9	workspace.Board.Label.Text = words
 regressions/types-are-no-code	unfiltered-text	ServerScriptService.Equip:12	workspace.Board.Label.Text = words
 regressions/types-are-no-code	client-amount	ServerScriptService.Equip:15	player.leaderstats.Coins.Value += coins
@@ -217,6 +230,7 @@ validation/beginner-simulator	freezing-loop	Workspace.Fire.Script:2	while runnin
 validation/character-parkour	stacking-loop	ServerScriptService.Trail:3	while true do
 validation/character-parkour	client-amount	ServerScriptService.Grapple:13	victim.Humanoid.Health = victim.Humanoid.Health - damage
 validation/character-parkour	feb-2027	ServerScriptService.Ragdoll:3	if joint.ClassName == "Motor6D" then
+validation/character-parkour	failing-line	StarterGui.Grapple.Client:8	script.Parent.Stage.Text = mouse:GetStage()
 validation/components-ecs	missing-function	ServerScriptService.Loop:16	world:remove(3)
 validation/components-ecs	stacking-loop	StarterPlayer.StarterPlayerScripts.Hit:8	game:GetService("RunService").RenderStepped:Connect(function()
 validation/events-bindables	client-amount	ServerScriptService.Flags:13	captured:Fire(player, points)

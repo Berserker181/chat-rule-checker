@@ -80,6 +80,8 @@ pub(super) const ARGUMENTS: &[(&str, usize, usize)] = &[
     ("task.wait", 0, 1),
 ];
 
+/// Data types that Roblox hardly ever changes, and that scripts can't put anything into.
+const FIXED: [&str; 8] = ["Vector3", "Vector2", "CFrame", "Color3", "BrickColor", "UDim2", "UDim", "Rect"];
 const ANY: usize = usize::MAX;
 
 /// Functions that do nothing but compute a result.
@@ -253,7 +255,7 @@ impl Linter<'_> {
                 if &**library == "Enum" {
                     if !self.api.enums.contains_key(&**name) {
                         let hint = closest(name, self.api.enums.keys().copied());
-                        self.unknown_member(span, format!("There is no enum named '{name}'"), hint);
+                        self.unknown_member(span, format!("There is no enum named '{name}'"), hint, true);
                     }
                     return;
                 }
@@ -288,9 +290,10 @@ impl Linter<'_> {
             ExprKind::Field(root, name_of_enum, _) if matches!(&root.kind, ExprKind::Global(g) if &**g == "Enum" && self.is_builtin(g)) =>
             {
                 if let Some(items) = self.api.enums.get(&**name_of_enum) {
-                    if !items.contains_key(&**name) {
+                    // "Enum.KeyCode.FromName" is a function of the enum, and no item.
+                    if !items.contains_key(&**name) && self.api.member("Enum", name).is_none() {
                         let hint = closest(name, items.keys().copied());
-                        self.unknown_member(span, format!("'Enum.{name_of_enum}' has no item '{name}'"), hint);
+                        self.unknown_member(span, format!("'Enum.{name_of_enum}' has no item '{name}'"), hint, true);
                     }
                 }
                 return;
@@ -301,6 +304,10 @@ impl Linter<'_> {
             return self.declared_field(object, name, span);
         };
         let is_class = self.api.types[ty].is_class;
+        // Any name can be put into one: "state.job = 5"
+        if ty == "SharedTable" {
+            return;
+        }
         let Some(member) = self.api.member(ty, name) else {
             // The members of an enum depend on which one it is.
             if matches!(ty, "Enum" | "Enums") {
@@ -309,8 +316,9 @@ impl Linter<'_> {
             // A name that is only read may be that of a child.
             let maybe = is_class && (access == Access::Read || (!exact && self.api.descendant_has(ty, name)));
             if !maybe {
+                let is_listed = (is_class || FIXED.contains(&ty)) && !self.api.hidden.contains_key(&**name);
                 let hint = closest(name, self.api.member_names(ty));
-                self.unknown_member(span, format!("{ty} has no member '{name}'"), hint);
+                self.unknown_member(span, format!("{ty} has no member '{name}'"), hint, is_listed);
             }
             return;
         };
@@ -331,18 +339,18 @@ impl Linter<'_> {
         }
     }
 
-    /// The reference leaves out some names that exist, so without a similar
-    /// name this is not certain.
-    fn unknown_member(&mut self, span: Span, message: String, hint: Option<&str>) {
+    /// Something that Roblox's lists don't have. The reference alone leaves out some names that exist, but the API dump
+    /// has all of them.
+    fn unknown_member(&mut self, span: Span, message: String, hint: Option<&str>, is_listed: bool) {
         match hint {
             Some(_) => self.error("UnknownMember", span, message + &did_you_mean(hint)),
+            None if is_listed => self.error("UnknownMember", span, message + ", according to Roblox's list"),
             None => self.warn("UnknownMember", span, message + ", according to Roblox's reference"),
         }
     }
 
     /// Checks a value that is assigned to a property of a known type.
     pub(super) fn assigned_value(&mut self, target: &Expr, value: &Expr) {
-        const FIXED: [&str; 8] = ["Vector3", "Vector2", "CFrame", "Color3", "BrickColor", "UDim2", "UDim", "Rect"];
         self.leans_on.set(None);
         if let ExprKind::Local(id) = target.kind {
             return self.declared_values(id, value);
@@ -480,9 +488,10 @@ impl Linter<'_> {
                 Some(hint) => {
                     self.error("UnknownMember", span, format!("{ty} has no method '{name}'; did you mean '{hint}'?"));
                 }
-                None => {
-                    self.warn("UnknownMember", span, format!("Roblox's reference lists no method '{name}' for {ty}"))
+                None if self.api.hidden.contains_key(&**name) => {
+                    self.warn("UnknownMember", span, format!("Only Roblox's own scripts can use '{name}' of {ty}"));
                 }
+                None => self.error("UnknownMember", span, format!("Roblox's list has no method '{name}' for {ty}")),
             }
             return;
         };

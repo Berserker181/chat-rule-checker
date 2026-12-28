@@ -90,4 +90,4 @@ mouse.Button1Down:Connect(function()
 	remotes.Shoot:FireServer(mouse.Target.Parent, 10)
 end)
 remotes.Speed:FireServer(50)
-script.Parent.Stage.Text = mouse:GetStage() --! uncovered: Mouse has no GetStage
+script.Parent.Stage.Text = mouse:GetStage() --! failing-line: confirmed | Mouse has no GetStage. The checker said nothing about such names when this was labelled, so it was marked as uncovered

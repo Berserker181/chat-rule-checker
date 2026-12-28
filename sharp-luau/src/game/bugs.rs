@@ -17,11 +17,8 @@ use crate::effects;
 use crate::lint::roblox::api;
 use crate::loops::{self, Act, Kind};
 use crate::picture::Why;
-use crate::sources::Kind as Thing;
+use crate::sources::{makes_store, Kind as Thing};
 
-pub fn makes_store(name: &str) -> bool {
-    matches!(name, "GetDataStore" | "GetOrderedDataStore" | "GetGlobalDataStore")
-}
 /// Does this call on a store save (true) or load (false)?
 fn writes(name: &str) -> Option<bool> {
     match name {
@@ -159,6 +156,97 @@ impl<'a> Checking<'_, 'a> {
         (is_used && next > at + 2 && p.code(next) == "end" && !is_safe && (1..=p.size()).any(saves)).then_some(at - 2)
     }
 
+    /// The block after the "then" of the condition that starts at `index`: its first and its last token.
+    fn answer_to(&self, index: At, last: At) -> Option<Range> {
+        let p = self.p;
+        let then = (index..=last).find(|at| p.code(*at) == "then")?;
+        let mut at = then + 1;
+        while at <= last && !matches!(p.code(at), "end" | "else" | "elseif") {
+            let is_block = matches!(p.code(at), "function" | "do" | "repeat" | "(" | "[" | "{")
+                || p.code(at) == "if" && p.starts_statement(at);
+            at = if is_block { p.end_of(at) + 1 } else { at + 1 };
+        }
+        Some(Range { first: then + 1, last: at - 1 })
+    }
+
+    /// A failed load of a player's data ends in the same start values as a new player gets, and nothing remembers it:
+    /// "if ok and data then cache[player] = data else cache[player] = fresh() end". Gives the place of that "if".
+    fn looks_new(&self, ok: At, from: At, inside: At) -> Option<At> {
+        const MARKS: &[&str] = &[
+            "fail", "temp", "cansave", "nosave", "savable", "saveable", "loaded", "retry", "retries", "attempt",
+            "kick", "ready", "safe", "lock", "session", "error", "assert", "status", "locked",
+        ];
+        let p = self.p;
+        let func = p.enclosing(inside)?;
+        let is_ok = |at: &At| p.name(*at) == p.name(ok) && p.is_name(*at) && !p.is_part(*at);
+        let is_theirs = |at: At| p.is_name(at) && has_any(p.code(at), &["player", "plr", "user"]);
+        let saves = |at: At| matches!(p.code(at), "SetAsync" | "UpdateAsync");
+        if !(func.start..=from).any(is_theirs) || (inside..=from).any(saves) || !(1..=p.size()).any(saves) {
+            return None;
+        }
+        // Inside a loop it is one of several tries.
+        let is_open = |at: At| matches!(p.code(at), "do" | "repeat") && p.end_of(at) > inside;
+        if (func.start..inside).any(is_open) {
+            return None;
+        }
+        // The next load of the same function may use the same name again.
+        let last = (from + 1..=func.last).filter(is_ok).find(|at| self.is_set_at(*at)).map_or(func.last, |at| at - 2);
+        let (mut told, mut good) = (None, Vec::new());
+        for at in (from + 1..=last).filter(is_ok) {
+            let is_not = p.code(at - 1) == "not";
+            let start = if is_not { at - 2 } else { at - 1 };
+            let asks = matches!(p.code(start), "if" | "elseif") && matches!(p.code(at + 1), "then" | "and");
+            if !asks || p.code(start) == "if" && !p.starts_statement(start) || is_not && p.code(at + 1) == "and" {
+                return None;
+            }
+            told = told.or(Some(start));
+            if !is_not {
+                good.push(self.answer_to(start, last)?);
+            }
+        }
+        let told = told?;
+        let is_good = |at: At| good.iter().any(|range| range.first <= at && at <= range.last);
+        let (mut returns_good, mut returns_start, mut gives, mut keeps) = (false, false, false, false);
+        let mut at = from + 1;
+        while at <= last {
+            // What a message says doesn't matter.
+            if matches!(p.code(at), "warn" | "print") && p.code(at + 1) == "(" {
+                at = p.end_of(at + 1) + 1;
+                continue;
+            }
+            let is_text = p.kind(at) == Some(token::Kind::Text);
+            if !is_ok(&at) && (p.is_name(at) || is_text) && has_any(p.value(at), MARKS) {
+                return None;
+            }
+            match p.code(at) {
+                "=" if is_good(at) => {
+                    if p.code(at + 1) == "true" {
+                        return None;
+                    }
+                    keeps |= p.code(at - 1) == "Value";
+                }
+                "SetAttribute" if is_good(at) => keeps = true,
+                "=" => gives |= p.code(at - 1) != "local" && !matches!(p.code(at + 1), "nil" | "false" | "true"),
+                "return" => {
+                    let value = p.first_value(at + 1, last)?;
+                    let is_bare = matches!(p.code(at + 1), "end" | "nil" | "false" | "true" | "else" | ";");
+                    if is_bare || p.code(value.last + 1) == "," {
+                        return None;
+                    }
+                    *if is_good(at) { &mut returns_good } else { &mut returns_start } = true;
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+        let is_used = good.is_empty()
+            || good
+                .iter()
+                .any(|range| (range.first..=range.last).any(|at| p.is_name(at) && p.name(at) == p.name(ok + 2)));
+        let goes_on = if returns_good { returns_start } else { returns_start || gives || keeps };
+        (goes_on && is_used).then_some(told)
+    }
+
     /// Does the name at `index` only get a value there, as in "local ok, data" or "ok, data = ..."?
     fn is_set_at(&self, index: At) -> bool {
         let p = self.p;
@@ -186,10 +274,17 @@ impl<'a> Checking<'_, 'a> {
         {
             if self.is_ignored(back - 4, close, back) {
                 self.report(Problem::new("ignored-load-error", p.line(back)));
-            } else if let Some(told) = self.only_tells(back - 4, close, back) {
-                let why =
+                return;
+            }
+            let only_tells = self.only_tells(back - 4, close, back);
+            if let Some(told) = only_tells.or_else(|| self.looks_new(back - 4, close, back)) {
+                let why = if only_tells.is_some() {
                     "After a failed load this only writes a message and goes on. The player starts from zero, and \
-                           saving then wipes their real progress.";
+                     saving then wipes their real progress."
+                } else {
+                    "After a failed load the player gets the same start values as a new player, and nothing remembers \
+                     that loading failed. Saving then wipes their real progress."
+                };
                 let problem = Problem::new("ignored-load-error", p.line(told));
                 self.report(Problem { why: Some(why.into()), ..problem });
             }
