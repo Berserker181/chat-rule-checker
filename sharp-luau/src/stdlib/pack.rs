@@ -35,6 +35,8 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn new(format: &'a [u8]) -> Self {
+        // Luau stops reading at a zero byte.
+        let format = format.split(|byte| *byte == 0).next().unwrap_or_default();
         Self { format, little: true, max_align: 1 }
     }
 
@@ -98,7 +100,8 @@ impl<'a> Reader<'a> {
                 (Kind::Nothing, 0)
             }
             other => {
-                return Err(vm.error(format!("invalid format option '{}'", char::from(*other))));
+                // One byte, also if it is only a part of a letter.
+                return Err(vm.error([b"invalid format option '", &[*other, b'\''][..]].concat()));
             }
         })
     }

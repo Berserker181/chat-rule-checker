@@ -67,7 +67,7 @@ pub struct Heard<'a> {
 #[derive(Default, PartialEq)]
 pub struct Learned<'a> {
     pub module: Module<'a>,
-    /// Functions that this script adds to a module.
+    /// Functions that this script adds to a module. "" is any name.
     pub patched: Vec<(Target<'a>, &'a str)>,
     pub heard: Vec<(&'a str, Heard<'a>)>,
     /// What it can hear without saying the name.
@@ -395,6 +395,10 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
             if let Some(patched) = p.aliases.get(p.name(index)) {
                 all.patched.push((patched.itself(), p.code(index + 2)));
             }
+        } else if let Some(name) = fills_at(p, index) {
+            if let Some(patched) = p.aliases.get(p.name(index)) {
+                all.patched.push((patched.itself(), name));
+            }
         }
     }
     all.mentioned.retain(|name| !fired.contains(name));
@@ -443,6 +447,26 @@ fn learn_listener<'a>(p: &Parsed<'a>, index: At, all: &mut Learned<'a>) {
         call: is_elsewhere.then(|| p.call_at(at + 2)),
     };
     all.heard.push((remote, heard));
+}
+
+/// What the script puts into the table with this name, if it isn't "table.name =". "" can be anything.
+fn fills_at<'a>(p: &Parsed<'a>, index: At) -> Option<&'a str> {
+    let is_name = p.is_name(index) && !p.is_part(index);
+    if is_name && p.code(index + 1) == "[" {
+        let end = p.end_of(index + 1);
+        let name = p.text(index + 2).filter(|_| end == index + 3);
+        return (p.code(end + 1) == "=").then_some(name.unwrap_or_default());
+    }
+    if is_name && p.code(index - 1) == "(" && p.code(index + 1) == "," {
+        return match p.code(index - 2) {
+            "rawset" => Some(p.text(index + 2).filter(|_| p.code(index + 3) == ",").unwrap_or_default()),
+            "setmetatable" => Some(""),
+            // Object.assign(config, given)
+            "assign" if p.is_part(index - 2) => Some(""),
+            _ => None,
+        };
+    }
+    None
 }
 
 /// How many letters differ, to suggest the name that was probably meant.
@@ -692,7 +716,9 @@ impl<'a> Checking<'_, 'a> {
                         || p.code(first.first) == "self"
                         || p.value(first.first).eq_ignore_ascii_case(module.name))
             });
-            !params.is_empty() && given.len() <= params.len() && !passes_object
+            // "Set.forEach(self.waiting, tell)" says which object is meant. The class itself is never the right one.
+            let is_class = ["new", "create"].iter().any(|name| info.defs.contains_key(name)) && !given.is_empty();
+            !params.is_empty() && given.len() <= params.len() && !passes_object && !is_class
         } else if !def.method && separator == ":" {
             let owner = params.first().map_or_else(|| "self".into(), |first| first.to_ascii_lowercase());
             !matches!(owner.as_str(), "self" | "_" | "class" | "this" | "...") && given.len() >= params.len()

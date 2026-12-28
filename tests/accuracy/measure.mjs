@@ -82,20 +82,37 @@ export function target(goal, right, wrong) {
 	return { state: more ? "not measured" : "met", more };
 }
 
-/**
- * What people said about warnings that were picked by chance, in projects that nobody had looked at: unseen.tsv. Each
- * measurement starts with a line "== when", and only the last one counts: the others are about older versions.
- */
-export function readUnseen(text = readFileSync(join(import.meta.dirname, "unseen.tsv"), "utf8")) {
+/** The rows after the last line "== when", each a rule and as many numbers as there are names. */
+function readCounts(file, names, text = readFileSync(join(import.meta.dirname, file), "utf8")) {
 	const lines = text.split(/\r?\n/);
 	const start = lines.findLastIndex((line) => line.startsWith("== "));
 	return lines.flatMap((line, index) => {
 		if (index <= start || !line || line.startsWith("#")) return [];
 		const [rule, ...counts] = line.split("\t");
-		if (counts.length !== 3 || !counts.every((count) => /^\d+$/.test(count))) throw new Error(`unseen.tsv, line ${index + 1}: it takes a rule and three numbers`);
-		const [right, wrong, unsure] = counts.map(Number);
-		return [{ rule, right, wrong, unsure }];
+		if (counts.length !== names.length || !counts.every((count) => /^\d+$/.test(count))) throw new Error(`${file}, line ${index + 1}: it takes a rule and ${names.length} numbers`);
+		return [{ rule, ...Object.fromEntries(names.map((name, at) => [name, Number(counts[at])])) }];
 	});
+}
+
+/**
+ * What people said about warnings that were picked by chance, in projects that nobody had looked at: unseen.tsv. Each
+ * measurement starts with a line "== when", and only the last one counts: the others are about older versions.
+ */
+export const readUnseen = (text) => readCounts("unseen.tsv", ["right", "wrong", "unsure"], text);
+
+/** Mistakes that people really corrected in public projects, and whether the rule shows them in the version before: fixed.tsv. */
+export const readFixed = (text) => readCounts("fixed.tsv", ["found", "missed"], text);
+
+/** One word for how a rule stands to both targets. It never claims more than the numbers prove. */
+export function standing({ right, wrong, found, missed }) {
+	const [all, there] = [right + wrong, found + missed];
+	if (!all && !there) return "NOT MEASURED";
+	const states = [target(TARGETS.precision, right, wrong).state, target(TARGETS.recall, found, missed).state];
+	if (states.includes("not met")) return "TARGET NOT MET";
+	if (states.every((state) => state === "met")) return "VERIFIED TARGET MET";
+	if (states.includes("met")) return "PARTIALLY VERIFIED";
+	const isReached = all && there && right / all >= TARGETS.precision && found / there >= TARGETS.recall;
+	return isReached ? "OBSERVED TARGET MET — INSUFFICIENT EVIDENCE" : "INSUFFICIENT LABELS";
 }
 
 const LEAST = 30;

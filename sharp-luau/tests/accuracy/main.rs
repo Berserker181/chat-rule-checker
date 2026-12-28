@@ -152,7 +152,8 @@ fn labelled_games() {
     }
     for rule in rules::RULES {
         let promise = rule.sure.promise().map_or(String::new(), |share| share.to_string());
-        println!("ACCURACY\tpromise\t{}\t{}\t{promise}\t{}\t{}", rule.name, rule.sure.name(), rule.since, rule.on);
+        let (sure, label) = (rule.sure.name(), rule.label.name());
+        println!("ACCURACY\tpromise\t{}\t{sure}\t{promise}\t{}\t{}\t{label}", rule.name, rule.since, rule.on);
     }
     saved::compare("picture.tsv", HEAD, &picture);
     saved::compare("gaps.tsv", "Where the checks and the labels differ. Each line is work that is left.", &gaps);

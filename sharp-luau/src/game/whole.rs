@@ -875,9 +875,12 @@ impl<'w, 'a> Ask<'w, 'a> {
         }
     }
     pub fn is_patched(self, module: Target, function: &str) -> bool {
-        self.asker.note(PATCHED, (module.name, function));
-        let all = self.game.patched.get(&(module.name, function));
-        all.is_some_and(|all| all.iter().any(|which| which.meets(module.which)))
+        // Somebody can put in anything: "Shop[name] = one".
+        [function, ""].into_iter().any(|function| {
+            self.asker.note(PATCHED, (module.name, function));
+            let all = self.game.patched.get(&(module.name, function));
+            all.is_some_and(|all| all.iter().any(|which| which.meets(module.which)))
+        })
     }
     pub fn heard(self, remote: &str) -> Option<(FileId, &'w Heard<'a>)> {
         self.asker.note(HEARD, remote);

@@ -1,0 +1,4 @@
+# Mistakes that people corrected in public projects, found through the words of their commits. The version before the
+# correction is checked: does the rule show the mistake? Tabs between: rule, found, missed.
+# What counts was decided from the difference alone, before the checker saw it: README.md, "What is missed in real projects".
+# Each measurement starts with a line "== when", and only the last one counts.

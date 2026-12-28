@@ -6,7 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writ
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { certainty, enoughFor, interval, judge, percent, readLabels, readUnseen, shares, target } from "./accuracy/measure.mjs";
+import { certainty, enoughFor, interval, judge, percent, readFixed, readLabels, readUnseen, shares, standing, target } from "./accuracy/measure.mjs";
 import { conformanceTotals, countTests, scriptsHash, slower, studioTotals } from "./count.mjs";
 import { makeCase, operations, simpler, text } from "./agreement/cases.mjs";
 import { Comparison, explanation, group, kindOfDifference, random } from "./agreement/compare.mjs";
@@ -284,6 +284,20 @@ test("a target is met only if the worst case reaches it", () => {
 	assert.throws(() => readUnseen("rule-a\t3\tx\t2\n"), /line 1/);
 	// Each measurement stays as it was, and the last one counts.
 	assert.deepEqual(readUnseen("rule-a\t3\t1\t2\n== later\nrule-b\t4\t0\t0\n"), [{ rule: "rule-b", right: 4, wrong: 0, unsure: 0 }]);
+});
+
+test("the standing of a rule claims nothing that its numbers don't prove", () => {
+	const of = (right, wrong, found, missed) => standing({ right, wrong, found, missed });
+	assert.equal(of(0, 0, 0, 0), "NOT MEASURED");
+	assert.equal(of(189, 0, 73, 0), "VERIFIED TARGET MET");
+	assert.equal(of(189, 0, 5, 0), "PARTIALLY VERIFIED");
+	assert.equal(of(20, 0, 5, 0), "OBSERVED TARGET MET — INSUFFICIENT EVIDENCE");
+	assert.equal(of(20, 0, 0, 0), "INSUFFICIENT LABELS");
+	assert.equal(of(20, 1, 5, 0), "INSUFFICIENT LABELS");
+	assert.equal(of(5, 5, 5, 0), "TARGET NOT MET");
+	assert.equal(of(189, 0, 5, 5), "TARGET NOT MET");
+	assert.deepEqual(readFixed("# about\nrule-a\t3\t1\n== later\nrule-b\t4\t0\n"), [{ rule: "rule-b", found: 4, missed: 0 }]);
+	assert.throws(() => readFixed("rule-a\t3\t1\t2\n"), /line 1/);
 });
 
 test("the first label that fits a finding counts", () => {

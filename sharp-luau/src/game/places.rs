@@ -3,6 +3,7 @@
 //! Two scripts can have the same name, so a name alone doesn't say which one is meant. The way does: `script.Parent.Shop`
 //! is the Shop next to the script, and if there is none, it isn't the one of another folder either.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::facts::{Target, Which};
@@ -95,6 +96,24 @@ struct End {
     is_known: bool,
 }
 
+/// Where the full name of the parent ends. A version has dots as well: the folder "react@17.2.1" is one name.
+fn parent(path: &str) -> usize {
+    let mut end = path.rfind('.').unwrap_or(0);
+    let mut at = end;
+    while path[at..].trim_start_matches('.').starts_with(|c: char| c.is_ascii_digit()) {
+        let before = path[..at].rfind('.').unwrap_or(0);
+        if path[before..at].contains('@') {
+            end = before;
+            break;
+        }
+        if before == at {
+            break;
+        }
+        at = before;
+    }
+    end
+}
+
 /// Follows the names from a place. "" is the game itself.
 fn follow(mut path: String, steps: &[Arc<str>]) -> Option<String> {
     for step in steps {
@@ -102,7 +121,7 @@ fn follow(mut path: String, steps: &[Arc<str>]) -> Option<String> {
             if path.is_empty() {
                 return None;
             }
-            path.truncate(path.rfind('.').unwrap_or(0));
+            path.truncate(parent(&path));
         } else {
             if !path.is_empty() {
                 path.push('.');
@@ -147,6 +166,12 @@ impl<'a> Places<'a> {
         let leads_away = need.steps.iter().any(|step| LEAD_AWAY.contains(&&**step));
         if need.base == Base::Script {
             let own = own?;
+            // "Fiber.new" can be the name of one script. Its number says so.
+            let goes_up = need.steps.first().is_some_and(|step| &**step == "Parent");
+            let its_name = self.by_path.get(own).and_then(|all| self.names.get(all.first()?)).copied();
+            let around = its_name.filter(|name| goes_up && name.contains('.')).and_then(|name| own.strip_suffix(name));
+            // Whatever is in the place of its name, the way up is the same one.
+            let own = &*around.map_or(Cow::from(own), |around| format!("{around}script").into());
             let up = need.steps.iter().take_while(|step| &***step == "Parent").count();
             let is_known = !leads_away
                 // On the way up, too: the parent of StarterGui isn't the one of a player's PlayerGui.

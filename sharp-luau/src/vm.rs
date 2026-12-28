@@ -137,6 +137,9 @@ pub(crate) struct Exec {
     top: usize,
     /// While above zero, a yield would have to cross a built-in function.
     unyieldable: u32,
+    /// There were too many calls, and the frames up there aren't gone yet. Then the error handler has some more, and
+    /// when they are used up too, no other handler runs.
+    is_overfull: bool,
 }
 
 /// The longest message that Luau gives an error of its own.
@@ -1068,6 +1071,14 @@ impl Vm {
 
     // ----------------------------------------------------------------- calls
 
+    fn most_frames(&self) -> usize {
+        if self.closed {
+            CLOSED_FRAMES
+        } else {
+            MAX_FRAMES
+        }
+    }
+
     /// Starts a call of the value at `at`, whose arguments follow it.
     fn call_value(&mut self, at: usize, args: usize, results: i32, boundary: bool) -> Res<Outcome> {
         let mut args = args;
@@ -1075,11 +1086,17 @@ impl Vm {
         let mut boundary = boundary;
         let mut at = at;
         loop {
-            if self.x.frames.len()
-                >= (if self.closed { CLOSED_FRAMES } else { MAX_FRAMES }) + self.handling_errors * 200
-            {
+            let most = self.most_frames();
+            if self.x.frames.len() >= most {
                 self.doubt(Doubt::Steps);
-                return Err(self.engine_error("stack overflow"));
+                if !std::mem::replace(&mut self.x.is_overfull, true) {
+                    return Err(self.engine_error("stack overflow"));
+                } else if self.x.frames.len() >= most + most / 8 {
+                    let message = Value::Str(self.heap.string(b"error in error handling"));
+                    let mut error = self.error_value(message);
+                    error.handled = true;
+                    return Err(error);
+                }
             }
             self.steps_left = match self.steps_left.checked_sub(1) {
                 Some(left) => left,
@@ -1355,6 +1372,7 @@ impl Vm {
         };
         let dest = self.x.frames[index].dest;
         self.x.frames.truncate(index + 1);
+        self.x.is_overfull &= index + 1 >= self.most_frames();
         self.reserve_stack(dest + 2)?;
         self.x.stack[dest] = Value::Bool(false);
         self.x.stack[dest + 1] = error.value;

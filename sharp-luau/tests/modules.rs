@@ -411,3 +411,29 @@ fn what_roblox_says_about_a_property_stays() {
     let all = with_config(camera);
     assert!(all.len() == 1 && all[0].starts_with("Main:8 ") && all[0].contains("Vector2"), "{all:?}");
 }
+
+/// Studio lets a name have a dot in it, and packages have their version in one: "react@17.2.1".
+#[test]
+fn names_with_a_dot_have_the_right_parent() {
+    const NUMBERS: &str = "return { Speed = 5 }";
+    let says = |name: &'static str, path: &'static str, source: &'static str| {
+        let make = |(name, path, source)| Script { name: Some(name), path: Some(path), source, ..Script::default() };
+        let all = [
+            ("Numbers", "ReplicatedStorage.Kit.Numbers", NUMBERS),
+            ("One", "ReplicatedStorage._Index.a@1.2.3.a.One", NUMBERS),
+            (name, path, source),
+        ];
+        check(&all.map(make), &[]).iter().filter(|one| one.rule.name == "failing-line").count()
+    };
+    let near = "local N = require(script.Parent.Numbers)\nprint(N.Speed.X.Y)";
+    assert_eq!(says("Plain", "ReplicatedStorage.Kit.Plain", near), 1);
+    assert_eq!(says("Fiber.new", "ReplicatedStorage.Kit.Fiber.new", near), 1);
+    let inside = "local N = require(script.Numbers)\nprint(N.Speed.X.Y)";
+    assert_eq!(says("Kit", "ReplicatedStorage.Kit", inside), 1);
+    // From one package to another, over the folder with the version.
+    let far = "local N = require(script.Parent.Parent.Parent['a@1.2.3'].a.One)\nprint(N.Speed.X.Y)";
+    assert_eq!(says("Two", "ReplicatedStorage._Index.b@0.10.2-rc.1.b.Two", far), 1);
+    // This one is a folder of its own, even with a number for a name.
+    let deep = "local N = require(script.Parent.Parent.Numbers)\nprint(N.Speed.X.Y)";
+    assert_eq!(says("Two", "ReplicatedStorage.Kit.2.Two", deep), 1);
+}

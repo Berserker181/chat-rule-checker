@@ -126,6 +126,25 @@ fn siblings_with_one_name_stay_unclear() {
     assert!(found(&[(bank, logs), ("ServerStorage.Bank", gives), (MAIN, main)]).is_empty());
 }
 
+/// React has an empty module, and the script around it puts in what the platform can do.
+#[test]
+fn a_module_that_another_script_fills_can_have_any_function() {
+    let config = "local exports: { [string]: any } = {}\nexports.first = function() end\nreturn exports";
+    let main = (MAIN, "local Config = require(game:GetService('ReplicatedStorage').Config)\nConfig.commit(1)");
+    for (fills, wanted) in [
+        ("for name, one in given do\n\t\tConfig[name] = one\n\tend", 0),
+        ("for name, one in given do\n\t\trawset(Config, name, one)\n\tend", 0),
+        ("setmetatable(Config, { __index = given })", 0),
+        ("Config['commit'] = given.commit", 0),
+        ("Config['other'] = given.other", 1),
+        ("local one = Config[given]", 1),
+    ] {
+        let start = format!("local Config = require(script.Parent.Config)\nreturn function(given)\n\t{fills}\nend");
+        let all = found(&[("ReplicatedStorage.Config", config), ("ReplicatedStorage.Start", &start), main]);
+        assert_eq!(all.len(), wanted, "{fills}: {all:?}");
+    }
+}
+
 /// Case extra2-a of the comparison with other tools.
 #[test]
 fn a_place_without_the_module_is_not_joined_with_another_place() {
@@ -494,4 +513,20 @@ fn a_copy_of_what_a_player_picked_is_still_a_free_item() {
         let all = found(&[("ServerScriptService.Pets", pet), (MAIN, &main)]);
         assert_eq!(all, ["free-item ServerScriptService.Main:4"], "{value}");
     }
+}
+
+/// A function of a class can get its object in front: "Set.forEach(self.waiting, tell)".
+#[test]
+fn a_class_gets_its_object_in_front() {
+    let set = |start: &str| {
+        format!("local Set = {{}}\nSet.__index = Set\n{start}\nfunction Set:forEach(tell, other)\n\treturn tell(self, other)\nend\nreturn Set")
+    };
+    let main = (
+        MAIN,
+        "local Set = require(game:GetService('ReplicatedStorage').Set)\nlocal Own = {}\nfunction Own:flush()\n\tSet.forEach(self.waiting, print)\nend\nOwn:flush()",
+    );
+    let class = set("function Set.new()\n\treturn setmetatable({}, Set)\nend");
+    assert!(found(&[("ReplicatedStorage.Set", &class), main]).is_empty());
+    // Without objects of its own, the table itself is meant.
+    assert_eq!(found(&[("ReplicatedStorage.Set", &set("")), main]), ["wrong-call ServerScriptService.Main:4"]);
 }

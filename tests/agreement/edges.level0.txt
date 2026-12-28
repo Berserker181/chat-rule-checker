@@ -142,6 +142,11 @@ coroutine.finally: errors without a place	3	true	false	string 45 cannot register
 coroutine.finally: a callback that yields	10	true	string 11 from second	string 8 finished	string 6 result	number 401c000000000000 7	string 10 from first	string 8 finished	string 6 result	number 4010000000000000 4	string 17 one; first 3; two	|
 coroutine.finally: callbacks of close, and which coroutine they run in	7	true	true	nil	true	string 4 dead	false	string 26 ./edges.luau:439: callback	|dead
 coroutine.finally: many callbacks of the library	3	true	true	number 3ff0000000000000 1	|
+string.packsize: an option that is only a part of a letter	3	true	false	string 25 invalid format option '\196'	|
+string.pack: an option that is a zero byte	3	true	true	string 0 	|
+xpcall: too many calls once more, in the handler of too many calls	3	true	false	string 23 error in error handling	|./edges.luau:450: stack overflow
+xpcall: too many calls after that are the first ones again	3	true	false	nil	|a handler
+xpcall: too many calls in the handler of another problem	3	true	false	nil	|a second handler
 xpcall: which missing argument is named	3	true	false	string 51 missing argument #2 to 'xpcall' (function expected)	|
 bit32: the distance is checked before the number	4	true	false	false	string 62 invalid argument #2 to 'lrotate' (number expected, got string)	|
 next: a wrong key	3	true	false	string 21 invalid key to 'next'	|
@@ -153,6 +158,6 @@ __len: what it is called with	2	true	number 4000000000000000 2	|
 bit32 and buffer: a number outside of 64 bits	4	true	number 0000000000000000 0	number 0000000000000000 0	number 0000000000000000 0	|
 buffer.create: a size that is too large	3	true	false	string 77 memory allocation error: buffer too big (exceeds maximum of 1073741824 bytes)	|
 functions without a name	5	true	string 16 <><><><><next><>	false	false	string 48 invalid argument #1 (string expected, got table)	|
-line: debug.traceback and debug.info	3	true	number 407e500000000000 485	string 63 x\010./edges.luau:490\010./edges.luau:96 function C\010./edges.luau:481\010	|
+line: debug.traceback and debug.info	3	true	number 407f500000000000 501	string 63 x\010./edges.luau:506\010./edges.luau:96 function C\010./edges.luau:497\010	|
 debug.traceback: a message with a zero byte	2	true	string 1 a	|
 a table with minus zero as a key, after zero was set to nil	4	true	number 8000000000000000 -0	number 0000000000000000 0	number 3ff0000000000000 1	|

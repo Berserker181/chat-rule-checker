@@ -9,7 +9,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, r
 import { cpus, platform, release, tmpdir, totalmem } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { CAUSES, TARGETS, certainty, enoughFor, judge, percent, readJudged, readLabels, readUnseen, shares, target } from "./accuracy/measure.mjs";
+import { CAUSES, TARGETS, certainty, enoughFor, interval, judge, percent, readJudged, readFixed, readLabels, readUnseen, shares, standing, target } from "./accuracy/measure.mjs";
 import { fetchProject, findingsOf, listOf, readProjects } from "./accuracy/projects.mjs";
 import { conformanceTotals, countTests, scriptsHash, slower, studioTotals } from "./count.mjs";
 import { exeProblem } from "./exe.mjs";
@@ -179,7 +179,8 @@ function readAccuracy(output) {
 		rules: of("rule").map(([rule, ...counts]) => ({ rule, ...named(["right", "wrong", "missed"], counts) })),
 		sets: of("set").map(([set, games, uncovered]) => ({ set, ...named(["games", "uncovered"], [games, uncovered]) })),
 		games: of("games").map(([set, rule, ...counts]) => ({ set, rule, ...named(["right", "wrong", "missed", "missedProbable", "leftAlone", "unclear", "unclearShown", "families"], counts) })),
-		promises: of("promise").map(([rule, name, promise, since, on]) => ({ rule, name, promise: promise ? Number(promise) : null, since, on: on === "true" })),
+		promises: of("promise").map(([rule, name, promise, since, on, label]) => ({ rule, name, promise: promise ? Number(promise) : null, since, on: on === "true", label })),
+		ways: of("ways").map(([rule, ...counts]) => ({ rule, ...named(["found", "all"], counts) })),
 	};
 }
 
@@ -390,7 +391,7 @@ async function publicProjects() {
 /** One table with every rule: what it promises, and what the labels say. */
 async function wholeAccuracy() {
 	if (!(await accuracy())) return;
-	const { rules, games, promises, sets, examples } = steps.at(-1).accuracy;
+	const { rules, games, promises, sets, examples, ways } = steps.at(-1).accuracy;
 	const labels = await publicProjects();
 	const table = promises.map(({ rule, name, ...promise }) => {
 		const known = rules.find((entry) => entry.rule === rule) ?? { right: 0, wrong: 0, missed: 0 };
@@ -405,17 +406,21 @@ async function wholeAccuracy() {
 	note("rules keep their promise", broken.length ? "FAILED" : "passed", broken.length ? broken.map(({ rule, problem }) => `${rule} ${problem}`).join("\n") : ["proven", "not proven", "no promise"].map((state) => `${table.filter((entry) => entry.state === state).length} ${state}`).join(", "));
 	steps.at(-1).table = table;
 	const unseen = readUnseen();
-	const targets = promises.map(({ rule }) => {
+	const fixed = readFixed();
+	const targets = promises.map(({ rule, on, label }) => {
 		const { right, wrong, unsure } = unseen.find((entry) => entry.rule === rule) ?? { right: 0, wrong: 0, unsure: 0 };
 		const blind = games.find((entry) => entry.rule === rule && entry.set === "validation") ?? { right: 0, missed: 0 };
-		return { rule, right, wrong, unsure, precision: target(TARGETS.precision, right, wrong), shown: blind.right, missed: blind.missed, recall: target(TARGETS.recall, blind.right, blind.missed) };
+		const real = fixed.find((entry) => entry.rule === rule) ?? { found: 0, missed: 0 };
+		const [shown, missed] = [blind.right + real.found, blind.missed + real.missed];
+		return { rule, on, label, right, wrong, unsure, precision: target(TARGETS.precision, right, wrong), validation: [blind.right, blind.missed], real: [real.found, real.missed], ways: ways.find((entry) => entry.rule === rule), shown, missed, recall: target(TARGETS.recall, shown, missed), standing: standing({ right, wrong, found: shown, missed }) };
 	});
 	steps.at(-1).targets = targets;
 	const met = (key) => ["met", "not met", "not measured"].map((state) => `${targets.filter((entry) => entry[key].state === state).length} ${state}`).join(", ");
 	// No failure: the targets are far away, and this says how far.
-	note("targets for each rule", "passed", `98% right: ${met("precision")}\n95% found: ${met("recall")}`);
+	note("targets for each rule", "passed", `98% right: ${met("precision")}\n95% found: ${met("recall")}\n${[...new Set(targets.map((entry) => entry.standing))].sort().map((name) => `${targets.filter((entry) => entry.standing === name).length} ${name}`).join(", ")}`);
 	const outcome = ({ state, more }) => (state === "not measured" ? `not measured (${more} more right ones needed)` : state);
 	const one = (value) => (value === null ? "-" : `${Math.round(value * 100)}%`);
+	const measured = (good, bad) => (good + bad ? `${one(good / (good + bad))}, ${percent(interval(good, good + bad))}: ` : "");
 	const row = (cells) => `| ${cells.join(" | ")} |`;
 	const text = [
 		"# How accurate each rule is",
@@ -438,11 +443,25 @@ async function wholeAccuracy() {
 		"",
 		"## The targets",
 		"",
-		`98% of what a rule shows is right, and it shows 95% of what is there. Both count only if the worst case of the 95% range reaches them. That takes at least ${enoughFor(TARGETS.precision)} right warnings without a false one, and ${enoughFor(TARGETS.recall)} mistakes without a missed one. The warnings were picked by chance in projects that nobody had looked at (\`unseen.tsv\`), the mistakes are those of the validation games.`,
+		`98% of what a rule shows is right, and it shows 95% of what is there. Both count only if the worst case of the 95% range reaches them. That takes at least ${enoughFor(TARGETS.precision)} right warnings without a false one, and ${enoughFor(TARGETS.recall)} mistakes without a missed one. The warnings were picked by chance in projects that nobody had looked at (\`unseen.tsv\`), the mistakes are those of the validation games, and those that people corrected in public projects (\`fixed.tsv\`).`,
 		"",
-		row(["Rule", "Unseen projects: right / false / unsure", "98% right", "Validation: found / missed", "95% found"]),
-		row(Array(5).fill("---")),
-		...targets.map((entry) => row([`\`${entry.rule}\``, `${entry.right} / ${entry.wrong} / ${entry.unsure}`, outcome(entry.precision), `${entry.shown} / ${entry.missed}`, outcome(entry.recall)])),
+		row(["Rule", "Shown as", "Unseen projects: right / false / unsure", "98% right", "Validation: found / missed", "Corrected in public: found / missed", "95% found", "Ways to write it that are found", "Standing"]),
+		row(Array(9).fill("---")),
+		...targets.map((entry) => row([`\`${entry.rule}\``, entry.on ? entry.label : "off at first", `${entry.right} / ${entry.wrong} / ${entry.unsure}`, `${measured(entry.right, entry.wrong)}${outcome(entry.precision)}`, entry.validation.join(" / "), entry.real.join(" / "), `${measured(entry.shown, entry.missed)}${outcome(entry.recall)}`, entry.ways ? `${entry.ways.found} of ${entry.ways.all}` : "-", entry.standing])),
+		"",
+		"The ways are made up by us, so they say how the rule copes with other code for the same mistake, and nothing about how often it misses one in a real game.",
+		"",
+		"## By how they are shown",
+		"",
+		"All warnings of the last measurement in unseen projects. A check that only says \"Maybe\" still counts here.",
+		"",
+		row(["Shown as", "Rules", "Right", "False", "Unsure", "Precision, 95% range"]),
+		row(Array(6).fill("---")),
+		...[["everything", () => true], ["everything but \"Maybe\"", ({ label }) => label !== "Maybe"], ...[...new Set(targets.map(({ label }) => label))].sort().map((label) => [label, (entry) => entry.label === label])].map(([name, fits]) => {
+			const own = targets.filter(fits);
+			const [right, wrong, unsure] = ["right", "wrong", "unsure"].map((key) => sum(own, key));
+			return row([name, own.length, right, wrong, unsure, right + wrong ? `${one(right / (right + wrong))}, ${percent(interval(right, right + wrong))}` : "-"]);
+		}),
 		"",
 		"## Sets of games",
 		"",

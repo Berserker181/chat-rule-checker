@@ -26,10 +26,10 @@ use sharp_luau::project::{self, Thing};
 use sharp_luau::room::{Counts, Mode};
 
 /// Every script in there, with its place.
-fn gather(things: Vec<Thing>, around: &str, to: &mut Vec<(String, String)>) {
+fn gather(things: Vec<Thing>, around: &str, to: &mut Vec<(String, String, String)>) {
     for thing in things {
-        let place = if around.is_empty() { thing.name } else { format!("{around}.{}", thing.name) };
-        to.extend(thing.source.map(|source| (place.clone(), source)));
+        let place = if around.is_empty() { thing.name.clone() } else { format!("{around}.{}", thing.name) };
+        to.extend(thing.source.map(|source| (place.clone(), source, thing.name)));
         gather(thing.children, &place, to);
     }
 }
@@ -50,7 +50,7 @@ fn main() {
     let mut counted = BTreeMap::new();
     let mut list = String::new();
     std::io::stdin().read_to_string(&mut list).expect("a list");
-    let mut projects: BTreeMap<&str, Vec<(&str, String, &str)>> = BTreeMap::new();
+    let mut projects: BTreeMap<&str, Vec<(&str, String, &str, &str)>> = BTreeMap::new();
     let is_of_games = std::env::args().any(|arg| arg == "--games");
     for game in list.lines().filter(|_| is_of_games) {
         let mut scripts = Vec::new();
@@ -58,15 +58,23 @@ fn main() {
             Ok(tree) => gather(tree.things, "", &mut scripts),
             Err(why) => eprintln!("{game}: {why}"),
         }
-        let scripts = scripts.into_iter().map(|(place, source)| (&*place.leak(), source));
-        projects.insert(game, scripts.map(|(place, source)| (place, source, place)).collect());
+        let kept = |(place, source, name): (String, String, String)| {
+            let place = &*place.leak();
+            (place, source, place, &*name.leak())
+        };
+        projects.insert(game, scripts.into_iter().map(kept).collect());
     }
     for line in list.lines().filter(|_| !is_of_games) {
         let parts: Vec<&str> = line.split('\t').collect();
         let [project, name, file, ref place @ ..] = parts[..] else { panic!("not a line of the list: {line:?}") };
         let place = place.first().filter(|place| !place.is_empty()).unwrap_or(&name);
         let source = std::fs::read(file).unwrap_or_else(|error| panic!("{file}: {error}"));
-        projects.entry(project).or_default().push((name, String::from_utf8_lossy(&source).into_owned(), *place));
+        projects.entry(project).or_default().push((
+            name,
+            String::from_utf8_lossy(&source).into_owned(),
+            *place,
+            name.rsplit('.').next().unwrap_or(name),
+        ));
     }
     let mut out = BufWriter::new(std::io::stdout().lock());
     let mut all_reasons = Reasons::default();
@@ -74,12 +82,7 @@ fn main() {
     for (project, files) in &projects {
         let scripts: Vec<Script> = files
             .iter()
-            .map(|(name, source, place)| Script {
-                name: name.rsplit('.').next(),
-                path: Some(place),
-                source,
-                ..Script::default()
-            })
+            .map(|(_, source, place, name)| Script { name: Some(name), path: Some(place), source, ..Script::default() })
             .collect();
         if kinds {
             for (script, line, kind) in loops(&scripts) {
