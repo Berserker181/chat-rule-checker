@@ -743,7 +743,9 @@ async function overnight() {
 	const { problem, folder } = luauScripts();
 	if (problem) note("official scripts with constant garbage collection", "NOT RUN", problem);
 	else {
-		const names = readdirSync(folder).filter((name) => name.endsWith(".luau")).map((name) => name.slice(0, -5));
+		// gc.luau waits until garbage piled up and was collected. With a collection at every chance none piles up, so it never ends.
+		note("constant garbage collection, gc", "NOT RUN", "it waits for garbage to pile up, which can't happen here. The run without constant collection has it");
+		const names = readdirSync(folder).filter((name) => name.endsWith(".luau") && name !== "gc.luau").map((name) => name.slice(0, -5));
 		await together(cpus().length, names.map((name) => () => conformance({ stress: true, only: name, name: `constant garbage collection, ${name}`, timeout: Math.max(MINUTE / 2, left() / 2), whenLate: "NOT RUN" })));
 	}
 	// Then the same again and again, with new random numbers each time.
