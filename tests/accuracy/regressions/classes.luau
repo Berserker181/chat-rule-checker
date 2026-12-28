@@ -8,7 +8,7 @@ function Cart.new(owner)
 end
 function Cart:put(thing)
 	table.insert(self.things, thing)
-	self:refresh() --! missing-function: fine | Child and Wagon could have it
+	self:refresh() --! failing-line: fine | an object of Clever has a function for every name
 end
 function Cart:describe()
 	return "a cart"
@@ -27,7 +27,7 @@ function Child:sell(thing)
 	table.remove(self.things, table.find(self.things, thing))
 end
 function Child:sellAll()
-	self:sel("all") --! missing-function: fine | Third could have it
+	self:sel("all") --! failing-line: confirmed | Third could have it, but no script has a "sel"
 end
 return Child
 --@@ ReplicatedStorage.Wagon (ModuleScript)
@@ -108,6 +108,6 @@ wagon:pul() --! missing-function: confirmed
 local mixed = Mixed.new("c")
 mixed:jump() --! missing-function: fine | from the loop
 local third = Third.new("d")
-third:fly() --! missing-function: fine | two classes below it are too many to be sure
+third:fly() --! failing-line: confirmed | no script has a "fly", and official Luau stops here
 local clever = Clever.new("e")
 clever:anything() --! missing-function: fine | a function gives it whatever is asked for

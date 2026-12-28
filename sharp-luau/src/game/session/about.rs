@@ -20,7 +20,7 @@ fn given_table(gifts: &Gifts, script: usize, depth: usize) -> Table {
             Gift::Number(_) => NUMBER,
             Gift::Text(_) => TEXT,
             Gift::Table(_) => TABLE,
-            Gift::Function(_) => FUNCTION,
+            Gift::Function(_) | Gift::Gives(_) => FUNCTION,
             Gift::Module(_) => ANY,
         };
         let inside = match &field.gift {

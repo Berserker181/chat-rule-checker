@@ -7,6 +7,7 @@ use super::roblox::{closest, MemberKind};
 use super::{arguments, deprecation, did_you_mean, Linter, Use};
 use crate::ast::*;
 use crate::diag::{Severity, Span};
+use crate::possible::{NILS, TABLE};
 use crate::stdlib::{format::count_values, pattern};
 
 /// The fewest and the most arguments of built-in functions.
@@ -91,6 +92,24 @@ const PURE_TABLE: [&str; 6] = ["concat", "find", "unpack", "clone", "pack", "cre
 const PURE_TYPES: [&str; 5] = ["CFrame", "Vector3", "Vector2", "Color3", "UDim2"];
 
 /// Methods whose argument is the name of a class.
+/// The first argument has to be a table.
+const TAKES_TABLE: [&str; 15] = [
+    "table.insert",
+    "table.remove",
+    "table.sort",
+    "table.clear",
+    "table.freeze",
+    "table.clone",
+    "table.concat",
+    "table.find",
+    "table.move",
+    "ipairs",
+    "pairs",
+    "next",
+    "rawget",
+    "rawset",
+    "setmetatable",
+];
 const TAKES_CLASS: [&str; 5] =
     ["IsA", "FindFirstChildOfClass", "FindFirstChildWhichIsA", "FindFirstAncestorOfClass", "FindFirstAncestorWhichIsA"];
 
@@ -134,7 +153,9 @@ impl Linter<'_> {
                     UnOp::Len => {
                         matches!(ty, Type::Nil | Type::Bool | Type::Number | Type::Function | Type::Object(..))
                     }
-                    UnOp::Neg => matches!(ty, Type::Nil | Type::Bool | Type::Function | Type::Table),
+                    UnOp::Neg => {
+                        matches!(ty, Type::Nil | Type::Bool | Type::Function | Type::Table) || self.is_no_number(inner)
+                    }
                 };
                 if bad {
                     let what = if *op == UnOp::Len { "taking its length" } else { "negating it" };
@@ -172,6 +193,13 @@ impl Linter<'_> {
 
     /// Visits an expression that is assigned to.
     pub(super) fn target(&mut self, expr: &Expr) {
+        if let ExprKind::Field(table, ..) | ExprKind::Index(table, _) = &expr.kind {
+            if self.flow.value(table).is_some_and(|value| value.is(TABLE) && value.is_frozen()) {
+                let message = "This table comes out of table.freeze(), so changing it fails; change a copy from \
+                               table.clone() instead";
+                self.error("TypeMismatch", expr.span, message.to_owned());
+            }
+        }
         match &expr.kind {
             ExprKind::Global(name) => self.use_global(name, expr.span, Use::Write),
             ExprKind::Field(object, name, span) => {
@@ -480,6 +508,7 @@ impl Linter<'_> {
             "IsA" if matches!(ty, Type::Object("EnumItem", _)) => {}
             "IsA" if ty == Type::Unknown && literal(first).is_some_and(|name| self.is_enum(name)) => {}
             _ if TAKES_CLASS.contains(&&**name) => self.class_name(first, matches!(ty, Type::Object(..))),
+            "RequestAsync" if matches!(ty, Type::Object("HttpService", _)) => self.web_request(first),
             "Connect" | "Once" | "ConnectParallel" => self.callback(first, name, ty != Type::Unknown),
             "format" if ty == Type::Str => {
                 if let Some(template) = literal(Some(&call.func)) {
@@ -579,6 +608,28 @@ impl Linter<'_> {
         }
     }
 
+    /// Reports a web request that is written out here and has no `Url`, such as one with `url`.
+    fn web_request(&mut self, options: Option<&Expr>) {
+        let Some((options, ExprKind::Table(items))) = options.map(|options| (options, &options.ungrouped().kind))
+        else {
+            return;
+        };
+        let mut written = None;
+        for item in items {
+            match item {
+                TableItem::Named(name, ..) if &**name == "Url" => return,
+                TableItem::Named(name, span, _) if name.eq_ignore_ascii_case("url") => written = Some(*span),
+                TableItem::Keyed(..) => return,
+                _ => {}
+            }
+        }
+        let message = match written {
+            Some(_) => "Roblox wants the address as 'Url', with a big U, so this request always fails",
+            None => "This request has no 'Url', so it always fails",
+        };
+        self.error("UnknownMember", written.unwrap_or(options.span), message);
+    }
+
     fn is_enum(&self, name: &[u8]) -> bool {
         std::str::from_utf8(name).is_ok_and(|name| self.api.enums.contains_key(name))
     }
@@ -608,7 +659,9 @@ impl Linter<'_> {
                 ExprKind::Global(name) => self.global_functions.get(name),
                 _ => None,
             };
-            if call.method.is_none() && facts.is_some_and(|facts| facts.returns_nothing) {
+            let gives_nothing = || self.flow.value(value).is_some_and(|value| value.is(NILS));
+            if call.method.is_none() && (facts.is_some_and(|facts| facts.returns_nothing) || certain && gives_nothing())
+            {
                 let message =
                     format!("This calls the function right away and passes nil to '{user}'; leave out the '()'");
                 self.error("CallbackResult", value.span, message);
@@ -665,6 +718,18 @@ impl Linter<'_> {
                 let message = format!("'{path}' takes at most {}, but gets {count}", arguments(*most));
                 let fails = matches!(path, "table.insert" | "math.random");
                 self.report(if fails { Severity::Error } else { Severity::Warning }, "ArgumentCount", span, message);
+            }
+        }
+        if let Some(first) = args.first().filter(|_| TAKES_TABLE.contains(&path)) {
+            let ty = self.infer(first);
+            let is_other = matches!(ty, Type::Nil | Type::Bool | Type::Number | Type::Str | Type::Function);
+            // The interpreter says more, if it can run the call.
+            if is_other && !self.flow.failures().iter().any(|(failing, _)| *failing == span) {
+                self.error(
+                    "TypeMismatch",
+                    first.span,
+                    format!("'{path}' needs a table, but this is {}", ty.describe()),
+                );
             }
         }
         match path {

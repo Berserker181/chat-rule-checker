@@ -200,7 +200,8 @@ impl Linter<'_> {
             _ if value.is(NUMBER) => Type::Number,
             _ if value.is(TEXT) => Type::Str,
             _ if value.is(FUNCTION) => Type::Function,
-            // A table can have a metatable, which decides what can be done with it.
+            _ if value.is(TABLE) && matches!(value.what, What::Fixed(_) | What::Import(_)) => Type::Table,
+            // Another table can have a metatable, which decides what can be done with it.
             _ => Type::Unknown,
         }
     }
@@ -339,7 +340,11 @@ impl Linter<'_> {
             };
         }
         match self.builtin_path(&call.func).as_deref() {
-            Some("Instance.new") => class().map_or(Type::Unknown, |class| Type::Object(class, true)),
+            Some("Instance.new") => match call.args.first().map(|class| &class.ungrouped().kind) {
+                // "Instance.new(class)" makes something, whatever its class is.
+                Some(kind) if !matches!(kind, ExprKind::Str(_)) => Type::Object("Instance", false),
+                _ => class().map_or(Type::Unknown, |class| Type::Object(class, true)),
+            },
             Some("tostring" | "type" | "typeof" | "string.format" | "string.rep" | "string.sub" | "table.concat") => {
                 Type::Str
             }
@@ -413,21 +418,36 @@ impl Linter<'_> {
         }
     }
 
+    /// Is it certainly a text, and not one of a number?
+    pub(super) fn is_no_number(&self, expr: &Expr) -> bool {
+        let is_no_number = |text: &Rc<[u8]>| crate::number::parse_runtime(text).is_none();
+        match &expr.ungrouped().kind {
+            ExprKind::Str(text) => is_no_number(text),
+            _ => match self.flow.value(expr) {
+                Some(Value { kinds: TEXT, what: What::Texts(texts) }) => texts.iter().all(is_no_number),
+                _ => false,
+            },
+        }
+    }
+
+    /// Is it certainly a table without anything that decides what can be done with it?
+    fn is_plain_table(&self, expr: &Expr) -> bool {
+        match &expr.ungrouped().kind {
+            ExprKind::Table(_) => true,
+            _ => self
+                .flow
+                .value(expr)
+                .is_some_and(|value| value.is(TABLE) && matches!(value.what, What::Fixed(_) | What::Import(_))),
+        }
+    }
+
     fn look_at_operands(&mut self, op: BinOp, a: &Expr, b: &Expr, span: Span) {
         let types = [self.infer(a), self.infer(b)];
         let sides = [(types[0], a), (types[1], b)];
         match op {
             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::FloorDiv | BinOp::Mod | BinOp::Pow => {
                 for (ty, side) in sides {
-                    let is_no_number = |text: &Rc<[u8]>| crate::number::parse_runtime(text).is_none();
-                    let text = match &side.ungrouped().kind {
-                        ExprKind::Str(text) => is_no_number(text),
-                        _ => match self.flow.value(side) {
-                            Some(Value { kinds: TEXT, what: What::Texts(texts) }) => texts.iter().all(is_no_number),
-                            _ => false,
-                        },
-                    };
-                    if text {
+                    if self.is_no_number(side) {
                         self.error(
                             "TypeMismatch",
                             side.span,
@@ -461,9 +481,11 @@ impl Linter<'_> {
                 }
             }
             BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
-                let unordered = sides
-                    .iter()
-                    .find(|(ty, _)| matches!(ty, Type::Nil | Type::Bool | Type::Function) || self.is_class(*ty));
+                let unordered = sides.iter().find(|(ty, side)| {
+                    matches!(ty, Type::Nil | Type::Bool | Type::Function)
+                        || self.is_class(*ty)
+                        || self.is_plain_table(side)
+                });
                 if let Some((ty, side)) = unordered {
                     self.error(
                         "TypeMismatch",

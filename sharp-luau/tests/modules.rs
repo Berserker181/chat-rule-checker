@@ -290,15 +290,24 @@ fn functions_with_state_never_run() {
         "local count = 0 return { f = function() count += 1 return count end }",
         "return { f = function() return script.Name end }",
         "return { f = function() return game end }",
-        "return { f = function() return os.time() end }",
-        "return { f = function() return math.random() end }",
         "local t = {} return { f = function() return t[1] end, t = t }",
-        "return { f = function() print('x') return 1 end }",
         "return { f = function() return require(script.Other) end }",
     ] {
         let main = "local C = require(game.ReplicatedStorage.C)\nprint(C.f().X.Y)";
         let found = stops(&[("ReplicatedStorage.C", config), ("ServerScriptService.Main", main)]);
         assert!(found.is_empty(), "{config}: {found:?}");
+    }
+    // They don't run either, but what they give is a number each time.
+    for config in [
+        "return { f = function() return os.time() end }",
+        "return { f = function() return math.random() end }",
+        "return { f = function() print('x') return 1 end }",
+    ] {
+        let says = |main: &str| stops(&[("ReplicatedStorage.C", config), ("ServerScriptService.Main", main)]);
+        let main = "local C = require(game.ReplicatedStorage.C)\nprint(C.f().X.Y)";
+        assert_eq!(says(main), ["Main:2 This is a number, so getting 'X' from it fails"], "{config}");
+        let main = "local C = require(game.ReplicatedStorage.C)\nprint(1 / C.f())";
+        assert!(says(main).is_empty(), "{config}");
     }
 }
 

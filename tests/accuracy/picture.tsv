@@ -15,10 +15,12 @@ regressions/checks-with-names	client-amount	ServerScriptService.Market:18	player
 regressions/checks-with-names	client-delete	ServerScriptService.Market:32	item:Destroy()
 regressions/checks-with-names	client-delete	ServerScriptService.Market:37	item:Destroy()
 regressions/choices	unfiltered-text	ServerScriptService.Shop:12	remotes.Renamed:FireAllClients(player, petName)
+regressions/classes	failing-line	ReplicatedStorage.Child:13	self:sel("all")
 regressions/classes	missing-function	ReplicatedStorage.Wagon:13	self:pul()
 regressions/classes	missing-function	ServerScriptService.Uses:9	child:sll("apple")
 regressions/classes	missing-function	ServerScriptService.Uses:10	child:puut("apple")
 regressions/classes	missing-function	ServerScriptService.Uses:17	wagon:pul()
+regressions/classes	failing-line	ServerScriptService.Uses:21	third:fly()
 regressions/closing-saves	no-shutdown-save	ServerScriptService.Players:4	Players.PlayerRemoving:Connect(function(player)
 regressions/command-loader	client-kick	ServerScriptService.Commands.VoteKick:3	target:Kick("You were voted out.")
 regressions/command-loader	client-amount	ServerScriptService.Commands.Coins:3	player.leaderstats.Coins.Value += amount
@@ -74,6 +76,9 @@ regressions/formatting-numbers	scrambled-code	ReplicatedStorage.Format:12	Format
 regressions/formatting-numbers	scrambled-code	ReplicatedStorage.Format:13	Format.other = string.reverse("gnirtsdaol")
 regressions/formatting-numbers	scrambled-code	ServerScriptService.Codes:2	108, 111, 99, 97, 108, 32, 120, 32, 61, 32, 49, 32, 112, 114, 105, 110, 116, 40, 120, 41, ...
 regressions/formatting-numbers	scrambled-code	ServerScriptService.CodesAtOnce:2	108, 111, 99, 97, 108, 32, 120, 32, 61, 32, 49, 32, 112, 114, 105, 110, 116, 40, 120, 41, ...
+regressions/fourteenth-look	unfiltered-text	ServerScriptService.Screens:9	remotes.Shouted:FireAllClients(player, menuMessage)
+regressions/fourteenth-look	unheard-remote	StarterGui.Buy:4	buy:FireServer(1)
+regressions/fourteenth-look	feb-2027	ServerScriptService.Parts:12	if joint:IsA("Motor6D") or joint:IsA("Weld") then
 regressions/fourth-look	hidden-code	ServerScriptService.CanLoad:2	local loads = pcall(loadstring, "require(99118822)")
 regressions/fourth-look	scrambled-code	ServerScriptService.Bytes:2	local words = string.char(114, 101, 113, 117, 105, 114, 101, 40, 57, 57, 49, 49, 56, 56, 5...
 regressions/fourth-look	feb-2027	ServerScriptService.OldBodies:11	if joint:IsA("Motor6D") then

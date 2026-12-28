@@ -3,6 +3,7 @@ ability-codex	blank-filter	src.shared.packages.Cmdr.BuiltInCommands.Admin.announ
 ability-codex	failing-line	src.shared.packages.Bridge.Codec:422
 ability-codex	failing-line	src.shared.packages.Crane.Utils:82
 ability-codex	failing-line	src.shared.packages.Crane.Utils:90
+ability-codex	failing-line	src.shared.packages.roact-spring.Signal:117
 ability-codex	may-2027	src.shared.packages.Cmdr.BuiltInCommands.Utility.bind:51
 ability-codex	old-chat-call	src.shared.packages.Cmdr.CmdrClient.DefaultEventHandlers:6
 adonis	blank-filter	MainModule.Server.Plugins.Debug_Specific:136
@@ -617,6 +618,7 @@ raise-your-pets	sends-data	game.output.ReplicatedStorage.Shared.Libs.MetadataFac
 rbxutil	sends-data	modules.server-region._codegen:4
 rdc-project	invoke-client	src.HotReloadServer:62
 react-lua	freezing-loop	modules.react-noop-renderer.src.createReactNoop:1081
+rented	failing-line	arc.Game.Workspace.Modules.Values:66
 rice-simulator	blank-filter	src.ServerScriptService.Cmdr.BuiltInCommands.Admin.announceServer:8
 rice-simulator	client-amount	src.ServerScriptService.CodeServer:10
 rice-simulator	failing-line	src.Workspace.100kcash_door:12
@@ -663,7 +665,6 @@ traitor	may-2027	Source.Shared.Interface.Chat.HookClientMessage:23
 traitor	no-minute-limit	Source.Server.Chat.LastWords:9
 traitor	unfiltered-text	Source.Server.Actions.TransferCredits:48
 trash-rpg	feb-2027	src.ServerScriptService.Mobs.JunkRamBrain:1116
-trash-rpg	feb-2027	src.ServerScriptService.Progression.Smoglings:333
 trash-rpg	feb-2027	src.StarterPlayer.StarterCharacterScripts.RagdollV3:70
 trash-rpg	hidden-code	src.ServerStorage.HQArt.Kit:44
 trash-rpg	hidden-code	src.ServerStorage.MapGen.Decor:33

@@ -442,7 +442,10 @@ fn check_one<'a>(
     asker: &Asker,
 ) -> Vec<Finding> {
     let file = File { script: index, ..file };
-    let problems = checker::check(&parsed, file, Some(game.ask(asker)));
+    let mut problems = checker::check(&parsed, file, Some(game.ask(asker)));
+    // Who knows what the thing is has better words for the same mistake.
+    let is_known = |line: u32| mistakes.iter().any(|mistake| mistake.rule == "failing-line" && mistake.line == line);
+    problems.retain(|problem| problem.rule != "failing-line" || !is_known(problem.line));
     let _timer = timings::part(Part::Tell);
     let (mut lines, mut lines_of) = (Lines::default(), Lines::default());
     let steps = Steps::default();

@@ -211,8 +211,6 @@ const CHANGES: u8 = 8;
 /// How often the functions of a script may be looked at, for each one of them. After that, every function gets and
 /// returns anything.
 const TURNS: usize = 8;
-/// How many results of a function are kept apart.
-const RESULTS: usize = 4;
 
 /// The number of a table that comes out of a call, which stands where a table could begin as well.
 const CALLED: u32 = 1 << 31;
@@ -245,6 +243,8 @@ pub struct Flow {
     always: Vec<Value>,
     /// The variables that can have something from another script.
     borrowed: Vec<bool>,
+    /// Which kinds the results of each function have.
+    results: Vec<[Kinds; RESULTS]>,
     help: Help,
 }
 
@@ -342,6 +342,9 @@ impl Flow {
         let (fixed, callee, help) = (walk.written.clone(), walk.acts.callee.as_slice().into(), walk.help.clone());
         let borrowed = walk.borrowed.clone();
         let always = if help.imports.is_some() { walk.fixed.clone() } else { Vec::new() };
+        // A function that never comes back gives nothing, and what comes after it stays in the picture.
+        let kinds = |value: &Value| if value.is_none() { ANY } else { value.clone().given().kinds };
+        let results = walk.turns.borrow().iter().map(|turn| turn.returns.first.each_ref().map(kinds)).collect();
         let paths = Arc::new(Paths { reached, open, ..paths.clone() });
         Self {
             paths,
@@ -356,6 +359,7 @@ impl Flow {
             gives,
             always,
             borrowed,
+            results,
             help,
         }
     }
@@ -403,6 +407,11 @@ impl Flow {
     /// Whether this variable can have something from another script.
     pub(crate) fn is_borrowed(&self, variable: LocalId) -> bool {
         self.borrowed.get(variable).is_some_and(|is| *is)
+    }
+
+    /// Which kinds the first results of a function of the script have.
+    pub fn results(&self, function: FunctionId) -> [Kinds; RESULTS] {
+        self.results.get(function).copied().unwrap_or([ANY; RESULTS])
     }
 
     /// Whether the interpreter worked out what this call gives.
@@ -489,6 +498,12 @@ impl Flow {
         !self.reached_by_form[self.paths.spot_at(at, self.paths.function_at(at)) as usize]
     }
 }
+
+/// They are there in every script.
+const GLOBAL_FUNCTIONS: [&str; 16] = [
+    "print", "warn", "error", "assert", "pcall", "xpcall", "type", "typeof", "tostring", "tonumber", "pairs", "ipairs",
+    "next", "select", "unpack", "require",
+];
 
 /// What explains the values.
 pub(crate) struct Details<'t> {
@@ -2381,6 +2396,7 @@ impl<'t, 'p> Walk<'t, 'p> {
             Gift::Module(_) => return Value::ALL,
             Gift::Table(gifts) => gifts.print,
             Gift::Function(snippet) => snippet.print,
+            Gift::Gives(kinds) => return Value::new(What::Gives(*kinds)),
         };
         if let Some(value) = self.help.imported.borrow().get(&print) {
             return value.clone();
@@ -2441,6 +2457,9 @@ impl<'t, 'p> Walk<'t, 'p> {
 
     /// What a function of this script returns.
     fn returns_of(&self, function: &Value) -> Option<Returns> {
+        if let What::Gives(kinds) = function.what {
+            return Some(Returns::one(kinds.map(Value::kinds), Value::ALL));
+        }
         let What::Function(id) = function.what else { return None };
         let turns = self.turns.borrow();
         let turn = turns.get(id as usize)?;
@@ -2527,7 +2546,8 @@ impl<'t, 'p> Walk<'t, 'p> {
                     ("table", "create" | "pack") => Value::kinds(TABLE),
                     _ => Value::ALL,
                 },
-                _ => Value::ALL,
+                // "Shop.find(item)", with a function of this script or of another one
+                _ => self.first_result(call, state),
             },
             _ => Value::ALL,
         }
@@ -2638,6 +2658,9 @@ impl<'t, 'p> Walk<'t, 'p> {
                         yes.join(&no, lost)
                     }
                 }
+            }
+            ExprKind::Global(name) if GLOBAL_FUNCTIONS.contains(&&**name) && !self.acts.replaced.contains(&**name) => {
+                Value::kinds(FUNCTION)
             }
             ExprKind::Vararg | ExprKind::Global(_) | ExprKind::Error => Value::ALL,
         }

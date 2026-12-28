@@ -1,5 +1,5 @@
 // Runs one kind of test and says exactly what was tested and what was not.
-// Usage: node tests/run.mjs <quick|full|studio|conformance|agreement|programs|ulua|browser|sequences|random|accuracy|bench|overnight|ci> [options]
+// Usage: node tests/run.mjs <quick|full|studio|conformance|agreement|programs|pairs|planted|ulua|browser|sequences|random|accuracy|bench|overnight|ci> [options]
 // docs/testing.md explains each one. Reports and the output of every step go to test-results/.
 //
 // The status is 0 only if everything that was asked for ran and passed, 1 if something failed, and 3 if nothing failed
@@ -26,8 +26,8 @@ const { positionals, values: options } = parseArgs({
 	allowPositionals: true,
 	options: {
 		only: { type: "string" }, // conformance: the scripts to run
-		rounds: { type: "string" }, // random: how many damaged scripts; agreement, programs, ulua: how many random cases; sequences: how many
-		seed: { type: "string" }, // random, agreement, programs, ulua, sequences: the first one
+		rounds: { type: "string" }, // random: how many damaged scripts; agreement, programs, ulua, pairs: how many random cases; planted: how many mistakes of each kind in a project; sequences: how many
+		seed: { type: "string" }, // random, agreement, programs, ulua, sequences, pairs, planted: the first one
 		save: { type: "boolean", default: false }, // agreement: record again what official Luau gives for the examples
 		hours: { type: "string", default: "8" }, // overnight
 		large: { type: "boolean", default: false }, // bench: also 10,000 and 20,000 scripts
@@ -237,6 +237,31 @@ async function rewrites(rounds, seed) {
 	const { problem, program } = await officialLuau();
 	if (problem) return note(`${name}, in official Luau`, "NOT RUN", problem);
 	await node(`${name}, in official Luau`, "tests/agreement/rewrites.mjs", ["--luau", program, folder], { timeout: 30 * MINUTE });
+}
+
+/** Where the program is that only says what it found. */
+async function findingsProgram() {
+	if (!(await step("build the checker", "cargo", ["build", "--release", "--example", "findings"]))) return null;
+	return join(process.env.CARGO_TARGET_DIR ?? join(rust, "target"), "release", "examples", "findings");
+}
+
+/** Small made-up games, each once right and once with a mistake: tests/accuracy/pairs.mjs. A wrong warning fails. */
+async function pairs(rounds, seed) {
+	const name = `made-up games ${seed} to ${seed + rounds - 1}, right and with a mistake that official Luau stops at`;
+	const { problem, program: luau } = await officialLuau();
+	if (problem) return note(name, "NOT RUN", problem);
+	const program = await findingsProgram();
+	if (!program) return;
+	const args = ["--luau", luau, "--program", program, "--rounds", `${rounds}`, "--seed", `${seed}`, "--failures", join(results, "pairs-missed.json")];
+	await node(name, "tests/accuracy/pairs.mjs", args, { timeout: 5 * MINUTE + rounds * 20, look: (output, result) => void (result.said = output.trim()) });
+}
+
+/** Mistakes that are put into the open public projects: tests/accuracy/planted.mjs. It only counts, and nothing fails. */
+async function planted(rounds, seed) {
+	const program = await findingsProgram();
+	if (!program) return;
+	const args = ["--program", program, "--rounds", `${rounds}`, "--seed", `${seed}`, "--missed", join(results, "planted-missed.tsv")];
+	await node(`mistakes put into public projects, from ${seed}`, "tests/accuracy/planted.mjs", args, { timeout: 60 * MINUTE, look: (output, result) => void (result.said = output.trim()) });
 }
 
 /** One program does as much as ten expressions. */
@@ -773,6 +798,8 @@ const suites = {
 	studio,
 	conformance: () => conformance(),
 	agreement: allAgreement,
+	pairs: () => pairs(Number(options.rounds ?? 24_000), Number(options.seed ?? Math.floor(Date.now() / 1000))),
+	planted: () => planted(Number(options.rounds ?? 4), Number(options.seed ?? 1)),
 	programs: () => randomPrograms(Number(options.rounds ?? 40_000), Number(options.seed ?? Math.floor(Date.now() / 1000))),
 	random: () => random(Number(options.rounds ?? 60_000), Number(options.seed ?? Math.floor(Date.now() / 1000))),
 	ulua: async () => void ((await ulua([])) && (await readers(Number(options.rounds ?? 25_000), Number(options.seed ?? Math.floor(Date.now() / 1000))))),

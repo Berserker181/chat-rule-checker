@@ -188,3 +188,5 @@ trash-rpg	unheard-remote	*	wrong	other	the table says blockEnd = Remotes.get("Bl
 *	unclear-names	~getfenv	wrong	library	uses plain names, or gives a function its names
 *	unclear-names	~setfenv	wrong	library	gives another function its names
 inflate-every-second	ignored-load-error	*	right		after a failed load the player starts from the beginning, which is saved
+ability-codex	failing-line	src.shared.packages.roact-spring.Signal:117	right		"function Signal()" put a function into Signal, and that can not get a metatable
+rented	failing-line	arc.Game.Workspace.Modules.Values:66	right		Values has FetchRel and no FetchGet, nor has any other script

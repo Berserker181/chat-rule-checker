@@ -587,7 +587,9 @@ impl Because<'_> {
             Name::Number(bits) => f64::from_bits(*bits).to_string(),
         };
         let (place, says) = match import.gifts.get(&name) {
-            Some(Field { gift: Gift::Function(_), place }) => (*place, format!("'{shown}' is this function")),
+            Some(Field { gift: Gift::Function(_) | Gift::Gives(_), place }) => {
+                (*place, format!("'{shown}' is this function"))
+            }
             Some(field) => {
                 let value = self.flow.value(expr).unwrap_or(&Value::ALL).describe();
                 (field.place, format!("'{shown}' is {value} in this module"))

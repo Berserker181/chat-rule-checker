@@ -166,7 +166,7 @@ impl Weigh for crate::sources::Given {
 
 weigh!(Def<'_> { params } method);
 weigh!(Heard<'_> { params, call });
-weigh!(links::Learned<'_> { module, patched, heard, mentioned, hears });
+weigh!(links::Learned<'_> { module, patched, heard, mentioned, hears } needs_more, answers_all);
 weigh!(Learned<'_> { file, protected, handed, before, dispatch, links } closes);
 weigh!(Place { code, says } script, line);
 weigh!(Edit { text, old } start, end, line);

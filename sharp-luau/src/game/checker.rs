@@ -1049,15 +1049,13 @@ impl<'a> Checking<'_, 'a> {
                         (index - 12..=index + 12).contains(new) || around.is_some_and(|func| func.holds(*new))
                     });
                     // "joint:IsA("Motor6D") or joint:IsA("Bone")": avatars have no bones, so it is about the game's own.
-                    let asks = p.path_start(index - 4);
-                    let is_other = |at: At, thing: At| {
-                        p.text(at) == Some("Bone") && p.code(at - 2) == "IsA" && p.name(thing) == p.name(asks)
+                    // The same goes for a WeldConstraint, which only other models are held together with.
+                    let with_others = finder == "IsA" && {
+                        let asked = asked_with(p, index);
+                        asked.iter().any(|class| matches!(*class, "Bone" | "WeldConstraint"))
                     };
-                    let with_bones = finder == "IsA"
-                        && (p.code(index + 2) == "or" && is_other(index + 7, index + 3)
-                            || p.code(asks - 1) == "or" && is_other(asks - 3, asks - 7));
                     if matches!(finder, "IsA" | "FindFirstChildOfClass" | "FindFirstChildWhichIsA")
-                        && !with_bones
+                        && !with_others
                         && !knows_new
                         && *joints != Joints::Others
                         && (finder == "IsA" || *joints == Joints::Avatars && is_body(p, index - 4))
@@ -1226,4 +1224,28 @@ fn is_r15_part(name: &str) -> bool {
 /// The names of joints that only R6 avatars have.
 fn is_r6_joint(name: &str) -> bool {
     matches!(name, "Left Shoulder" | "Right Shoulder" | "Left Hip" | "Right Hip" | "RootJoint")
+}
+
+/// The other classes in "joint:IsA("Motor6D") or joint:IsA("Weld")", if the first text is at `index`.
+fn asked_with<'a>(p: &Parsed<'a>, index: At) -> Vec<&'a str> {
+    let thing = p.path_start(index - 4);
+    // The place of the text in "joint:IsA("Weld")", if that is asked about the same joint.
+    let is_same = |text: At| {
+        p.code(text - 2) == "IsA"
+            && p.code(text + 1) == ")"
+            && p.path_start(text - 4) == text - 4
+            && p.name(text - 4) == p.name(thing)
+    };
+    let mut all = Vec::new();
+    let mut at = index;
+    while p.code(at + 2) == "or" && is_same(at + 7) {
+        at += 7;
+        all.extend(p.text(at));
+    }
+    at = index;
+    while at > 7 && p.code(at - 5) == "or" && is_same(at - 7) {
+        at -= 7;
+        all.extend(p.text(at));
+    }
+    all
 }

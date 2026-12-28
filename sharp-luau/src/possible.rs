@@ -36,6 +36,8 @@ pub const NO: Kinds = NILS | FALSE;
 const TEXTS: usize = 8;
 /// Longer ones aren't put together.
 pub(crate) const LONGEST: usize = 1000;
+/// How many results of a function are kept apart.
+pub const RESULTS: usize = 4;
 /// With more fields than this, a table can have any.
 pub const FIELDS: usize = 64;
 
@@ -286,6 +288,8 @@ pub enum What {
     Import(Rc<Import>),
     /// A function of another script that the interpreter can run.
     Foreign(Rc<Foreign>),
+    /// Another function of another script: which kinds its first results have.
+    Gives([Kinds; RESULTS]),
 }
 
 /// See [`What::Import`]. Each table of a module is only made once for a check.
@@ -309,7 +313,7 @@ impl What {
             Self::Texts(_) => TEXT,
             Self::Site(_) | Self::Fresh(_) | Self::Fixed(_) => TABLE,
             Self::Import(_) => TABLE,
-            Self::Function(_) | Self::Foreign(_) => FUNCTION,
+            Self::Function(_) | Self::Foreign(_) | Self::Gives(_) => FUNCTION,
             Self::Object(..) => OTHER,
             Self::Module(_) => ANY,
         }
@@ -415,6 +419,11 @@ impl Value {
         self
     }
     /// The number, if there is only one.
+    /// Is it a table of another script that nobody can change?
+    pub fn is_frozen(&self) -> bool {
+        matches!(&self.what, What::Import(import) if import.gifts.is_frozen)
+    }
+
     pub fn single_number(&self) -> Option<f64> {
         match &self.what {
             What::Numbers(range) if self.kinds == NUMBER => range.single(),

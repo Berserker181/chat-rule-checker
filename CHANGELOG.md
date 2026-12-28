@@ -41,6 +41,11 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **More mistakes are found**, all of them corrected by developers in public projects: an item that an enum doesn't have, also when the enum is in a variable; a `Font` in a property that takes an `Enum.Font`; and `table.insert(list, string.gsub(...))`, which always fails.
 - **Fewer wrong warnings:** names of keys and functions count as a choice, not as typed text.
 - **Corrected in our interpreter:** a zero byte in the first text of `string.pack` ends it, as in Luau. Also corrected: too many calls inside the handler of an earlier "stack overflow", and the message of `string.packsize` for a letter with more than one byte.
+- **Finds more:** calls of functions that nothing in the whole game has: misspelt ones such as `door:FindFirstChil("Lock")`, a dot instead of a colon as in `door.GetChildren()`, `Tools.sharpen()` and `self:sharpen()` when no script has a "sharpen", and the same for an object after `local door = Door.new()`.
+- **Finds more:** the checker knows more about what other scripts give: that a function gives nothing, although it can't be run beforehand; that a value is a plain table, so calling, joining, comparing or calculating with it fails; and that `table.freeze` made a table that nobody can change.
+- **Finds more:** a minus in front of a text that is no number, a text or a number where `table.insert`, `ipairs` and others need a table, and unknown properties of `Instance.new(kind)` with a class that is only known later.
+- **Fewer wrong warnings:** names of states, menus, tabs, options and vehicles count as a choice, not as typed text. A remote that the caller of a function picks is no longer reported as one that nobody listens to. Code that also looks for a `WeldConstraint` is about models, not about the joints of avatars.
+- **Finds more:** a function that starts by calling itself, as in `function Section:Destroy() Section:Destroy() end`, and a web request without its address, such as `RequestAsync({ url = link })` instead of `Url`.
 
 ## 2.3.0 (December 2026)
 

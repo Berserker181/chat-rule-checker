@@ -379,7 +379,7 @@ impl<'g> All<'g> {
         }
         fields
             .extend(missing.into_iter().map(|name| (name.clone(), Field { gift: Gift::ANYTHING, place: table.place })));
-        Gift::Table(Gifts::new(fields, is_open, table.place).into())
+        Gift::Table(Gifts::new(fields, is_open, table.place).frozen(table.is_frozen).into())
     }
 
     /// A print of everything that the modules of a script give.
@@ -417,7 +417,12 @@ impl<'g> All<'g> {
                 Read::Field(field) => {
                     (0, at, field.place).hash(&mut hasher);
                     field.gift.write(&mut hasher);
-                    !matches!(field.gift, Gift::Some(ANY | FUNCTION))
+                    let is_wanted = || giver.offer.results.iter().any(|(other, same)| other == need && same == path);
+                    match field.gift {
+                        Gift::Some(ANY | FUNCTION) => false,
+                        Gift::Gives(_) => is_wanted(),
+                        _ => true,
+                    }
                 }
                 Read::Any(gifts) => {
                     (1, at, gifts.print).hash(&mut hasher);
@@ -433,9 +438,25 @@ impl<'g> All<'g> {
                     gift.write(&mut hasher);
                     !matches!(gift, Gift::Some(ANY | FUNCTION))
                 }
-                Read::Unknown => false,
+                // "Tools(1)" fails if the module gives a plain table.
+                Read::Unknown => {
+                    path.is_empty() && giver.offer.results.iter().any(|(other, same)| other == need && same.is_empty())
+                }
             };
             if is_worth_it {
+                needed.insert(*need);
+            }
+        }
+        // "Settings.Speed = 5" fails if nobody can change the table.
+        for (at, (need, path, act)) in giver.offer.touches.iter().enumerate() {
+            let (Act::Writes, Some(gift), [table @ .., _]) = (act, given(*need), &path[..]) else { continue };
+            let is_frozen = match (table, read(gift, table)) {
+                ([], _) => matches!(gift, Gift::Table(gifts) if gifts.is_frozen),
+                (_, Read::Field(field)) => matches!(&field.gift, Gift::Table(gifts) if gifts.is_frozen),
+                _ => false,
+            };
+            if is_frozen {
+                (4, at).hash(&mut hasher);
                 needed.insert(*need);
             }
         }
@@ -505,9 +526,9 @@ weigh!(Slot { linked, meant } given);
 weigh!(Meant { maybe } is_certain);
 weigh!(Linked { result } print);
 weigh!(Result { mistakes, gift });
-weigh!(Offer { gift, needs, touches, reads, selves, writes } is_loader, is_wild);
+weigh!(Offer { gift, needs, touches, reads, results, selves, writes } is_loader, is_wild);
 weigh!(Need { steps, at } base, is_certain);
-weigh!(Gifts { fields } is_open, place, has_modules, has_readers, print);
+weigh!(Gifts { fields } is_open, is_frozen, place, has_modules, has_readers, print);
 weigh!(Field { gift } place);
 weigh!(Snippet { source, known, own, lines } script, print);
 weighs_nothing!(Act, Place);
@@ -526,7 +547,7 @@ impl Weigh for Gift {
             Self::Text(text) => size_of_val(&**text),
             Self::Table(gifts) => gifts.inside(seen),
             Self::Function(snippet) => snippet.inside(seen),
-            Self::Some(_) | Self::Number(_) | Self::Module(_) => 0,
+            Self::Some(_) | Self::Number(_) | Self::Module(_) | Self::Gives(_) => 0,
         }
     }
 }

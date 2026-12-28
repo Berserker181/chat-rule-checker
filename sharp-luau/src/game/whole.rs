@@ -500,6 +500,8 @@ pub struct Reached<'a> {
     pub part: Option<&'a str>,
 }
 
+/// So many modules are looked through at most, to see whether one of them needs something that isn't there.
+const MOST: usize = 500;
 /// So many modules are looked at, one after the other, for one name.
 const FARTHEST: usize = 8;
 
@@ -896,7 +898,45 @@ impl<'w, 'a> Ask<'w, 'a> {
     pub fn is_mentioned(self, name: &str) -> bool {
         self.asker.note(MENTIONED, name);
         // Few scripts ask this, and one set with all names of the game takes longer than the rest of the game.
-        self.game.scripts.iter().any(|script| script.links.mentioned.contains(name))
+        self.game.scripts.iter().any(|script| script.links.mentioned.contains_key(name))
+    }
+    /// The only script that this module can be.
+    pub fn file_of(self, module: Target<'a>) -> Option<FileId> {
+        self.asker.note(GIVES, module.name);
+        self.unique(module)
+    }
+    /// Whether everything that a script could have its functions from is in the game: what it loads, and what that loads.
+    pub fn has_all(self, first: FileId) -> bool {
+        self.asker.note(MENTIONED, "");
+        // "setmetatable(Clever, { __index = function(_, name) ... end })" can have everything, also if it builds on this.
+        let builds_on = |script: &Arc<Learned<'a>>| {
+            script.links.answers_all && script.file.requires.0.iter().any(|target| self.unique(*target) == Some(first))
+        };
+        if self.game.scripts.iter().any(builds_on) {
+            return false;
+        }
+        let (mut seen, mut left) = (Set::default(), vec![first]);
+        while let Some(file) = left.pop() {
+            if !seen.insert(file) {
+                continue;
+            }
+            self.asker.note(HEAD, self.number(file));
+            let script = &self.game.scripts[file as usize];
+            if script.links.needs_more || seen.len() > MOST {
+                return false;
+            }
+            for target in &script.file.requires.0 {
+                self.asker.note(GIVES, target.name);
+                let Some(next) = self.unique(*target) else { return false };
+                left.push(next);
+            }
+        }
+        true
+    }
+    /// Whether a name stands anywhere in the game where it isn't just called as a part of something.
+    pub fn is_given(self, name: &str) -> bool {
+        self.asker.note(MENTIONED, name);
+        self.game.scripts.iter().any(|script| script.links.mentioned.get(name).is_some_and(|only_called| !only_called))
     }
     /// The group of modules that can't be loaded without this one, and the other way round.
     pub fn knot(self, file: FileId) -> Option<u32> {
@@ -1088,8 +1128,12 @@ fn parts(script: &Learned, number: usize, marks: &[u32]) -> Vec<(Cell, u64)> {
     for reach in &links.hears {
         put!(HEARD, (), print(reach));
     }
-    for name in &links.mentioned {
-        put!(MENTIONED, name, 0);
+    for (name, only_called) in &links.mentioned {
+        put!(MENTIONED, name, u64::from(*only_called));
+    }
+    if links.needs_more {
+        let loaded: Vec<_> = file.requires.0.iter().map(|target| (target.name, target.which)).collect();
+        put!(MENTIONED, "", if links.answers_all { print(&loaded) } else { 0 });
     }
     // Together what belongs to one fact, and otherwise as it was.
     all.sort_by_key(|(cell, _)| *cell);

@@ -2,16 +2,18 @@
 //! other, and remotes that nobody listens to. It stays quiet whenever a module is too clever to be sure.
 
 use std::cell::LazyCell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::checker::{Checking, Edit, Problem};
-use super::facts::{At, Call, File, FileId, Step, Target};
+use super::facts::{At, Call, File, FileId, Step, Target, Which};
 use super::parse::{Name, Parsed, Range};
 use super::timings::{self, Part};
 use super::token::Kind;
 use super::util::{has_any, Map, Set};
 use super::whole::Ask;
 use crate::budget;
+use crate::lint::roblox::{self, api};
 use crate::picture::Sort;
 use crate::remotes::Reach;
 use crate::sources::{makes_store, Given, Kind as Thing};
@@ -72,7 +74,13 @@ pub struct Learned<'a> {
     pub heard: Vec<(&'a str, Heard<'a>)>,
     /// What it can hear without saying the name.
     pub hears: Vec<Reach>,
-    pub mentioned: Set<&'a str>,
+    /// All words and texts of the script, and whether one only stands there where it is called as a part of something:
+    /// "door:Open()" says nothing about whether there is an "Open".
+    pub mentioned: Map<&'a str, bool>,
+    /// It loads something that isn't in the game, or that nobody knows.
+    pub needs_more: bool,
+    /// A function answers for each name in one of its tables.
+    pub answers_all: bool,
 }
 
 /// The names inside "{ start = f, stop = g }".
@@ -356,6 +364,38 @@ fn is_bare(p: &Parsed, index: At) -> bool {
     p.is_name(index) && !p.is_part(index)
 }
 
+/// "Open" in "door:Open()" and "door.Open()", but not in "function door:Open()".
+fn is_called_as_part(p: &Parsed, index: At) -> bool {
+    p.code(index + 1) == "("
+        && matches!(p.code(index - 1), "." | ":")
+        && p.is_name(index)
+        && p.code(p.path_start(index).wrapping_sub(1)) != "function"
+}
+
+/// "__index = function(_, name) ... end"
+fn answers_all(p: &Parsed, index: At) -> bool {
+    p.code(index) == "__index" && p.code(index + 1) == "=" && p.code(index + 2) == "function"
+}
+
+/// Does code come from here that isn't in the game, or that nobody can name?
+fn loads_unknown(p: &Parsed, index: At) -> bool {
+    if p.kind(index) != Some(Kind::Name) {
+        return false;
+    }
+    match p.code(index) {
+        "require" => {
+            let is_called = p.code(index + 1) == "(" && !p.is_part(index);
+            let in_loop = p.code(index + 3) == ")" && p.loop_names.contains(p.name(index + 2));
+            !is_called || !in_loop && !p.required_at(index).0.is_some_and(|target| matches!(target.which, Which::Is(_)))
+        }
+        "loadstring" | "LoadAsset" | "LoadAssetVersion" | "GetObjects" | "LoadAssetAsync" | "getfenv" | "setfenv" => {
+            true
+        }
+        "__index" => answers_all(p, index),
+        _ => false,
+    }
+}
+
 pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
     let mut all = Learned::default();
     if file.module.is_some() {
@@ -371,7 +411,8 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
         let (kind, value) = (p.kind(index), p.code(index));
         let word = p.value(index);
         if kind != Some(Kind::Symbol) && word.len() > 2 && !(only_makes && kind == Some(Kind::Text)) {
-            all.mentioned.insert(word);
+            let is_only_called = is_called_as_part(p, index);
+            all.mentioned.entry(word).and_modify(|only| *only &= is_only_called).or_insert(is_only_called);
         }
         if let Some(name) = fires_at(p, index) {
             fired.insert(name);
@@ -401,7 +442,9 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
             }
         }
     }
-    all.mentioned.retain(|name| !fired.contains(name));
+    all.needs_more = (1..=p.size()).any(|index| loads_unknown(p, index));
+    all.answers_all = (1..=p.size()).any(|index| answers_all(p, index));
+    all.mentioned.retain(|name, _| !fired.contains(name));
     all
 }
 
@@ -483,7 +526,7 @@ fn difference(a: &str, b: &str) -> usize {
     }
     row[b.len()]
 }
-fn closest<'a>(name: &str, defs: &Map<&'a str, Def<'a>>) -> Option<&'a str> {
+fn closest<'a, T>(name: &str, defs: &Map<&'a str, T>) -> Option<&'a str> {
     let most = (name.len() / 2).max(3);
     let scores = defs.keys().map(|other| (difference(name, other), *other));
     scores.filter(|(score, _)| *score <= most).min().map(|(_, name)| name)
@@ -575,6 +618,10 @@ impl<'a> Checking<'_, 'a> {
             }
             all
         });
+        // The names in "Door.__index = Door", and those of all functions.
+        let is_class = |at: &At| p.code(*at) == "__index" && p.code(at - 1) == "." && p.code(at + 1) == "=";
+        let classes: Map<&str, ()> = (3..p.size()).filter(is_class).map(|at| (p.code(at - 2), ())).collect();
+        let defined: Map<&str, ()> = p.functions.iter().filter_map(|func| Some((func.name?, ()))).collect();
         for index in 1..=p.size() {
             if matches!(p.code(index + 1), "." | ":") && p.is_name(index + 2) && p.code(index + 3) == "(" {
                 let is_in_table = p.code(index) == "]";
@@ -584,8 +631,26 @@ impl<'a> Checking<'_, 'a> {
                     }
                 }
             }
+            if matches!(p.code(index - 1), "." | ":") && p.is_name(index) && p.code(index + 1) == "(" {
+                self.check_unknown(index);
+            }
+            let is_method =
+                p.code(index + 1) == ":" && p.code(index + 3) == "(" && p.is_name(index) && !p.is_part(index);
+            if is_method && !classes.is_empty() && !defined.contains_key(p.code(index + 2)) {
+                self.check_own_object(index, &classes);
+            }
             if p.code(index) == "self" && p.code(index + 1) == ":" && !p.is_part(index) {
                 self.check_own_call(index);
+            }
+            // "return Tools", and not "return table.freeze(Tools)"
+            let is_own = || {
+                let named = p.return_at.filter(|at| matches!(p.code(at + 2), "" | ";" | "::"));
+                p.is_name(index) && named.is_some_and(|at| p.code(at + 1) == p.code(index))
+            };
+            if matches!(p.code(index + 1), "." | ":") && p.code(index + 3) == "(" && !p.is_part(index) && is_own() {
+                if let Some(own) = p.itself() {
+                    self.check_nowhere(index, own);
+                }
             }
             if p.is_name(index) {
                 let is_call = p.is_name(index + 2) && p.code(index + 3) == "(";
@@ -626,6 +691,126 @@ impl<'a> Checking<'_, 'a> {
                 self.check_message(index, remote, game);
             }
         }
+    }
+
+    /// "door:FindFirstChil(...)" and "door.GetChildren()", also if nobody knows what "door" is: nothing in the whole game
+    /// has such a function, and only one that every object has can be meant.
+    fn check_unknown(&mut self, index: At) {
+        let (p, game) = (self.p, self.game.expect("only called with a game"));
+        let (object, called) = (p.code(index - 2), p.code(index));
+        // Names of one word, such as "Destroy", are in many libraries.
+        let has_words = |name: &str| name.bytes().skip(1).filter(u8::is_ascii_uppercase).count() > 0;
+        if called.len() < 6 || !has_words(called) || !is_called_as_part(p, index) {
+            return;
+        }
+        let of_every_object = || ["Instance", "Object"].iter().flat_map(|class| api().types[*class].members.iter());
+        if p.code(index - 1) == "." {
+            let has_all = of_every_object().any(|(name, member)| *name == called && member.is_method());
+            // A library that isn't there can have "Net.FireAllClients(...)".
+            let is_there = has_all || api().methods.contains_key(called) && !self.needs_more();
+            if !is_there || !lacks_object(p, called, index + 1) || game.is_given(called) {
+                return;
+            }
+            let why =
+                format!("\"{called}\" needs the object before a \":\", so this line stops the script with an error.");
+            let object = if p.is_name(index - 2) { object } else { "" };
+            let todo = format!("Write {object}:{called}(...) instead of {object}.{called}(...).");
+            let mut problem = self.swap(index - 2, ":", todo);
+            problem.rule = "failing-line";
+            self.report(Problem { why: Some(why), ..problem });
+            return;
+        }
+        if api().methods.contains_key(called) || api().hidden.contains_key(called) {
+            return;
+        }
+        let methods = of_every_object().filter(|(_, member)| member.is_method()).map(|(name, _)| *name);
+        let near = roblox::closest(called, methods.clone()).filter(|meant| is_misspelled(called, meant));
+        let Some(meant) = near.or_else(|| methods.filter(|meant| leaves_out_words(called, meant)).min()) else {
+            return;
+        };
+        if !game.is_given(called) {
+            let why =
+                format!("Nothing has a function called \"{called}\", so this line stops the script with an error.");
+            let todo = format!("Did you mean \"{meant}\"?");
+            self.report(Problem { why: Some(why), todo: Some(todo), ..Problem::new("failing-line", p.line(index)) });
+        }
+    }
+
+    /// Does this script load something that isn't in the game?
+    fn needs_more(&self) -> bool {
+        (1..=self.p.size()).any(|index| loads_unknown(self.p, index))
+    }
+
+    /// "door:sharpen()" after "local door = Door.new()", and "self:sharpen()" in a function of "Door", if Door is in this
+    /// script and no script has anything called "sharpen".
+    fn check_own_object(&mut self, index: At, classes: &Map<&str, ()>) {
+        let p = self.p;
+        let object = p.name(index);
+        let class = if p.code(index) == "self" {
+            let of_class = p.functions.iter().filter(|func| func.method && func.holds(index));
+            of_class.min_by_key(|func| func.last - func.first).and_then(|func| func.owner)
+        } else {
+            let made = p.assigned.get(object).filter(|value| {
+                let is_call = p.code(value.first + 1) == "." && p.code(value.first + 3) == "(";
+                is_call && p.end_of(value.first + 3) == value.last && !p.is_part(value.first)
+            });
+            made.map(|value| (p.code(value.first), p.code(value.first + 2)))
+                .filter(|(class, makes)| {
+                    p.functions.iter().any(|func| func.owner == Some(class) && func.name == Some(makes) && !func.method)
+                })
+                .map(|(class, _)| class)
+        };
+        // The one that the module gives is looked at as a whole.
+        let own = p.return_at.filter(|_| p.module.is_some()).map(|at| p.code(at + 1));
+        if let Some(class) = class.filter(|class| Some(*class) != own && classes.contains_key(class)) {
+            let called = p.code(index + 2);
+            let defs: Map<&str, ()> = p
+                .functions
+                .iter()
+                .filter(|func| func.owner == Some(class))
+                .filter_map(|func| Some((func.name?, ())))
+                .collect();
+            if self.is_nowhere(index, self.file.script as FileId) {
+                self.report_nowhere(index, class, closest(called, &defs));
+            }
+        }
+    }
+
+    /// "Tools.sharpen()" if no script has anything called "sharpen", also if somebody could add something to the module.
+    fn check_nowhere(&mut self, index: At, module: Target<'a>) {
+        let game = self.game.expect("only called with a game");
+        // "return PluginManager()" gives something that nobody knows.
+        let Some(info) = game.only_module(module).filter(|info| !info.defs.is_empty()) else { return };
+        let Some(file) = game.file_of(module) else { return };
+        if self.is_nowhere(index, file) {
+            self.report_nowhere(index, module.name, closest(self.p.code(index + 2), &info.defs));
+        }
+    }
+
+    /// Has nothing in the game a function with the name in this call, going by what the script `file` can have it from?
+    fn is_nowhere(&self, index: At, file: FileId) -> bool {
+        let (p, game, called) = (self.p, self.game.expect("only called with a game"), self.p.code(index + 2));
+        // "Tools: typeof(Tools)" is a type.
+        if called.len() < 3 || called == "typeof" || !is_called_as_part(p, index + 2) {
+            return false;
+        }
+        // A module can stand in for an object of Roblox, or for a library: local table = require(script.Table)
+        let is_of_roblox = || {
+            let has = |members: &HashMap<_, _>| members.contains_key(called);
+            api().hidden.contains_key(called)
+                || api().types.values().any(|class| class.members.contains_key(called))
+                || api().libraries.values().any(has)
+        };
+        !game.is_given(called) && !is_of_roblox() && game.has_all(file)
+    }
+
+    fn report_nowhere(&mut self, index: At, owner: &str, meant: Option<&str>) {
+        let (p, called) = (self.p, self.p.code(index + 2));
+        let why = format!(
+            "{owner} has no function called \"{called}\", and no other script has one, so this line stops the script with an error."
+        );
+        let todo = meant.map(|meant| format!("Did you mean \"{meant}\"? If not, add \"{called}\" to {owner}."));
+        self.report(Problem { why: Some(why), todo, ..Problem::new("failing-line", p.line(index)) });
     }
 
     fn check_circle(&mut self) {
@@ -701,6 +886,8 @@ impl<'a> Checking<'_, 'a> {
                     format!("{word} has no function called \"{called}\", so this line stops the script with an error.");
                 let line = p.line(index);
                 self.report(Problem { why: Some(why), todo, ..Problem::new("missing-function", line) });
+            } else if info.open && !is_patched {
+                self.check_nowhere(index, module);
             }
             return;
         };
@@ -760,12 +947,12 @@ impl<'a> Checking<'_, 'a> {
         if !is_method {
             return;
         }
-        let Some(class) = self.class_of(own) else { return };
+        let Some(class) = self.class_of(own) else { return self.check_nowhere(index, own) };
         let is_there = class.def(called).is_some() || class.has_field(called) || class.is_patched(game, called);
         let is_near = |meant: &&str| difference(called, meant) <= (called.len() / 4).clamp(1, 2);
         let is_alone = || game.children(own).next().is_none();
         let Some(meant) = class.meant(called).filter(is_near).filter(|_| !is_there && is_alone()) else {
-            return;
+            return self.check_nowhere(index, own);
         };
         let why =
             format!("{} has no function called \"{called}\", so this line stops the script with an error.", own.name);
@@ -783,8 +970,19 @@ impl<'a> Checking<'_, 'a> {
             .last()
             .is_some_and(|(way, makes)| makes && matches!(way.to_ascii_lowercase().as_str(), "new" | "create"));
         let reached = game.reach(object);
-        let (true, None) = (is_new, reached.part) else { return };
-        let Some(class) = self.class_of(reached.module) else { return };
+        let None = reached.part else { return };
+        let Some(class) = self.class_of(reached.module).filter(|_| is_new) else {
+            // Something that another script loads can be given to the module and come back.
+            let is_put_together = || {
+                // "BuildClient" can make "FailAsync" out of "Fail" and "Async".
+                let ends = called.char_indices().skip(1).filter(|(_, letter)| !letter.is_ascii_lowercase());
+                ends.map(|(at, _)| called.split_at(at)).any(|(one, other)| game.is_given(one) && game.is_given(other))
+            };
+            if separator == ":" && object.is_made() && !is_put_together() && !self.needs_more() {
+                self.check_nowhere(index, reached.module);
+            }
+            return;
+        };
         // This script may build another class on it, or give it more functions.
         let owner = p.name(p.open_of(index).unwrap_or(index + 1) - 1);
         // Builder.new():withTitle("Open"):create(door)
@@ -864,7 +1062,7 @@ impl<'a> Checking<'_, 'a> {
             let sent = p.remotes.sent.iter().find(|sent| p.index_of(sent.at) == Some(index));
             let way = sent.map(|sent| &*sent.steps);
             let is_missing = is_known(p, index - 2) && !game.hears(remote, way) && !game.is_mentioned(remote);
-            if is_missing && !is_called_otherwise(p, remote) {
+            if is_missing && !is_called_otherwise(p, remote) && !asks_for_class(p, index - 2) {
                 self.report(Problem::new("unheard-remote", p.line(index)));
             }
             return;
@@ -893,6 +1091,72 @@ impl<'a> Checking<'_, 'a> {
             self.report(Problem { todo: Some(todo), ..Problem::new("player-sent-twice", p.line(index)) });
         }
     }
+}
+
+/// "if step.Event:IsA("RemoteEvent") then step.Event:FireServer()": whoever calls this decides which one it is.
+fn asks_for_class(p: &Parsed, object: At) -> bool {
+    let name = p.name(object);
+    let first = p.assigned.get(name).map_or_else(|| p.path_start(object), |value| value.first);
+    if !p.functions.iter().any(|func| func.holds(object) && func.has_param(p.name(first)).is_some()) {
+        return false;
+    }
+    (1..p.size()).any(|at| {
+        matches!(p.code(at + 2), "IsA" | "ClassName") && p.name(at) == name && p.is_part(at) == p.is_part(object)
+    })
+}
+
+/// Whether the object is missing in "door.FindFirstChild(name)": no value is there for it, or one that isn't an object, or
+/// so few that something else is missing.
+fn lacks_object(p: &Parsed, called: &str, open: At) -> bool {
+    let given = p.arguments(open);
+    if is_rest(p, &given) {
+        return false;
+    }
+    let is_value = |first: &Range| {
+        let is_text = first.first == first.last && p.text(first.first).is_some();
+        let is_made = matches!(p.code(first.first), "CFrame" | "Vector3" | "Enum") && p.code(first.first + 1) == ".";
+        is_text || is_made
+    };
+    // "door.IsA(pair())" can give two.
+    let is_one = |only: &Range| given.len() == 1 && p.code(only.last) != ")";
+    let needs_two = ["FindFirst", "WaitFor", "IsA", "Tag", "Attribute", "Descendant", "Ancestor", "Signal"];
+    let is_list = matches!(called, "GetTags" | "GetAttributes" | "GetDescendants");
+    match given.first() {
+        None => true,
+        Some(first) => {
+            is_value(first) || is_one(first) && !is_list && needs_two.iter().any(|part| called.contains(part))
+        }
+    }
+}
+
+/// Is this name so near to the one of a function of every object that no library has it by chance?
+fn is_misspelled(called: &str, meant: &str) -> bool {
+    let is_same = called.eq_ignore_ascii_case(meant);
+    let starts_same = || called.bytes().zip(meant.bytes()).take(3).all(|(one, other)| one.eq_ignore_ascii_case(&other));
+    if is_same {
+        called.len() > 11
+    } else {
+        // A library can have "GetTag" where Roblox has "GetTags".
+        let is_plural = called.trim_end_matches('s') == meant.trim_end_matches('s') && called.len() < 12;
+        called.len() > 7 && !is_plural && starts_same()
+    }
+}
+
+/// "FindFirstOfClass" instead of "FindFirstChildOfClass"
+fn leaves_out_words(called: &str, meant: &str) -> bool {
+    let words = |name: &str| -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        for letter in name.chars() {
+            match all.last_mut() {
+                Some(word) if !letter.is_ascii_uppercase() => word.push(letter),
+                _ => all.push(letter.into()),
+            }
+        }
+        all
+    };
+    let (called, meant) = (words(called), words(meant));
+    let mut rest = meant.iter();
+    called.len() > 2 && called.len() < meant.len() && called.iter().all(|word| rest.any(|other| other == word))
 }
 
 /// Is the last argument "..."? Then we can't tell how many there are.

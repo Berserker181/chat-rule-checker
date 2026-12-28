@@ -17,7 +17,7 @@ use crate::diag::LineMap;
 use crate::effects::{self, Doing};
 use crate::flow::Flow;
 use crate::parser::Parsed;
-use crate::possible::{Kinds, Value, What, ANY, FALSE, FUNCTION, NIL, NILS, TABLE, TRUE};
+use crate::possible::{Kinds, Value, What, ANY, FALSE, FUNCTION, NIL, NILS, RESULTS, TABLE, TRUE};
 use crate::room::{is_known, Functions};
 use crate::ways;
 pub use crate::ways::{Base, Need};
@@ -72,6 +72,8 @@ pub enum Gift {
     Table(Arc<Gifts>),
     /// A function that the interpreter can run.
     Function(Arc<Snippet>),
+    /// Another function: which kinds its first results have.
+    Gives([Kinds; RESULTS]),
     /// What another module gives: its number in [`Offer::needs`].
     Module(usize),
 }
@@ -93,7 +95,11 @@ impl Gift {
                 let field = |(name, field): &(Name, Field)| {
                     (name.clone(), Field { gift: field.gift.with(all), place: field.place })
                 };
-                Self::Table(Gifts::new(gifts.fields.iter().map(field).collect(), gifts.is_open, gifts.place).into())
+                Self::Table(
+                    Gifts::new(gifts.fields.iter().map(field).collect(), gifts.is_open, gifts.place)
+                        .frozen(gifts.is_frozen)
+                        .into(),
+                )
             }
             Self::Function(snippet) if snippet.own.is_some() => {
                 snippet.with(all).map_or(Self::Some(FUNCTION), |snippet| Self::Function(snippet.into()))
@@ -115,6 +121,7 @@ impl Gift {
             Self::Table(gifts) => (3, gifts.print).hash(to),
             Self::Function(snippet) => (4, snippet.print).hash(to),
             Self::Module(need) => (5, need).hash(to),
+            Self::Gives(kinds) => (6, kinds).hash(to),
         }
     }
 }
@@ -126,6 +133,8 @@ pub struct Gifts {
     pub fields: Vec<(Name, Field)>,
     /// There can be other fields.
     pub is_open: bool,
+    /// It comes out of "table.freeze", so nobody can change it.
+    pub is_frozen: bool,
     pub place: Place,
     /// Another module is somewhere in there.
     pub has_modules: bool,
@@ -171,8 +180,17 @@ impl Gifts {
             Gift::Table(gifts) => gifts.has_readers,
             _ => false,
         });
-        Self { fields, is_open, place, has_modules, has_readers, print: hasher.finish() }
+        Self { fields, is_open, is_frozen: false, place, has_modules, has_readers, print: hasher.finish() }
     }
+    pub fn frozen(self, is_frozen: bool) -> Self {
+        if !is_frozen {
+            return self;
+        }
+        let mut hasher = DefaultHasher::new();
+        (self.print, true).hash(&mut hasher);
+        Self { is_frozen, print: hasher.finish(), ..self }
+    }
+
     pub fn get(&self, name: &Name) -> Option<&Field> {
         self.fields.binary_search_by(|(other, _)| other.cmp(name)).ok().map(|at| &self.fields[at].1)
     }
@@ -237,6 +255,8 @@ pub struct Offer {
     pub touches: Vec<(usize, Path, Act)>,
     /// What it reads of them.
     pub reads: Vec<(usize, Path)>,
+    /// The functions of them that it calls for what they give, and not only for what they do.
+    pub results: Vec<(usize, Path)>,
     /// Where the table that it gives is in itself, as after "M.__index = M".
     pub selves: Vec<Path>,
     /// The names of all fields that it writes, of whatever table, as [`Name::print`] and sorted.
@@ -283,7 +303,8 @@ enum Root {
 enum Node<'t> {
     Value(&'t Expr),
     Function(&'t Function),
-    Table(Vec<(Name, u32, Node<'t>)>, bool, u32),
+    /// Its fields, whether these are all, where it is, and whether nobody can change it.
+    Table(Vec<(Name, u32, Node<'t>)>, bool, u32, bool),
     Module(usize),
     /// The whole table that the module gives.
     Own,
@@ -323,6 +344,10 @@ fn unfrozen(expr: &Expr) -> &Expr {
         },
         _ => expr,
     }
+}
+
+fn is_frozen(expr: &Expr) -> bool {
+    !std::ptr::eq(unfrozen(expr), expr.ungrouped())
 }
 
 fn count_returns(block: &Block, count: &mut usize) {
@@ -380,13 +405,23 @@ pub fn offer(source: &[u8], parsed: &Parsed, script: usize) -> Offer {
         };
         let lines = LineMap::new(source);
         let make = Make { source, ast, flow: parsed.flow(), lines, script, table, functions: None };
-        make.all(&node)
+        let is_frozen = matches!(ast.main.body.stats.last().map(|last| &last.kind),
+            Some(StatKind::Return(values)) if values.first().is_some_and(is_frozen));
+        match make.all(&node) {
+            // "return table.freeze(M)"
+            Gift::Table(gifts) if is_frozen => {
+                let gifts = Gifts::new(gifts.fields.clone(), gifts.is_open, gifts.place).frozen(true);
+                Gift::Table(gifts.into())
+            }
+            gift => gift,
+        }
     });
     Offer {
         gift: gift.filter(|gift| *gift != Gift::ANYTHING),
         needs: look.needs,
         touches: look.touches,
         reads: look.reads,
+        results: look.results,
         selves: look.selves,
         writes: prints(&look.writes),
         is_loader: look.is_loader,
@@ -451,6 +486,9 @@ struct Look<'t> {
     needs: Vec<Need>,
     touches: Vec<(usize, Path, Act)>,
     reads: Vec<(usize, Path)>,
+    results: Vec<(usize, Path)>,
+    /// The call that is a statement of its own, so nobody wants what it gives.
+    only_done: Option<&'t Expr>,
     writes: HashSet<Name>,
     is_loader: bool,
     is_wild: bool,
@@ -475,6 +513,8 @@ impl<'t> Look<'t> {
             needs: Vec::new(),
             touches: Vec::new(),
             reads: Vec::new(),
+            results: Vec::new(),
+            only_done: None,
             writes: HashSet::new(),
             is_loader: false,
             is_wild: false,
@@ -600,6 +640,10 @@ impl<'t> Look<'t> {
                 self.block(body, false);
             }
             StatKind::Do(body) => self.block(body, is_top),
+            StatKind::Call(expr) => {
+                self.only_done = Some(expr);
+                self.value(expr, How::Reads);
+            }
             StatKind::Return(values) => {
                 for value in values {
                     match self.own {
@@ -651,7 +695,7 @@ impl<'t> Look<'t> {
 
     /// A value that the module gives. What others have too, such as a variable, can still be a number or a text.
     fn node(&mut self, value: &'t Expr, depth: usize) -> Node<'t> {
-        match &value.ungrouped().kind {
+        match &unfrozen(value).kind {
             ExprKind::Table(items) if items.len() <= MANY && depth < DEEP => {
                 let (mut fields, mut is_whole, mut count) = (Vec::<(Name, u32, Node)>::new(), true, 0.0);
                 let mut has_own = false;
@@ -688,7 +732,7 @@ impl<'t> Look<'t> {
                     }
                     fields.clear();
                 }
-                Node::Table(fields, is_whole, value.span.start)
+                Node::Table(fields, is_whole, value.span.start, is_frozen(value))
             }
             ExprKind::Function(func) => {
                 self.block(&func.body, false);
@@ -871,7 +915,16 @@ impl<'t> Look<'t> {
                     }
                 }
             }
-            ExprKind::Call(call) => self.call(call, how),
+            ExprKind::Call(call) => {
+                let is_only_done = self.only_done.take().is_some_and(|only_done| std::ptr::eq(only_done, expr));
+                // "Tools(1)" is wrong for a module that gives a table, whatever becomes of the result.
+                let is_whole =
+                    matches!(call.func.kind, ExprKind::Local(_) | ExprKind::Call(_)) && call.method.is_none();
+                if !is_only_done || is_whole {
+                    self.asks(call);
+                }
+                self.call(call, how);
+            }
             ExprKind::Global(name) if &**name == "require" => {
                 // "pcall(require, module)": whoever has it can load anything.
                 self.is_loader |= how == How::Leaks;
@@ -881,6 +934,15 @@ impl<'t> Look<'t> {
                     self.value(inner, How::Reads);
                 }
             }),
+        }
+    }
+
+    /// A call whose result somebody wants.
+    fn asks(&mut self, call: &'t Call) {
+        let Some((Root::Need(need), mut path)) = self.chain(&call.func) else { return };
+        path.extend(call.method.as_ref().map(|(name, _)| Some(Name::Text((&**name).into()))));
+        if !self.results.iter().any(|(other, same)| *other == need && *same == path) {
+            self.results.push((need, path));
         }
     }
 
@@ -980,7 +1042,7 @@ impl<'t> Node<'t> {
     }
 
     fn put(&mut self, path: &[Option<Name>], at: u32, node: Self) {
-        let Self::Table(fields, is_whole, _) = self else { return };
+        let Self::Table(fields, is_whole, ..) = self else { return };
         match path {
             [] => *self = Self::Open,
             [Some(name)] => match fields.iter().position(|(other, ..)| other == name) {
@@ -1055,12 +1117,12 @@ impl<'t> Make<'t> {
             Node::Function(function) => self.function(function.id),
             Node::Module(need) => Gift::Module(*need),
             Node::Own | Node::Open => Gift::ANYTHING,
-            Node::Table(fields, is_whole, at) => {
+            Node::Table(fields, is_whole, at, is_frozen) => {
                 let fields = fields
                     .iter()
                     .map(|(name, at, node)| (name.clone(), Field { gift: self.gift(node), place: self.place(*at) }));
                 let fields = fields.collect();
-                Gift::Table(Gifts::new(fields, !is_whole, self.place(*at)).into())
+                Gift::Table(Gifts::new(fields, !is_whole, self.place(*at)).frozen(*is_frozen).into())
             }
         }
     }
@@ -1090,12 +1152,19 @@ impl<'t> Make<'t> {
             What::Function(id) if value.is(FUNCTION) => self.function(*id as usize),
             What::Import(import) if value.is(TABLE) => Gift::Table(import.gifts.clone()),
             What::Foreign(foreign) if value.is(FUNCTION) => Gift::Function(foreign.snippet.clone()),
+            What::Gives(kinds) if value.is(FUNCTION) => Gift::Gives(*kinds),
             _ => Gift::Some(value.kinds),
         }
     }
 
     fn function(&mut self, id: FunctionId) -> Gift {
-        self.snippet(id).map_or(Gift::Some(FUNCTION), |snippet| Gift::Function(snippet.into()))
+        if let Some(snippet) = self.snippet(id) {
+            return Gift::Function(snippet.into());
+        }
+        match self.flow.results(id) {
+            [ANY, ANY, ANY, ANY] => Gift::Some(FUNCTION),
+            kinds => Gift::Gives(kinds),
+        }
     }
 
     /// Cuts out a function, if it is one that a closed room would run.
@@ -1217,6 +1286,6 @@ fn is_constant(gift: &Gift) -> bool {
         Gift::Some(kinds) => matches!(*kinds, NIL | TRUE | FALSE),
         Gift::Number(_) | Gift::Text(_) => true,
         Gift::Table(gifts) => !gifts.is_open && gifts.fields.iter().all(|(_, field)| is_constant(&field.gift)),
-        Gift::Function(_) | Gift::Module(_) => false,
+        Gift::Function(_) | Gift::Gives(_) | Gift::Module(_) => false,
     }
 }

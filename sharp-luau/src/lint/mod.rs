@@ -40,7 +40,7 @@ pub const RULES: &[(&str, &str)] = &[
     ("CallbackResult", "a function is called where it should be passed on"),
     ("FailingCall", "a call that always stops with an error, which our interpreter found by trying it"),
     ("MethodCall", "`.` and `:` are mixed up"),
-    ("InfiniteLoop", "a loop that never waits nor ends"),
+    ("InfiniteLoop", "a loop that never waits nor ends, or a function that only calls itself"),
     ("UninitializedLocal", "a variable that never gets a value"),
     ("AlwaysTrue", "a condition that does not depend on what it compares"),
     ("ImpossibleCondition", "a condition that can't be met, because of what holds on every path to it"),
@@ -679,6 +679,11 @@ impl<'a> Linter<'a> {
                 self.facts[*var] = self.function_facts(*var, func);
                 self.declare(*var);
                 self.function(func);
+                if !self.ast.locals[*var].assigned() {
+                    self.starts_with_itself(func, &|call| {
+                        call.method.is_none() && matches!(call.func.kind, ExprKind::Local(id) if id == *var)
+                    });
+                }
                 let local = &self.ast.locals[*var];
                 if local.reads.is_empty() && !local.is_exported && !local.name.starts_with('_') {
                     let message = format!("The function '{}' is never used; name it '_{0}' to silence", local.name);
@@ -688,6 +693,7 @@ impl<'a> Linter<'a> {
             StatKind::Function { target, func } => {
                 self.target(target);
                 self.function(func);
+                self.calls_itself(target, func);
             }
             StatKind::Assign { targets, values } => {
                 values.iter().for_each(|value| self.expr(value));
@@ -1004,6 +1010,45 @@ impl<'a> Linter<'a> {
         if loops::kind(paths, one, &acts) == Kind::Freezes {
             let message = "This loop never waits or ends, so the game freezes here; add task.wait() inside";
             self.error("InfiniteLoop", Span { start: stat.span.start, end: stat.span.start + 5 }, message);
+        }
+    }
+
+    /// Reports `function a.b()` if the first thing it does is to call `a.b` again.
+    fn calls_itself(&mut self, target: &Expr, func: &Function) {
+        match &target.kind {
+            ExprKind::Global(name) if self.global_functions.contains_key(name) => {
+                self.starts_with_itself(func, &|call| call.method.is_none() && infer::same(&call.func, target));
+            }
+            ExprKind::Field(object, name, _) => {
+                let ExprKind::Local(id) = object.kind else { return };
+                // Another function may take its place later.
+                if self.ast.locals[id].assigned() || !self.methods.contains_key(&(id, name.clone())) {
+                    return;
+                }
+                self.starts_with_itself(func, &|call| match &call.method {
+                    Some((method, _)) => method == name && infer::same(&call.func, object),
+                    None => infer::same(&call.func, target),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    fn starts_with_itself(&mut self, func: &Function, is_itself: &dyn Fn(&Call) -> bool) {
+        let first = match func.body.stats.first().map(|stat| &stat.kind) {
+            Some(StatKind::Call(call)) => call,
+            Some(StatKind::Return(values)) if !values.is_empty() => &values[0],
+            _ => return,
+        };
+        let ExprKind::Call(call) = &first.ungrouped().kind else { return };
+        // Something among the values can wait or stop it.
+        let mut can_stop = false;
+        for value in &call.args {
+            value.walk(&mut |expr| can_stop |= matches!(expr.kind, ExprKind::Call(_)));
+        }
+        if is_itself(call) && !can_stop {
+            let message = "This function calls itself before it does anything else, so it never ends and always fails";
+            self.error("InfiniteLoop", first.span, message);
         }
     }
 

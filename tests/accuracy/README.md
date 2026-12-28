@@ -144,3 +144,21 @@ scripts that couldn't start, and 6 of 13 lines that always fail. After the measu
 corrected, so these projects are not new any more. The other four: a function of another module that is called at once
 instead of handed on, a buffer where a number belongs, a list of another module read by a wrong name, and a wrong name in a script
 that had a second mistake and couldn't start.
+
+The second one went through 16,280 commits of 433 other projects. 14 corrections in 11 projects counted, and 6 were found (43%, likely 21 to 67%):
+6 of 7 scripts that couldn't start, and none of 7 lines that always fail. Four of those scripts belong to one project. The version before
+the work of that day and the one after it found the same. Two of the missed ones were corrected afterwards: a function that only calls itself, and a web request with `url` instead of
+`Url`. Still missed: a "." for a ":" on something that anybody can hand in, a wrapped function of Roblox called with too little, a method for a table that is made
+further down, a name that no script sets (only `sharp-luau check` can tell), another such name given to a function, and an invisible sign at the
+start of a file.
+
+## Mistakes that are put in on purpose
+
+Two programs make mistakes themselves, so that nobody has to judge them. What is wrong is known before the checker runs:
+
+- `pairs.mjs` makes small games of 24 kinds, each once right and once with one mistake. Official Luau runs both first. Only pairs where the
+  right one runs through and the wrong one stops at the expected line count. A warning in a right one fails the test.
+- `planted.mjs` puts a mistake at a known place of the open public projects, such as a misspelled function. Nothing of them is run.
+
+Both say how much of those kinds of mistakes is found. They say nothing about how often real games have them, so they are kept apart from
+the numbers above.
