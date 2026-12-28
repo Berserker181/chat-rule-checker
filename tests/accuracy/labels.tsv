@@ -7,6 +7,8 @@
 #   cause of a false alarm: check not seen, name guess, wrong side, wrong module, value replaced, library or other
 #   note
 # A label only counts for findings that somebody has seen: those are in judged.tsv.
+minigolf	ignored-load-error	Arcade.ServerScriptService.datastoreModule:44	right		after a failed load the player starts from the beginning, which is saved
+minigolf	ignored-load-error	*	unsure		the same script as in Arcade, which would count one thing again and again
 minigolf	failing-line	Grass.StarterPlayer.StarterPlayerScripts.spinParts:1	right		IsLoaded() gives true or false, and neither has Wait
 cat-cafe-rng	unfiltered-text	src.server.GameService:923	wrong	other	the text only goes back to the player who sent it
 cat-cafe-rng	failing-line	src.visual.CatModels:884	right		buildCat(b) is called without its second value
@@ -27,6 +29,8 @@ barish-bash	unfiltered-text	src.server.ShopService:*	wrong	check not seen	only a
 bocchi-upgrade-tree	unheard-remote	*	right		no script listens to DamageEvent
 karma	broken-script	*	right		the first loop of startFolder is never closed
 karma	unfiltered-text	*	wrong	check not seen	only a dialogue that the server waits for comes through
+paintball-insanity	failing-line	tools.check-client-ui:297	wrong	other	a test for another program, which puts its own events in the place of the real ones
+paintball-insanity	failing-line	tools.check-client-ui:*	unsure		the same as line 297, which would count one thing again and again
 paintball-insanity	unfiltered-text	*	wrong	check not seen	only names that the game has come through: maps, items, drills
 ability-codex	feb-2027	src.server.specs.Gerson:28	wrong	other	the joint of the game's own hammer, which stays
 hotshot	feb-2027	src.ReplicatedStorage.Modules.Utils.Scaler:36	unsure		nothing says which models it is for
@@ -49,6 +53,8 @@ worldsmith	broken-script	*	right		a template that a tool fills in: Roblox can no
 worldsmith	failing-line	grammar.templates.footer:*	wrong	other	a tool puts this text behind another that sets the name
 ability-codex	dead-branch	*	right		nothing gives this variable another value
 hotshot	dead-branch	*	right		the function always gives false
+jojo-stand-legacy	ignored-load-error	src.server.Objectives.OneVsOneModule:197	right		after a failed load it saves 0 wins
+jojo-stand-legacy	ignored-load-error	src.server.Objectives.TimePlayedModule:67	wrong	other	only gives the number back, nothing saves it
 jojo-stand-legacy	feb-2027	src.clientchar.Ragdoll:10	right		every joint of the avatar
 jojo-stand-legacy	feb-2027	*	wrong	other	the game's own joint, which stays a Motor6D
 jojo-stand-legacy	free-item	*	right		takes an item of any other player, who isn't asked
@@ -59,6 +65,9 @@ survivor-core	unfiltered-text	src.systems.Crafting:234	wrong	check not seen	only
 survivor-core	unfiltered-text	src.systems.Inventory:929	wrong	check not seen	only an item that exists comes through
 survivor-core	client-delete	src.systems.Harvesting:303	wrong	check not seen	only a tagged object in reach comes through
 calama-tycoon	failing-line	src.server.TycoonSetup:179	wrong	check not seen	only runs when it is not nil
+calama-tycoon	failing-line	src.server.TerrainGen:10	right		Enum.Material has no Gravel
+calama-tycoon	failing-line	src.server.TerrainGen:43	right		a Sky has no SunVelocity
+calama-tycoon	failing-line	src.server.TycoonSetup:267	right		Enum.Material has no Gravel
 calama-tycoon	failing-line	*	right		used above its own line
 imperium	unfiltered-text	src.ServerScriptService.Game.Start:235	wrong	check not seen	only House or Hotel come through
 imperium	unfiltered-text	src.ServerScriptService.Game.Start:347	wrong	other	the name of the server's own asset
@@ -70,6 +79,7 @@ maze-world	failing-line	note~'Game'	wrong	library	an old spelling that still wor
 nostalgia-zone	failing-line	note~'Game'	wrong	library	an old spelling that still works
 nostalgia-zone	failing-line	note~'Spawn'	wrong	library	an old spelling that still works
 nostalgia-zone	failing-line	Client.Camera.Popper:84	wrong	check not seen	only runs when it is not nil
+simple-game	ignored-load-error	*	right		after a failed load the player has 0 coins, which are saved
 simple-game	no-shutdown-save	*	right		nothing saves when the server closes
 maze-world	client-amount	*	wrong	name guess	a number for statistics, not money
 maze-world	hidden-code	~require(4664437268)	right		loads something from outside the game
@@ -147,6 +157,8 @@ adonis	failing-line	~make_assets_	right		no such function
 bytenet	failing-line	*	unsure		nothing in the files sets these names; maybe a build step does
 minershaven	failing-line	src.ServerScriptService.PlayerDataGuardian.DataLib:163	right		"or" where "and" was meant: it only comes to Player.Parent if there is no Player
 minershaven	failing-line	*	right		adds two texts with +
+nevermore	failing-line	src.camera.src.Client.Effects.TrackCamera:96	right		asks a Humanoid for GetPrimaryPartCFrame, which only a Model has
+nevermore	missing-function	src.mouseovermixin.src.Client.MouseOverMixin:*	right		ButtonUtils has no such function, the mixin itself has it
 nevermore	failing-line	note~calling it fails	right		a template that a tool fills in: Roblox can not run it as it is
 nevermore	failing-line	src.adorneedata.src.Shared.AdorneeData:323	right		inside "if valueObject == nil", so it sets a value on nothing
 nevermore	failing-line	*	wrong	check not seen	a test that wants the error
@@ -175,3 +187,4 @@ trash-rpg	unheard-remote	*	wrong	other	the table says blockEnd = Remotes.get("Bl
 *	unclear-names	~setfenv(1	unsure		the names in this script come from somewhere else, here openly
 *	unclear-names	~getfenv	wrong	library	uses plain names, or gives a function its names
 *	unclear-names	~setfenv	wrong	library	gives another function its names
+inflate-every-second	ignored-load-error	*	right		after a failed load the player starts from the beginning, which is saved
