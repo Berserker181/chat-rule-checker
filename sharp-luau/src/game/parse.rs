@@ -1924,6 +1924,77 @@ impl<'a> Parsed<'a> {
         !(func.first..=index).any(|at| self.code(at) == "=" && self.code(at + 1) == "true")
     }
 
+    /// The lines of a function that only its first call comes to, by a variable from further out that says so:
+    /// "if started then return end started = true ..." and "if not started then started = true ... end".
+    fn once_in(&self, func: &Func) -> Vec<(u32, u32)> {
+        let is_outer = |name: Name| {
+            let is_declared = |at: At| self.name(at) == name && matches!(self.code(at - 1), "local" | ",");
+            func.has_param(name).is_none()
+                && !(func.first..=func.last).any(|at| {
+                    is_declared(at) && {
+                        let mut first = at;
+                        while self.code(first - 1) == "," && self.is_name(first - 2) {
+                            first -= 2;
+                        }
+                        self.code(first - 1) == "local"
+                    }
+                })
+        };
+        let mut found = Vec::new();
+        for index in func.first..func.last {
+            if self.code(index) != "if" || !self.is_name(index) || !self.starts_statement(index) {
+                continue;
+            }
+            // Not in a function inside this one.
+            if self.enclosing(index).is_none_or(|inner| inner.start != func.start) {
+                continue;
+            }
+            let is_not = self.code(index + 1) == "not";
+            let at = index + 1 + At::from(is_not);
+            if !self.is_name(at) || self.is_part(at) {
+                continue;
+            }
+            // Is it still empty (true), or is it there already (false)?
+            let (is_empty, then) = match (self.code(at + 1), self.code(at + 2)) {
+                ("then", _) => (is_not, at + 1),
+                ("==", "nil" | "false") if !is_not => (true, at + 3),
+                ("~=", "nil" | "false") | ("==", "true") if !is_not => (false, at + 3),
+                _ => continue,
+            };
+            if self.code(then) != "then" {
+                continue;
+            }
+            // "local self = driver if self == nil then self = Live.new() driver = self end"
+            let mut flag = self.name(at);
+            if !is_outer(flag) {
+                let is_made =
+                    |at: &At| self.name(*at) == flag && self.code(at - 1) == "local" && self.code(at + 1) == "=";
+                let made = (func.first..index).find(is_made).and_then(|at| self.first_value(at + 2, index));
+                let from = made.filter(|value| value.first == value.last && self.is_name(value.first));
+                let Some(from) = from.map(|value| self.name(value.first)).filter(|from| is_outer(*from)) else {
+                    continue;
+                };
+                flag = from;
+            }
+            let end = self.end_of(index);
+            let is_set = |first: At, last: At| {
+                (first..=last).any(|at| {
+                    self.name(at) == flag
+                        && self.is_name(at)
+                        && !self.is_part(at)
+                        && self.code(at + 1) == "="
+                        && !matches!(self.code(at + 2), "nil" | "false")
+                })
+            };
+            if is_empty && is_set(then, end) {
+                found.push((self.line(index), self.line(end)));
+            } else if !is_empty && self.code(then + 1) == "return" && is_set(end, func.last) {
+                found.push((self.line(end) + 1, self.line(func.last)));
+            }
+        }
+        found
+    }
+
     /// "last[player] = os.clock()", and nothing in this function reads "last".
     fn only_notes_time(&self, func: &Func, clock: At) -> bool {
         let first = self.path_start(clock);
@@ -1960,6 +2031,7 @@ impl<'a> Parsed<'a> {
         for (number, func) in self.real_functions().iter().enumerate() {
             let mut record = std::mem::take(&mut file.records[number]);
             let mut pauses_from = func.first;
+            record.once = self.once_in(func);
             for index in func.first..=func.last {
                 if !self.is_name(index) {
                     continue;

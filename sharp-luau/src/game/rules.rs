@@ -13,7 +13,7 @@ pub enum Label {
     Check,
     Soon,
     Later,
-    /// Only a hint: in public projects, the rules with this label were wrong more often than right.
+    /// Only a hint: in public projects, the rules with this label were wrong too often to be sure of them.
     Maybe,
     /// Only shown to somebody who asked for it. Nobody has judged enough of these to promise how often they are right.
     Tidy,
@@ -110,7 +110,7 @@ pub fn later_todo(name: &str) -> &'static str {
 
 /// Is this about code that hides? That has two labels, because some of the checks only say "Maybe".
 pub fn is_about_hiding(rule: &str, label: &str) -> bool {
-    label == Label::Hidden.name() || matches!(rule, "scrambled-code" | "unclear-names")
+    label == Label::Hidden.name() || matches!(rule, "scrambled-code" | "unclear-names" | "off-screen-code")
 }
 
 pub const RULES: &[Rule] = &[
@@ -139,7 +139,7 @@ pub const RULES: &[Rule] = &[
         sure: Certainty::Likely,
         since: "0.1.0",
         on: true,
-        label: Label::Hack,
+        label: Label::Maybe,
         title: "The player decides the amount",
         why: "The amount comes from the player's device. A hacker can change it and give themselves any amount they like.",
         todo: "Let the server decide the amount. For example, have the player send the item's name, then look up its price on the server. If the player must send a number, check that it's between sensible limits and that math.isfinite(number) is true.",
@@ -149,7 +149,7 @@ pub const RULES: &[Rule] = &[
         sure: Certainty::Look,
         since: "0.1.0",
         on: true,
-        label: Label::Hack,
+        label: Label::Maybe,
         title: "Players can delete anything in your game",
         why: "The player's device chooses what gets deleted, and nothing here checks that it's theirs. A hacker can use this to wipe your whole map.",
         todo: "Before deleting, check that the object belongs to the player. For example, use IsDescendantOf with that player's own plot.",
@@ -179,7 +179,7 @@ pub const RULES: &[Rule] = &[
         sure: Certainty::Look,
         since: "0.1.0",
         on: true,
-        label: Label::Hidden,
+        label: Label::Maybe,
         title: "Code pushed out of sight",
         why: "There's a very long empty gap before this code, so you wouldn't see it unless you scrolled a long way. Harmful scripts hide this way.",
         todo: "Scroll across or down to read it. If you didn't write it, remove the script.",
@@ -219,7 +219,7 @@ pub const RULES: &[Rule] = &[
         sure: Certainty::Likely,
         since: "0.1.0",
         on: true,
-        label: Label::Hack,
+        label: Label::Maybe,
         title: "Players may be able to take any item",
         why: "The player's device chooses which item to get, and no price or ownership check was found. A hacker can take everything.",
         todo: "On the server, check that the player paid for the item or owns it before giving it.",
@@ -289,7 +289,7 @@ pub const RULES: &[Rule] = &[
         sure: Certainty::Likely,
         since: "0.1.0",
         on: true,
-        label: Label::Bug,
+        label: Label::Maybe,
         title: "Nothing listens to this message",
         why: "This sends a message to the server, but no script was found that receives it, so nothing will happen.",
         todo: "Check the remote's name, or add OnServerEvent (or OnServerInvoke) for it in a server Script.",
@@ -319,7 +319,7 @@ pub const RULES: &[Rule] = &[
         sure: Certainty::Likely,
         since: "0.1.0",
         on: true,
-        label: Label::Bug,
+        label: Label::Maybe,
         title: "A failed load looks like a new player",
         why: "This code never checks whether loading worked. If Roblox's save system fails, the player starts from zero, and saving then wipes their real progress.",
         todo: "Check the first value pcall gives you. If it's false, try again or kick the player, and don't save their data.",
@@ -389,7 +389,7 @@ pub const RULES: &[Rule] = &[
         sure: Certainty::Likely,
         since: "0.1.0",
         on: true,
-        label: Label::Check,
+        label: Label::Maybe,
         title: "No one-minute limit found",
         why: "Signs, pet names and other typed text may only change once a minute per player. This code filters the text, but no time limit was found.",
         todo: "Make the server ignore a player's new text until 60 seconds have passed.",
@@ -459,7 +459,7 @@ pub const RULES: &[Rule] = &[
         sure: Certainty::Likely,
         since: "0.1.0",
         on: true,
-        label: Label::Soon,
+        label: Label::Maybe,
         title: "May break when avatars change",
         why: "On February 18, 2027, all R15 avatars switch from Motor6D joints to AnimationConstraint joints. Code that looks for Motor6D won't find them, and changing C0 or C1 on them gives an error.",
         todo: "Look for AnimationConstraint too, and move joints with Transform instead of C0. R6 avatars and your own saved rigs don't change.",

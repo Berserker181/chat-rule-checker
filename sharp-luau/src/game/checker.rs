@@ -770,6 +770,11 @@ impl<'a> Checking<'_, 'a> {
             }
             let (mut at, mut is_network) = (index - 2, false);
             while p.is_name(at) {
+                // remoteEvent.OnClientEvent:Connect(function(player, news) ... end) hears the server.
+                if matches!(p.code(at), "OnClientEvent" | "OnClientInvoke") {
+                    is_network = false;
+                    break;
+                }
                 let name = p.code(at).to_ascii_lowercase();
                 is_network = is_network
                     || name == "client"

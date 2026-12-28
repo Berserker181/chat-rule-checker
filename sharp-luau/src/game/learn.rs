@@ -273,7 +273,15 @@ impl<'a> Guards<'a> {
                 // A helper such as retry(3, function() ... end), here or in another script.
                 // Or: task.spawn(retry, 3, function() ... end)
                 let is_handed = matches!(name, "spawn" | "defer") && p.is_name(index + 2) && p.code(index + 3) == ",";
-                let call = if is_handed { p.reference_to(index + 2) } else { p.call_at(index) };
+                // local Try = Tools.Try
+                let taken = p.assigned.get(p.name(index)).filter(|value| {
+                    !p.is_part(index) && value.last > value.first && p.path_start(value.last) == value.first
+                });
+                let call = match taken {
+                    Some(value) => p.reference_to(value.last),
+                    None if is_handed => p.reference_to(index + 2),
+                    None => p.call_at(index),
+                };
                 let found = world.candidates(&call, OWN);
                 let guards = |id: &Id| world.record(*id).own & facts::GUARDS != 0;
                 if !found.exact || !found.first().is_some_and(guards) {

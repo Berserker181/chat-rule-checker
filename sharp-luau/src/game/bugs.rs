@@ -258,7 +258,8 @@ impl<'a> Checking<'_, 'a> {
                     found.first().copied().filter(|_| found.len() == 1)
                 }
             };
-            let way = start.and_then(|id| world.way_to(id, |record| record.save_line, true, &mut Set::default()));
+            let way =
+                start.and_then(|id| world.way_to(id, |record| record.save_line, true, false, &mut Set::default()));
             let Some(way) = way else { continue };
             let line = match handler {
                 Handler::Here(func) => p.functions[func].line,
@@ -522,7 +523,7 @@ impl<'a> Checking<'_, 'a> {
             if !found.exact || found.len() != 1 {
                 continue;
             }
-            let way = world.way_to(found[0], |record| record.stack_line, false, &mut Set::default());
+            let way = world.way_to(found[0], |record| record.stack_line, false, true, &mut Set::default());
             let Some(mut way) = way else { continue };
             let is_elsewhere = way[0].file != OWN && world.head(way[0].file).module != self.file.module;
             self.notes(&way);

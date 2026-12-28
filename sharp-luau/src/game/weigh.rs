@@ -142,7 +142,7 @@ weigh!(Pass<'_> { call, checks, through, fields, cleaned, proven } argument, par
 weigh!(Store<'_> { key, checks, through, fields, proven } key_param, param, harm, line, unsure);
 weigh!(Reader<'_> { through, does, proven } line);
 weigh!(Back<'_> { stored, parts } text, amount, done);
-weigh!(Record<'_> { params, calls, ends, passes, stores, registers, weak_close, weak_paid, back, accepts, typed }
+weigh!(Record<'_> { params, calls, once, ends, passes, stores, registers, weak_close, weak_paid, back, accepts, typed }
     name, owner, line, method, rest, own, leak_line, stack_line, raw_line, save_line, slice, gives, returns, makes);
 weigh!(File<'_> { records, siblings, twins, requires, extends, cleans, listeners, readers }
     module, number, script, reduces, watches, whole, hears_players, limited, side);

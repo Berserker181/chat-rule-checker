@@ -135,6 +135,7 @@ impl Hash for Record<'_> {
             registers,
             leak_line,
             stack_line,
+            once: _, // Only which calls are in it counts.
             raw_line,
             save_line,
             weak_close,
@@ -149,6 +150,7 @@ impl Hash for Record<'_> {
         } = self;
         (name, owner, params, method, rest, own).hash(state);
         (calls, ends, passes, stores, registers).hash(state);
+        calls.iter().map(|call| self.is_once(call.line)).collect::<Vec<_>>().hash(state);
         [leak_line, stack_line, raw_line, save_line].map(|line| line.is_some()).hash(state);
         (weak_close, weak_paid, slice, back, gives, accepts, returns, makes, typed).hash(state);
     }

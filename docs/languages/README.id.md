@@ -99,7 +99,7 @@ Cari, saring, dan simpan pencarianmu. Daftarnya diperbarui sendiri selagi kamu b
 | **Check this** | Mungkin masalah. Kamu perlu melihatnya |
 | **February 2027** | Bisa rusak saat Roblox mengubah avatar R15 pada 18 Februari 2027 |
 | **May 2027** | Roblox mencantumkannya sebagai tidak didukung di sistem chat baru |
-| **Maybe** | Hanya petunjuk. Di proyek publik, pemeriksaan ini lebih sering salah daripada benar |
+| **Maybe** | Hanya petunjuk. Di proyek publik, pemeriksaan ini terlalu sering salah |
 
 </details>
 

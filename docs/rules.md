@@ -190,7 +190,7 @@ It reads the files and nothing else: it changes nothing and sends nothing. `sett
 
 Only what is in the files can be checked. Things that are only in Studio, such as the parts of your map, are missing, and the report says what it couldn't see.
 
-This is an example for GitHub Actions. It checks each push, writes the result on the page of the run, and fails if there is something with the label "Hackable" or "Hidden code". Nothing is uploaded, but whoever can see your repository can see the result.
+This is an example for GitHub Actions. It checks each push, writes the result on the page of the run, and fails if there is something with the label "Hackable" or "Hidden code". Some checks for hackable code only say "Maybe", such as "The player decides the amount", because they were wrong too often in public projects. Add `--fail-on Maybe` if you want to look at each of them. Nothing is uploaded, but whoever can see your repository can see the result.
 
 ```yaml
 name: Check the game

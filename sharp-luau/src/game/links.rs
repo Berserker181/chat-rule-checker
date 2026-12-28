@@ -307,13 +307,18 @@ fn fires_at<'a>(p: &Parsed<'a>, index: At) -> Option<&'a str> {
         None
     }
 }
-/// Does this script give the field another name than the remote has, as in "{ open = Remotes.get("OpenRequest") }"?
+/// Does this script give the field another name than the remote has, as in "{ open = Remotes.get("OpenRequest") }" and
+/// "self.buyRemote = Remotes.Buy"?
 fn is_called_otherwise(p: &Parsed, field: &str) -> bool {
     let gives = |at: At| p.code(at) == field && p.code(at + 1) == "=" && p.kind(at) != Some(Kind::Text);
     let another = |at: At| {
         let is_same_line = |other: &At| p.line(*other) == p.line(at) && !matches!(p.code(*other), "," | ";");
         let texts = (at + 2..=p.size()).take_while(is_same_line).filter_map(|other| p.text(other));
-        texts.last().is_some_and(|text| text != field)
+        let is_other_path = || {
+            let value = p.first_value(at + 2, p.size()).filter(|value| p.path_start(value.last) == value.first);
+            value.and_then(|value| p.name_ending(value.last)).is_some_and(|name| name != field && name != "nil")
+        };
+        texts.last().map_or_else(is_other_path, |text| text != field)
     };
     (1..p.size()).any(|at| gives(at) && another(at))
 }

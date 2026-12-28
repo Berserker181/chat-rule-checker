@@ -99,7 +99,7 @@ Suche, filtere und speichere deine Suchen. Die Liste aktualisiert sich von selbs
 | **Check this** | Könnte ein Problem sein. Du musst nachsehen |
 | **February 2027** | Kann kaputtgehen, wenn Roblox am 18. Februar 2027 die R15-Avatare ändert |
 | **May 2027** | Laut Roblox im neuen Chat-System nicht unterstützt |
-| **Maybe** | Nur ein Hinweis. In öffentlichen Projekten lagen diese Prüfungen öfter falsch als richtig |
+| **Maybe** | Nur ein Hinweis. In öffentlichen Projekten lagen diese Prüfungen zu oft falsch |
 
 </details>
 

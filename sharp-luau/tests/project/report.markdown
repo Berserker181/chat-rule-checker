@@ -6,10 +6,10 @@
 
 ## Hackable
 
-**The player decides the amount** (likely)  
-The amount comes from the player's device. A hacker can change it and give themselves any amount they like. Let the server decide the amount. For example, have the player send the item's name, then look up its price on the server. If the player must send a number, check that it's between sensible limits and that math.isfinite\(number\) is true.
+**Players may be able to hit anyone, anywhere** (likely)  
+The player's device chooses who gets hurt, and no distance check was found. A hacker can hit everyone in the server at once. On the server, check that the target is close enough and that the player isn't attacking too fast.
 
-- `game/src/server/Shop.server.luau:5`: `player.leaderstats.Coins.Value += amount`
+- `game/src/server/Shop.server.luau:5`: `target.Humanoid:TakeDamage(10)`
 
 ## Maybe
 

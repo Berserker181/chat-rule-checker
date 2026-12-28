@@ -133,6 +133,11 @@ regressions/nil-on-every-path	failing-line	ServerScriptService.WrongWay:4	stats.
 regressions/nil-on-every-path	failing-line	ServerScriptService.OrInstead:3	if character ~= nil or character.Parent ~= workspace then
 regressions/nil-on-every-path	failing-line	ServerScriptService.TooEarly:2	print(round.Name)
 regressions/nil-on-every-path	failing-line	ServerScriptService.EveryBranch:8	door.Transparency = 1
+regressions/ninth-look	unheard-remote	StarterPlayer.StarterPlayerScripts.Menu:16	self.Trade:FireServer(items)
+regressions/ninth-look	client-amount	ServerScriptService.Spins:22	player.leaderstats.Gold.Value -= amount
+regressions/ninth-look	client-amount	ServerScriptService.Spins:26	player.leaderstats.Gold.Value -= amount
+regressions/ninth-look	unprotected-save	ServerScriptService.Orders:13	Store:RemoveAsync(tostring(id))
+regressions/ninth-look	stacking-loop	ServerScriptService.Joining:6	Records.fourth()
 regressions/objects	missing-function	ServerScriptService.Carts:6	cart:take("apple")
 regressions/objects	wrong-call	ServerScriptService.Carts:9	cart.put("apple")
 regressions/objects	missing-function	ServerScriptService.Carts:24	carts[player]:sell("bread")

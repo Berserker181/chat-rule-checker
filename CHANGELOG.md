@@ -16,6 +16,12 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Corrected:** an own function called `loadstring`, as in `function Actions.loadstring()`, is no longer taken for hidden code.
 - **Corrected:** the advice for an unknown name that several of Luau's libraries have, such as `create`, was a different one each time. Now it names them all.
 - **Fewer wrong "February 2027" warnings:** code that already handles the new joints, the parts of a weapon or its handle, and the neck of an R6 avatar are no longer reported.
+- **Eight more checks now only say "Maybe":** the player decides the amount, players can delete anything, players can take any item, avatars that change in February 2027, no one-minute limit, code pushed out of sight, nothing listens to this message, and a failed load that looks like a new player. In three measurements with new public games they were wrong too often. Nothing is hidden: they still say the same, further down in the list.
+- **Corrected:** a remote that a script keeps under another name, as in `self.buyRemote = Events.Buy`, is no longer reported as one that nobody listens to.
+- **Corrected:** an amount that can only be a few fixed numbers, as after `if amount ~= 1 and amount ~= 10 then return end`, no longer counts as decided by the player.
+- **Corrected:** a loop that only the first call starts, as in `if not started then started = true ... end`, is no longer reported as one that piles up.
+- **Corrected:** the checker also sees that a helper has a pcall if a script gives it a name of its own first: `local Try = Tools.Try`.
+- **Corrected:** what the server tells a player's device through `OnClientEvent` no longer counts as something that a player sent.
 
 ## 2.3.0 (December 2026)
 

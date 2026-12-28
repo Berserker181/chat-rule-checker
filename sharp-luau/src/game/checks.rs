@@ -165,8 +165,8 @@ pub fn find_checks<'a>(p: &Parsed<'a>, number: usize, is_option: bool) -> Checke
             _ => false,
         }
     };
-    for (name, index) in only_words(p, func) {
-        all.mark(name, IS_LISTED, index);
+    for (name, bits, index) in only_fixed(p, func) {
+        all.mark(name, bits, index);
     }
     for index in func.first..=func.last {
         let value = p.code(index);
@@ -269,16 +269,17 @@ pub fn find_checks<'a>(p: &Parsed<'a>, number: usize, is_option: bool) -> Checke
     all
 }
 
-/// `if kind ~= "House" and kind ~= "Hotel" then return end`: after that, the text is one of the script's own words.
+/// `if kind ~= "House" and kind ~= "Hotel" then return end`: after that, the text is one of the script's own words. And
+/// `if amount ~= 1 and amount ~= Config.Many then return end` leaves only the script's own numbers.
 /// Only for an "if" that every run of the function comes to, and that ends the function.
-fn only_words<'a>(p: &Parsed<'a>, func: &Func) -> Vec<(Name<'a>, At)> {
+fn only_fixed<'a>(p: &Parsed<'a>, func: &Func) -> Vec<(Name<'a>, Bits, At)> {
     let mut found = Vec::new();
     let mut index = func.first;
     while index < func.last {
         if p.is_name(index) && p.code(index) == "if" && !p.is_part(index) {
-            let then = (index..(index + 40).min(func.last)).find(|at| p.code(*at) == "then");
+            let then = (index..(index + 60).min(func.last)).find(|at| p.code(*at) == "then");
             if let Some(then) = then.filter(|then| matches!(p.code(then + 1), "return" | "error")) {
-                found.extend(refused_unless(p, index + 1, then - 1).map(|name| (name, index)));
+                refused_unless(p, func, index + 1, then - 1, &mut |name, bits| found.push((name, bits, index)));
             }
         }
         let is_block =
@@ -288,8 +289,8 @@ fn only_words<'a>(p: &Parsed<'a>, func: &Func) -> Vec<(Name<'a>, At)> {
     found
 }
 
-/// The name that makes this condition true with any text but some fixed ones.
-fn refused_unless<'a>(p: &Parsed<'a>, first: At, last: At) -> Option<Name<'a>> {
+/// Tells the names that make this condition true with anything but some fixed values.
+fn refused_unless<'a>(p: &Parsed<'a>, func: &Func, first: At, last: At, tell: &mut dyn FnMut(Name<'a>, Bits)) {
     // Each part between "or" is enough on its own to refuse.
     let mut start = first;
     let mut at = first;
@@ -300,30 +301,53 @@ fn refused_unless<'a>(p: &Parsed<'a>, first: At, last: At) -> Option<Name<'a>> {
                 (from, to) = (from + 1, to - 1);
             }
             if (from, to) != (start, at - 1) {
-                if let Some(name) = refused_unless(p, from, to) {
-                    return Some(name);
-                }
-            } else if let Some(name) = is_none_of(p, from, to) {
-                return Some(name);
+                refused_unless(p, func, from, to, tell);
+            } else if let Some(bits) = is_none_of(p, func, from, to) {
+                tell(p.name(from), bits);
             }
             start = at + 1;
         }
         at = if matches!(p.code(at), "(" | "[" | "{") { p.end_of(at).max(at) + 1 } else { at + 1 };
     }
-    None
 }
 
-/// `kind ~= "House" and kind ~= "Hotel"`, and nothing else.
-fn is_none_of<'a>(p: &Parsed<'a>, first: At, last: At) -> Option<Name<'a>> {
+/// What `kind ~= "House" and kind ~= "Hotel"`, and nothing else, checks about the name. Nothing for other conditions.
+fn is_none_of(p: &Parsed, func: &Func, first: At, last: At) -> Option<Bits> {
     let name = p.name(first);
-    let is_right = |at: At| {
-        p.is_name(at)
-            && p.name(at) == name
-            && p.code(at + 1) == "~="
-            && p.text(at + 2).is_some()
-            && (at + 2 == last || p.code(at + 3) == "and")
-    };
-    ((last - first) % 4 == 2 && (first..=last).step_by(4).all(is_right)).then_some(name)
+    let (mut at, mut texts, mut numbers) = (first, 0, 0);
+    loop {
+        if !p.is_name(at) || p.name(at) != name || p.code(at + 1) != "~=" {
+            return None;
+        }
+        at += 2;
+        if p.text(at).is_some() {
+            texts += 1;
+        } else if p.kind(at) == Some(Kind::Number) {
+            numbers += 1;
+        } else {
+            // "Config.MultiSpin" or "MAX_SPINS", but nothing that the player sent.
+            let is_own = p.is_name(at) && func.has_param(p.name(at)).is_none();
+            if !is_own || !p.code(at).starts_with(|letter: char| letter.is_ascii_uppercase()) {
+                return None;
+            }
+            while p.code(at + 1) == "." && p.is_name(at + 2) {
+                at += 2;
+            }
+        }
+        if at == last {
+            break;
+        } else if at > last || p.code(at + 1) != "and" {
+            return None;
+        }
+        at += 2;
+    }
+    // One fixed name alone doesn't say what it is.
+    match (texts, numbers) {
+        (0, 0) => None,
+        (_, 0) => Some(IS_LISTED),
+        (0, _) => Some(HAS_SIGN | HAS_LIMIT),
+        _ => Some(0),
+    }
 }
 
 fn starts_lower_can(name: &str) -> bool {

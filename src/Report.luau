@@ -13,7 +13,7 @@ local LABELS = {
 	{ name = "Check this", count = "to check", meaning = "Might be a problem. You need to look." },
 	{ name = "February 2027", count = "to change by February 2027", meaning = "May break when Roblox changes R15 avatars on February 18, 2027." },
 	{ name = "May 2027", count = "to change by May 2027", meaning = "Roblox lists it as unsupported in the new chat system." },
-	{ name = "Maybe", count = "only maybe a problem", meaning = "Only a hint. In public projects, the checks behind it were wrong more often than right." },
+	{ name = "Maybe", count = "only maybe a problem", meaning = "Only a hint. In public projects, the checks behind it were wrong too often to be sure." },
 	{ name = "Your rule", count = "against your own rules", meaning = "A rule, a limit or a description that you wrote for this game says so. Nothing else is wrong with it." },
 	{ name = "Tidy up", count = "to tidy up", meaning = "No mistake, but the script would be clearer without it. You asked for these in Settings." },
 }

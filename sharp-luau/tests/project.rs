@@ -256,7 +256,7 @@ fn json_as_people_write_it() {
 const GAME: &str = r#"{"name": "G", "tree": {"$className": "DataModel",
     "ReplicatedStorage": {"Give": {"$className": "RemoteEvent"}},
     "ServerScriptService": {"$path": "src"}}}"#;
-const HACK: &str = "local Give = game.ReplicatedStorage.Give\nGive.OnServerEvent:Connect(function(player, amount)\n\tplayer.leaderstats.Coins.Value += amount\nend)\n";
+const HACK: &str = "local Give = game.ReplicatedStorage.Give\nGive.OnServerEvent:Connect(function(player, target)\n\ttarget.Humanoid:TakeDamage(10)\nend)\n";
 
 #[test]
 fn the_command_says_what_is_wrong_and_ends_as_asked() {
@@ -267,7 +267,7 @@ fn the_command_says_what_is_wrong_and_ends_as_asked() {
     let (status, out, err) = folder.run(&["game", "."]);
     assert_eq!((status, &*err), (0, ""), "{out}");
     assert!(out.starts_with("src/My Shop.server.luau:3: Hackable ("), "{out}");
-    assert!(out.contains("    | player.leaderstats.Coins.Value += amount\n"), "{out}");
+    assert!(out.contains("    | target.Humanoid:TakeDamage(10)\n"), "{out}");
     assert!(out.ends_with("1 problem in 2 scripts: 1 Hackable\n"), "{out}");
     // Only what is named makes it fail.
     assert_eq!(folder.run(&["game", "--fail-on", "Bug", "."]).0, 0);
@@ -321,7 +321,7 @@ fn settings_are_used_and_what_they_hide_is_told() {
     assert!(out.contains("Your rule (sure): No spaces"), "{out}");
     assert!(out.contains("Hidden by your settings: Hackable (1 now)\n1 problem in 1 script: 1 Your rule\n"), "{out}");
     // Also what was turned off or ignored in the plugin.
-    folder.put("off.json", r#"{"chatRuleChecker": 1, "off": ["client-amount"]}"#);
+    folder.put("off.json", r#"{"chatRuleChecker": 1, "off": ["client-hit"]}"#);
     let (_, out, _) = folder.run(&["game", "--settings", "off.json", "."]);
     assert_eq!(out, "Hidden by your settings: Rules that you turned off everywhere (1 now)\n0 problems in 1 script\n");
 }

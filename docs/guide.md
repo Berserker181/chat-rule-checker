@@ -72,7 +72,7 @@ function ShopService.reward(player, amount)
 end
 ```
 
-> **Hackable: The player decides the amount**<br>
+> **Maybe: The player decides the amount**<br>
 > The amount comes from the player's device. A hacker can change it and give themselves any amount they like.<br>
 > **What to do:** Let the server decide the amount. For example, have the player send the item's name, then look up its price on the server.
 

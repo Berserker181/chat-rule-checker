@@ -85,7 +85,7 @@ fn files_of_older_versions_can_be_read() {
     assert_eq!(words, wanted);
 }
 
-const HACK: &str = "script.Buy.OnServerEvent:Connect(function(player, amount)\n\tplayer.leaderstats.Coins.Value += amount\nend)\nlocal n = nil\nprint(n.x)";
+const HACK: &str = "script.Buy.OnServerEvent:Connect(function(player, target)\n\ttarget.Humanoid:TakeDamage(10)\nend)\nlocal n = nil\nprint(n.x)";
 
 fn game() -> Game {
     Game::new(&[
@@ -115,10 +115,7 @@ fn without_settings_nothing_is_different() {
     let game = game();
     let usual = game.check(None);
     assert_eq!(usual.get("own"), None);
-    assert_eq!(
-        shown(&usual),
-        ["Main client-amount ", "Main failing-line ", "Copy client-amount ", "Copy failing-line "]
-    );
+    assert_eq!(shown(&usual), ["Main client-hit ", "Main failing-line ", "Copy client-hit ", "Copy failing-line "]);
     // Not even with some that don't change anything.
     let with = game.with("{}");
     assert_eq!(with.get("findings").expect("a list").to_string(), usual.get("findings").expect("a list").to_string());
@@ -131,9 +128,9 @@ fn without_settings_nothing_is_different() {
 fn choices_hide_and_order_and_the_last_one_wins() {
     let game = game();
     let places = r#"{"rules": [{"in": "ServerScriptService.Copy", "show": false}]}"#;
-    assert_eq!(shown(&game.with(places)), ["Main client-amount ", "Main failing-line "]);
+    assert_eq!(shown(&game.with(places)), ["Main client-hit ", "Main failing-line "]);
     let back = r#"{"rules": [{"in": "ServerScriptService.Copy", "show": false}, {"rule": "failing-line", "show": true, "order": "last"}]}"#;
-    assert_eq!(shown(&game.with(back)), ["Main client-amount ", "Main failing-line last", "Copy failing-line last"]);
+    assert_eq!(shown(&game.with(back)), ["Main client-hit ", "Main failing-line last", "Copy failing-line last"]);
     let runs =
         r#"{"rules": [{"runs": "client", "show": false}, {"runs": ["server"], "label": "Bug", "order": "first"}]}"#;
     assert_eq!(shown(&game.with(runs)).iter().filter(|one| one.ends_with("first")).count(), 2);

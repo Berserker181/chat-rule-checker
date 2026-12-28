@@ -95,7 +95,7 @@ Search, filter and save your searches. The list updates by itself while you work
 | **Check this** | Might be a problem. You need to look |
 | **February 2027** | May break when Roblox changes R15 avatars on February 18, 2027 |
 | **May 2027** | Roblox lists it as unsupported in the new chat system |
-| **Maybe** | Only a hint. In public projects, the checks behind it were wrong more often than right |
+| **Maybe** | Only a hint. In public projects, the checks behind it were wrong too often to be sure |
 
 </details>
 

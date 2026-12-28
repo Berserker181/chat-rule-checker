@@ -99,7 +99,7 @@ Cherche, filtre et enregistre tes recherches. La liste se met à jour toute seul
 | **Check this** | Peut-être un problème. Il faut que tu regardes |
 | **February 2027** | Peut casser quand Roblox changera les avatars R15 le 18 février 2027 |
 | **May 2027** | Roblox l'indique comme non pris en charge dans le nouveau système de chat |
-| **Maybe** | Seulement un indice. Dans des projets publics, ces vérifications se sont trompées plus souvent qu'elles n'ont eu raison |
+| **Maybe** | Seulement un indice. Dans des projets publics, ces vérifications se sont trompées trop souvent |
 
 </details>
 

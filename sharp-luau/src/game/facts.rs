@@ -359,6 +359,8 @@ pub struct Record<'a> {
     pub leak_line: Option<u32>,
     /// Where it starts a loop that nobody can stop.
     pub stack_line: Option<u32>,
+    /// The lines that only the first call of all comes to: "if not started then started = true ... end".
+    pub once: Vec<(u32, u32)>,
     /// Where it uses a DataStore without catching errors.
     pub raw_line: Option<u32>,
     /// Where it saves something in a DataStore.
@@ -393,6 +395,10 @@ impl<'a> File<'a> {
 }
 
 impl<'a> Record<'a> {
+    /// Does only the first call of all come to this line?
+    pub fn is_once(&self, line: u32) -> bool {
+        self.once.iter().any(|(first, last)| (*first..=*last).contains(&line))
+    }
     pub fn back(&self, param: At) -> Option<&Back<'a>> {
         self.back.iter().find(|(at, _)| *at == param).map(|(_, back)| back)
     }
