@@ -33,6 +33,8 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Finds more:** the checker knows a data store that a script gets inside a `pcall`, as in `local ok, store = pcall(function() return service:GetDataStore("Coins") end)`.
 - **Corrected:** after `local target = ...` the checker lost what the player sent, because it read the next line as a part of the same value.
 - **Finds more:** "Players can delete anything" also sees `data.model:Destroy()` and `local thing = sent`, if nothing asks who owns it.
+- **Corrected:** if something from another script gets into a part or a camera, as in `camera.FieldOfView = Config.View`, the checker still knows what Roblox says about its other properties. Before, it lost sight of a mistake such as `mouse - camera.ViewportSize.X`.
+- **Corrected:** when a module gets another name while it and others wait for each other to load, the warning about that no longer disappears until the next complete check.
 
 ## 2.3.0 (December 2026)
 

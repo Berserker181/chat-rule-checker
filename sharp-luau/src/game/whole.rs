@@ -975,7 +975,9 @@ fn knots(game: Ask) -> Map<u32, (u32, u64)> {
                 }
                 if group.len() > 1 || next(group[0]).any(|other| other == group[0]) {
                     let loads = |file: &FileId| -> Vec<u32> { next(*file).map(|other| game.numbers(other)).collect() };
-                    let print = print(&group.iter().map(|file| (game.numbers(*file), loads(file))).collect::<Vec<_>>());
+                    // The names decide which one of them shows the circle.
+                    let one = |file: &FileId| (game.numbers(*file), game.file(*file).module, loads(file));
+                    let print = print(&group.iter().map(one).collect::<Vec<_>>());
                     found.extend(group.iter().map(|file| (game.numbers(*file), (at as u32, print))));
                 }
             }

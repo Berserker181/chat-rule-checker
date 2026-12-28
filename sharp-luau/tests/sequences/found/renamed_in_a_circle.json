@@ -1,0 +1,5 @@
+{
+"about": "A module in a circle got another name. The names decide which module shows the circle, and nobody told the others, so no one did.",
+"windows": [[{"path":"ServerScriptService.KNOT.First","class":"ModuleScript","source":"local Next = require(script.Parent.Middle)"},{"path":"ServerScriptService.KNOT.Last","class":"ModuleScript","source":""},{"path":"ServerScriptService.KNOT.Middle","class":"ModuleScript","source":""},{"path":"ReplicatedStorage.Extra3","class":"ModuleScript","source":""}]],
+"steps": ["0 Remove 2763256906 1711055245 513488916","0 RenameFolder 3545635992 4930111 1055923893","0 Circle 3571065823 3063629531 1223312089","0 Check 186841626 683914169 913614388","0 Rename 2597292334 1302906792 1473557489"]
+}

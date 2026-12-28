@@ -392,7 +392,7 @@ Five more ways to look closer:
     cargo bench --bench checker -- modes 2000 balanced calculations
 
 The first prints a table after each check that Studio asks for. `LIST` has the scripts of real projects, as described in
-`sharp-luau/examples/findings.rs`. `--reasons` counts what can't be followed, and why. `examples/unknown.rs` reads the same list and counts for each variable and field why its value isn't known. `--loops` lists all loops with their kind. `lost-lines` loses one line of a real project after the other.
+`sharp-luau/examples/findings.rs`. `--reasons` counts what can't be followed, and why, and how often the interpreter was asked. With `--games`, `LIST` has the project files of Rojo games instead. `examples/unknown.rs` reads the same list and counts for each variable and field why its value isn't known. `--loops` lists all loops with their kind. `lost-lines` loses one line of a real project after the other.
 `modes` measures how much time each setting of the interpreter takes: off, fast, balanced or deep, for a game that has little to work out (`ordinary`) or much (`calculations`). `INTERPRETER=off cargo test --test accuracy -- --nocapture` counts what is found with another setting. Then the saved lists differ, so it fails.
 
 `sharp-luau/tests/memory.rs` counts all memory, and fails if the table misses more than a tenth of it.

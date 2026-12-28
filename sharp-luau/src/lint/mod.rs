@@ -893,7 +893,8 @@ impl<'a> Linter<'a> {
             return LocalFacts::default(); // The type says what it is.
         }
         // Something from another script can be different one day, so the place where it is used decides.
-        if self.ast.locals[var].assigned() || self.flow.is_borrowed(var) {
+        let is_unsure = self.flow.is_borrowed(var) && !values.get(index).is_some_and(|value| self.is_of_roblox(value));
+        if self.ast.locals[var].assigned() || is_unsure {
             return LocalFacts::default();
         }
         match values.get(index) {
@@ -908,6 +909,18 @@ impl<'a> Linter<'a> {
                 LocalFacts { ty: Type::Nil, empty: values.is_empty(), ..LocalFacts::default() }
             }
             _ => LocalFacts::default(),
+        }
+    }
+
+    /// Is this a member of something of Roblox, such as "camera.ViewportSize.X"? Roblox says what kind of value that is,
+    /// whatever other scripts put into it.
+    fn is_of_roblox(&self, value: &Expr) -> bool {
+        match &value.ungrouped().kind {
+            ExprKind::Global(name) => self.is_builtin(name),
+            ExprKind::Local(id) => matches!(self.facts[*id].ty, Type::Object(..)),
+            ExprKind::Field(object, ..) => self.is_of_roblox(object),
+            ExprKind::Call(call) => call.method.is_some() && self.is_of_roblox(&call.func),
+            _ => false,
         }
     }
 

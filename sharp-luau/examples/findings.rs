@@ -7,11 +7,13 @@
 //! With `--fixes` it tries every fix and says whether it is good.
 //! With `--gaps` it prints what couldn't be looked into, instead of the findings.
 //! With `--interpreter off|fast|balanced|deep` the interpreter helps that much.
+//! With `--games` each line of the list is the project file of a Rojo game, and its scripts are where the game has them.
 //! Reads lines of "project TAB full name of the script TAB file", and prints each finding as a line of JSON. After another TAB
 //! there can be the place of the script in the game, if that isn't its name.
 
 use std::collections::BTreeMap;
 use std::io::{BufWriter, Read, Write};
+use std::path::Path;
 use std::sync::Arc;
 
 use sharp_luau::budget::{self, Budget};
@@ -20,7 +22,17 @@ use sharp_luau::game::session::{Item, Session};
 use sharp_luau::game::{check, check_by_words, check_fixes, check_with_all, timings, Place, Script};
 use sharp_luau::json::Json;
 use sharp_luau::loops::Kind;
-use sharp_luau::room::Mode;
+use sharp_luau::project::{self, Thing};
+use sharp_luau::room::{Counts, Mode};
+
+/// Every script in there, with its place.
+fn gather(things: Vec<Thing>, around: &str, to: &mut Vec<(String, String)>) {
+    for thing in things {
+        let place = if around.is_empty() { thing.name } else { format!("{around}.{}", thing.name) };
+        to.extend(thing.source.map(|source| (place.clone(), source)));
+        gather(thing.children, &place, to);
+    }
+}
 
 fn main() {
     let measures = std::env::args().any(|arg| arg == "--timings");
@@ -39,7 +51,17 @@ fn main() {
     let mut list = String::new();
     std::io::stdin().read_to_string(&mut list).expect("a list");
     let mut projects: BTreeMap<&str, Vec<(&str, String, &str)>> = BTreeMap::new();
-    for line in list.lines() {
+    let is_of_games = std::env::args().any(|arg| arg == "--games");
+    for game in list.lines().filter(|_| is_of_games) {
+        let mut scripts = Vec::new();
+        match project::read(Path::new(game)) {
+            Ok(tree) => gather(tree.things, "", &mut scripts),
+            Err(why) => eprintln!("{game}: {why}"),
+        }
+        let scripts = scripts.into_iter().map(|(place, source)| (&*place.leak(), source));
+        projects.insert(game, scripts.map(|(place, source)| (place, source, place)).collect());
+    }
+    for line in list.lines().filter(|_| !is_of_games) {
         let parts: Vec<&str> = line.split('\t').collect();
         let [project, name, file, ref place @ ..] = parts[..] else { panic!("not a line of the list: {line:?}") };
         let place = place.first().filter(|place| !place.is_empty()).unwrap_or(&name);
@@ -48,6 +70,7 @@ fn main() {
     }
     let mut out = BufWriter::new(std::io::stdout().lock());
     let mut all_reasons = Reasons::default();
+    let mut all_counts = Counts::default();
     for (project, files) in &projects {
         let scripts: Vec<Script> = files
             .iter()
@@ -87,7 +110,8 @@ fn main() {
             (_, true) => check_with_all(&scripts, &[]),
             _ => check(&scripts, &[]),
         };
-        let found = budget::within(&Arc::new(Budget::with_mode(mode)), work).expect("nobody stops it");
+        let budget = Arc::new(Budget::with_mode(mode));
+        let found = budget::within(&budget, work).expect("nobody stops it");
         if measures {
             eprintln!("{project}, {} scripts\n{}", scripts.len(), timings::take());
         }
@@ -95,6 +119,7 @@ fn main() {
             let of_project = reasons(&scripts, &Arc::default());
             eprintln!("{project}, {} scripts\n{of_project}\n", scripts.len());
             all_reasons.join(&of_project);
+            all_counts.add(&budget.counts());
         }
         let fixable: Vec<_> = found.iter().filter(|finding| fixes && !finding.edits.is_empty()).collect();
         let mut verdicts = check_fixes(&scripts, &[], &fixable).into_iter();
@@ -129,6 +154,6 @@ fn main() {
         eprintln!("{:26}{:>7}", kind.words(), counted.get(kind).unwrap_or(&0));
     }
     if counts {
-        eprintln!("all projects\n{all_reasons}");
+        eprintln!("all projects\n{all_reasons}\nthe interpreter: {all_counts:?}");
     }
 }

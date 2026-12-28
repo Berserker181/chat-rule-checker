@@ -403,3 +403,11 @@ fn exported_values_are_no_mistake() {
     let own = ["Config:7 This is a number, so getting 'Value' from it fails"];
     assert_eq!(all, own);
 }
+
+/// Roblox says what a property holds. That stays so when something from another script gets into the same thing.
+#[test]
+fn what_roblox_says_about_a_property_stays() {
+    let camera = "local camera = workspace.CurrentCamera\nlocal size = camera.ViewportSize\nlocal width, height = size.X, size.Y\nlocal function look()\n\tcamera.FieldOfView = Config.Speed\n\tlocal mouse = game:GetService('UserInputService'):GetMouseLocation()\n\tprint(height, (mouse - width) * 2)\nend\nlook()";
+    let all = with_config(camera);
+    assert!(all.len() == 1 && all[0].starts_with("Main:8 ") && all[0].contains("Vector2"), "{all:?}");
+}
