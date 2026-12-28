@@ -154,6 +154,8 @@ adonis	failing-line	~make_assets_	right		no such function
 *	failing-line	note~'remodel'	unsure		made for a program that is not Roblox
 *	failing-line	note~'import'	unsure		made for a program that is not Roblox
 *	failing-line	note~'spy'	unsure		made for a program that is not Roblox
+bytenet	failing-line	src.data_types.vec2:13	right		writef32 gets 0 where the buffer belongs, so writing a Vector2 always stops
+bytenet	failing-line	src.data_types.vec2:14	unsure		the same mistake as in line 13, which would count one thing again and again
 bytenet	failing-line	*	unsure		nothing in the files sets these names; maybe a build step does
 minershaven	failing-line	src.ServerScriptService.PlayerDataGuardian.DataLib:163	right		"or" where "and" was meant: it only comes to Player.Parent if there is no Player
 minershaven	failing-line	*	right		adds two texts with +
@@ -174,6 +176,9 @@ react-lua	failing-line	note~'PropTypes'	wrong	check not seen	a test that is swit
 react-lua	failing-line	~resolveFamily(type)	wrong	check not seen	it returned before, while it was nil
 react-lua	failing-line	*	right		nothing sets this name
 traitor	failing-line	*	wrong	check not seen	only runs when it is not nil
+vesteria	failing-line	src.ReplicatedStorage.itemData.item lore:50	right		the list is only set in a comment, so pairs(nil) stops
+vesteria	failing-line	src.ReplicatedStorage.itemData.item renamer:50	unsure		the same lines as in item lore, which would count one thing again and again
+vesteria	failing-line	src.ReplicatedStorage.itemData.megaphone:52	unsure		the same lines as in item lore, which would count one thing again and again
 vesteria	failing-line	note~always nil	wrong	check not seen	only runs when it is not nil
 vesteria	failing-line	*	right		nothing sets this name
 nostalgia-zone	unprotected-save	Server.Resources.PlayerDataStore:545	right		no pcall around it, and an error here ends the save

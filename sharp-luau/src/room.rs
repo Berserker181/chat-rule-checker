@@ -24,6 +24,7 @@ use crate::code::Source;
 use crate::compile::compile_piece;
 use crate::diag::{LineMap, Span};
 use crate::effects::{self, Effects};
+use crate::flow::INNER;
 use crate::gives::{Gift, Snippet};
 use crate::parser::{parse, Parsed};
 use crate::possible::*;
@@ -833,7 +834,7 @@ impl Room {
             Ok(match result {
                 Ok(results) => {
                     tables.share(vm, &results);
-                    Ok(results.into_iter().map(|value| tables.read(vm, value, true)).collect())
+                    Ok(results.into_iter().map(|value| tables.read(vm, value, INNER)).collect())
                 }
                 Err(error) => {
                     let says = match error.value {
@@ -1008,8 +1009,8 @@ impl Tables {
     }
 
     /// What is known about a result. Only a new table can have something more exact: whoever gets it is the only one
-    /// who has it.
-    fn read(&self, vm: &Vm, value: Luau, is_result: bool) -> Value {
+    /// who has it. The same goes for the tables in it, down to this depth.
+    fn read(&self, vm: &Vm, value: Luau, depth: usize) -> Value {
         match value {
             Luau::Nil => Value::kinds(NIL),
             Luau::Bool(is) => Value::bool(is),
@@ -1020,7 +1021,7 @@ impl Tables {
             },
             Luau::Table(id) => {
                 let open = Value::kinds(TABLE);
-                if !is_result || self.all.contains(&id) {
+                if depth == 0 || self.all.contains(&id) {
                     return open;
                 }
                 let mut shape = Shape::empty();
@@ -1038,7 +1039,7 @@ impl Tables {
                     if shape.fields.len() >= FIELDS {
                         return open;
                     }
-                    shape.set(key, self.read(vm, value, false));
+                    shape.set(key, self.read(vm, value, depth - 1));
                 }
                 Value::new(What::Fresh(shape.into()))
             }

@@ -46,6 +46,12 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Finds more:** a minus in front of a text that is no number, a text or a number where `table.insert`, `ipairs` and others need a table, and unknown properties of `Instance.new(kind)` with a class that is only known later.
 - **Fewer wrong warnings:** names of states, menus, tabs, options and vehicles count as a choice, not as typed text. A remote that the caller of a function picks is no longer reported as one that nobody listens to. Code that also looks for a `WeldConstraint` is about models, not about the joints of avatars.
 - **Finds more:** a function that starts by calling itself, as in `function Section:Destroy() Section:Destroy() end`, and a web request without its address, such as `RequestAsync({ url = link })` instead of `Url`.
+- **Finds more:** the checker follows values further inside a script: into lists that a loop fills, tables that are copied, made with `table.create` or changed at a certain place, objects of a class and of the class behind it, and what a function gives for exactly these arguments.
+- **Finds more:** it also follows them through several modules: a function that gives a part of another module's table, tables in tables that a function makes, objects of a class in another script, and two results that belong together.
+- **Finds more:** a call that gives a function something it can't use, as in `Trees.new()` if `new` reads `area.left`. The checker reads what each function does with its values in every run, also in another script, and names the line of the call.
+- **Finds more:** a method of Roblox that a script keeps in a variable and calls without its object, calculations with something that is never a number, and calling a table.
+- **Corrected:** a service or class that is newer than the checker's list, such as `ProcessService`, can have any function.
+- **Fewer wrong "February 2027" warnings:** the neck in a part called "Torso", which only the old avatars have, is also known if a variable stands for that part.
 
 ## 2.3.0 (December 2026)
 

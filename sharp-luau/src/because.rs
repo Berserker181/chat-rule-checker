@@ -585,6 +585,7 @@ impl Because<'_> {
         let shown = match &name {
             Name::Text(name) => name.to_string(),
             Name::Number(bits) => f64::from_bits(*bits).to_string(),
+            Name::Result => "()".into(),
         };
         let (place, says) = match import.gifts.get(&name) {
             Some(Field { gift: Gift::Function(_) | Gift::Gives(_), place }) => {

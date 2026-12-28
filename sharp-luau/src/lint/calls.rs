@@ -7,7 +7,7 @@ use super::roblox::{closest, MemberKind};
 use super::{arguments, deprecation, did_you_mean, Linter, Use};
 use crate::ast::*;
 use crate::diag::{Severity, Span};
-use crate::possible::{NILS, TABLE};
+use crate::possible::{What, FALSE, FUNCTION, NILS, NUMBER, OTHER, TABLE, TRUE};
 use crate::stdlib::{format::count_values, pattern};
 
 /// The fewest and the most arguments of built-in functions.
@@ -92,24 +92,6 @@ const PURE_TABLE: [&str; 6] = ["concat", "find", "unpack", "clone", "pack", "cre
 const PURE_TYPES: [&str; 5] = ["CFrame", "Vector3", "Vector2", "Color3", "UDim2"];
 
 /// Methods whose argument is the name of a class.
-/// The first argument has to be a table.
-const TAKES_TABLE: [&str; 15] = [
-    "table.insert",
-    "table.remove",
-    "table.sort",
-    "table.clear",
-    "table.freeze",
-    "table.clone",
-    "table.concat",
-    "table.find",
-    "table.move",
-    "ipairs",
-    "pairs",
-    "next",
-    "rawget",
-    "rawset",
-    "setmetatable",
-];
 const TAKES_CLASS: [&str; 5] =
     ["IsA", "FindFirstChildOfClass", "FindFirstChildWhichIsA", "FindFirstAncestorOfClass", "FindFirstAncestorWhichIsA"];
 
@@ -271,6 +253,13 @@ impl Linter<'_> {
             };
             self.error("TypeMismatch", object.span, format!("{what}, so getting {name} from it fails"));
         } else {
+            let kinds = self.flow.value(object).map_or(0, |value| value.kinds);
+            if kinds != 0 && kinds & !(NILS | TRUE | FALSE | NUMBER | FUNCTION) == 0 {
+                let name = member.map_or("a member".into(), |name| format!("'{name}'"));
+                let what = crate::needs::described(kinds);
+                self.error("TypeMismatch", object.span, format!("This is {what}, so getting {name} from it fails"));
+                return ty;
+            }
             self.may_be_nil(object, &|| format!("getting {} from it", member.map_or("a member", |name| name)));
         }
         ty
@@ -429,7 +418,10 @@ impl Linter<'_> {
                 }
                 _ => self.needed(&call.func),
             }
-            let ty = self.infer(&call.func);
+            let ty = match self.infer(&call.func) {
+                Type::Unknown if self.is_plain_table(&call.func) => Type::Table,
+                ty => ty,
+            };
             if !matches!(ty, Type::Unknown | Type::Function) {
                 let what = match &call.func.kind {
                     ExprKind::Local(id) => format!("'{}' is {}", self.name(*id), ty.describe()),
@@ -439,6 +431,10 @@ impl Linter<'_> {
             } else {
                 self.may_be_nil(&call.func, &|| "calling it".into());
             }
+        }
+        self.without_object(call);
+        if self.meant_to_fail > 0 {
+            self.excused.insert(span.start);
         }
         // expect(function() return position * nil end).to.throw()
         let wants_error = matches!(&call.func.kind, ExprKind::Global(name) if &**name == "expect");
@@ -474,6 +470,19 @@ impl Linter<'_> {
                     self.error("MethodCall", span, message);
                 }
             }
+            // "text.find(pattern)" searches in the pattern.
+            Type::Str if self.api.libraries["string"].contains_key(&**name) => {
+                let is_text = args.first().is_some_and(|first| !matches!(first.kind, ExprKind::Str(_)));
+                let (_, least, _) = ARGUMENTS
+                    .iter()
+                    .find(|(path, ..)| path.strip_prefix("string.") == Some(&**name))
+                    .copied()
+                    .unwrap_or(("", 0, 0));
+                if !is_text && args.len() < least && !args.last().is_some_and(Expr::is_multi) {
+                    let message = format!("'{name}' has to be called with a colon here: ':{name}(...)'");
+                    self.error("MethodCall", span, message);
+                }
+            }
             _ => {
                 let ExprKind::Local(id) = object.kind else { return };
                 let Some(method) = self.methods.get(&(id, name.clone())) else { return };
@@ -490,6 +499,10 @@ impl Linter<'_> {
     /// Checks `object:name(...)`.
     fn method(&mut self, call: &Call, name: &Rc<str>, span: Span) {
         let ty = self.indexed(&call.func, Some(name));
+        // An object that the script made, with everything that stands behind it.
+        if self.flow.method_at(span).is_some_and(|value| value.is(NILS)) {
+            self.error("UnknownMember", span, format!("This object has no function '{name}', so calling it fails"));
+        }
         match ty {
             Type::Object(ty, exact) => self.object_method(ty, exact, name, span),
             Type::Str => {
@@ -665,6 +678,13 @@ impl Linter<'_> {
                 let message =
                     format!("This calls the function right away and passes nil to '{user}'; leave out the '()'");
                 self.error("CallbackResult", value.span, message);
+            } else if certain {
+                let kinds = self.kinds_of(value);
+                if kinds & (FUNCTION | OTHER | TABLE) == 0 {
+                    let given = crate::needs::described(kinds);
+                    let message = format!("This calls the function right away and passes {given} to '{user}'");
+                    self.error("CallbackResult", value.span, message);
+                }
             }
             return;
         }
@@ -706,6 +726,23 @@ impl Linter<'_> {
         }
     }
 
+    /// Reports a method of Roblox that is kept in a variable and called without its object: `getService("Players")`.
+    fn without_object(&mut self, call: &Call) {
+        let ExprKind::Local(id) = call.func.kind else { return };
+        let Some(What::Method(class, name)) = self.flow.value(&call.func).map(|value| &value.what) else { return };
+        let is_object = match call.args.first() {
+            Some(first) => self.kinds_of(first) & OTHER != 0,
+            None => false,
+        };
+        if !is_object {
+            let message = format!(
+                "'{}' is the method '{name}' of {class}, so the object has to be its first value",
+                self.name(id)
+            );
+            self.error("MethodCall", call.func.span, message);
+        }
+    }
+
     fn builtin_call(&mut self, path: &str, call: &Call, span: Span) {
         let args = &call.args;
         let count = args.len();
@@ -720,7 +757,7 @@ impl Linter<'_> {
                 self.report(if fails { Severity::Error } else { Severity::Warning }, "ArgumentCount", span, message);
             }
         }
-        if let Some(first) = args.first().filter(|_| TAKES_TABLE.contains(&path)) {
+        if let Some(first) = args.first().filter(|_| crate::needs::TAKES_TABLE.contains(&path)) {
             let ty = self.infer(first);
             let is_other = matches!(ty, Type::Nil | Type::Bool | Type::Number | Type::Str | Type::Function);
             // The interpreter says more, if it can run the call.
@@ -732,6 +769,7 @@ impl Linter<'_> {
                 );
             }
         }
+        self.builtin_arguments(path, call, span);
         match path {
             // "string.gsub" also gives the number of changes, so the text ends up where the place in the list belongs.
             "table.insert" if count == 2 && self.is_gsub(&args[1]) => {

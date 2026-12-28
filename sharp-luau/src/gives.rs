@@ -7,17 +7,21 @@
 //!
 //! Nothing here can point into a tree, because offers go from one thread to another.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::ast::*;
 use crate::diag::LineMap;
 use crate::effects::{self, Doing};
 use crate::flow::Flow;
+use crate::needs::{Look as Needs, Plain};
 use crate::parser::Parsed;
-use crate::possible::{Kinds, Value, What, ANY, FALSE, FUNCTION, NIL, NILS, RESULTS, TABLE, TRUE};
+use crate::possible::{
+    Key, Kinds, Shape, Value, What, ANY, FALSE, FUNCTION, NIL, NILS, NUMBER, RESULTS, TABLE, TEXT, TRUE,
+};
 use crate::room::{is_known, Functions};
 use crate::ways;
 pub use crate::ways::{Base, Need};
@@ -28,6 +32,8 @@ const MANY: usize = 250;
 const LONG_TEXT: usize = 1000;
 /// Functions that are longer than this aren't small any more, in bytes.
 const LONG_FUNCTION: usize = 4000;
+/// Functions that give functions, further than this.
+const DEEP_FUNCTIONS: usize = 3;
 /// Tables in tables further than this.
 const DEEP: usize = 8;
 
@@ -37,6 +43,8 @@ pub enum Name {
     Text(Arc<str>),
     /// As its bits.
     Number(u64),
+    /// Not a field, but what a function gives back: `Shop.get().x` is something of the module at `get`, this, `x`.
+    Result,
 }
 
 impl Name {
@@ -72,8 +80,12 @@ pub enum Gift {
     Table(Arc<Gifts>),
     /// A function that the interpreter can run.
     Function(Arc<Snippet>),
-    /// Another function: which kinds its first results have.
-    Gives([Kinds; RESULTS]),
+    /// Another function: what its first results are.
+    Gives(Arc<Results>),
+    /// A table that a function makes anew in every call. Only as one of its results.
+    New(Arc<Gifts>),
+    /// This table, or something of these other kinds.
+    Or(Kinds, Arc<Gift>),
     /// What another module gives: its number in [`Offer::needs`].
     Module(usize),
 }
@@ -101,9 +113,26 @@ impl Gift {
                         .into(),
                 )
             }
-            Self::Function(snippet) if snippet.own.is_some() => {
-                snippet.with(all).map_or(Self::Some(FUNCTION), |snippet| Self::Function(snippet.into()))
-            }
+            Self::Function(snippet) if snippet.own.is_some() => match snippet.with(all) {
+                Some(snippet) => Self::Function(snippet.into()),
+                None => snippet.gives.clone().map_or(Self::Some(FUNCTION), Self::Gives).with(all),
+            },
+            Self::Function(snippet) => match &snippet.gives {
+                Some(gives) if gives.has_own => {
+                    let gives = gives.with(|gift| gift.with(all)).into();
+                    Self::Function(snippet.giving(Some(gives)).into())
+                }
+                _ => self.clone(),
+            },
+            Self::Gives(results) if results.has_own => Self::Gives(results.with(|gift| gift.with(all)).into()),
+            Self::Or(kinds, gift) => Self::Or(*kinds, gift.with(all).into()),
+            Self::New(gifts) => match gifts.class {
+                Some(Class::Own) => {
+                    let class = Class::Table(all.as_class().into());
+                    Self::New(Gifts::new(gifts.fields.clone(), gifts.is_open, gifts.place).behind(Some(class)).into())
+                }
+                _ => self.clone(),
+            },
             _ => self.clone(),
         }
     }
@@ -121,9 +150,75 @@ impl Gift {
             Self::Table(gifts) => (3, gifts.print).hash(to),
             Self::Function(snippet) => (4, snippet.print).hash(to),
             Self::Module(need) => (5, need).hash(to),
-            Self::Gives(kinds) => (6, kinds).hash(to),
+            Self::Gives(results) => (6, results.print).hash(to),
+            Self::New(gifts) => (7, gifts.print).hash(to),
+            Self::Or(kinds, gift) => {
+                (8, kinds).hash(to);
+                gift.write(to);
+            }
         }
     }
+}
+
+/// What a function gives back.
+#[derive(Debug, PartialEq)]
+pub struct Results {
+    pub first: [Gift; RESULTS],
+    /// Every run gives one of these. Nothing in it means that nobody knows what belongs together.
+    pub cases: Vec<[Gift; RESULTS]>,
+    /// What the function does with the fields of its first parameter, if that is an object of the module. Nothing if it
+    /// can do anything else with it.
+    pub on_self: Option<Vec<OnSelf>>,
+    /// What each parameter has to be, or every run of the function stops. Empty if nothing is known about any.
+    pub needs: Vec<Kinds>,
+    /// Some object in there has the table of the module as its class.
+    pub has_own: bool,
+    pub print: u64,
+}
+
+/// A field of its object that a method uses.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct OnSelf {
+    pub name: Arc<str>,
+    pub is_written: bool,
+}
+
+impl Results {
+    /// Whether the function stops with arguments of these kinds: see [`Offer::calls`].
+    pub fn refuses(&self, kinds: &[Kinds]) -> bool {
+        let Some((rest, given)) = kinds.split_last() else { return false };
+        self.needs.iter().enumerate().any(|(at, need)| given.get(at).unwrap_or(rest) & need == 0)
+    }
+    fn new(
+        first: [Gift; RESULTS],
+        cases: Vec<[Gift; RESULTS]>,
+        on_self: Option<Vec<OnSelf>>,
+        needs: Vec<Kinds>,
+    ) -> Self {
+        let mut hasher = DefaultHasher::new();
+        (cases.len(), &on_self, &needs).hash(&mut hasher);
+        let all = || first.iter().chain(cases.iter().flatten());
+        all().for_each(|gift| gift.write(&mut hasher));
+        let has_own = all().any(|gift| match gift {
+            Gift::New(gifts) => matches!(gifts.class, Some(Class::Own)),
+            Gift::Or(_, gift) => matches!(&**gift, Gift::New(gifts) if matches!(gifts.class, Some(Class::Own))),
+            _ => false,
+        });
+        Self { print: hasher.finish(), has_own, first, cases, on_self, needs }
+    }
+    fn with(&self, change: impl Fn(&Gift) -> Gift) -> Self {
+        let one = |case: &[Gift; RESULTS]| case.each_ref().map(&change);
+        Self::new(one(&self.first), self.cases.iter().map(one).collect(), self.on_self.clone(), self.needs.clone())
+    }
+}
+
+/// What stands behind an object.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Class {
+    /// The table that the module gives. Others can change it, so what is in it is only known after a look at all scripts:
+    /// see [`Gift::with_own`].
+    Own,
+    Table(Arc<Gifts>),
 }
 
 /// What is in a table.
@@ -135,6 +230,8 @@ pub struct Gifts {
     pub is_open: bool,
     /// It comes out of "table.freeze", so nobody can change it.
     pub is_frozen: bool,
+    /// Where a field is looked up that isn't in it. Only for new tables.
+    pub class: Option<Class>,
     pub place: Place,
     /// Another module is somewhere in there.
     pub has_modules: bool,
@@ -176,11 +273,14 @@ impl Gifts {
         };
         let has_modules = fields.iter().any(|(_, field)| is_module(&field.gift));
         let has_readers = fields.iter().any(|(_, field)| match &field.gift {
-            Gift::Function(snippet) => snippet.own.is_some(),
+            Gift::Function(snippet) => {
+                snippet.own.is_some() || snippet.gives.as_ref().is_some_and(|results| results.has_own)
+            }
+            Gift::Gives(results) => results.has_own,
             Gift::Table(gifts) => gifts.has_readers,
             _ => false,
         });
-        Self { fields, is_open, is_frozen: false, place, has_modules, has_readers, print: hasher.finish() }
+        Self { fields, is_open, is_frozen: false, class: None, place, has_modules, has_readers, print: hasher.finish() }
     }
     pub fn frozen(self, is_frozen: bool) -> Self {
         if !is_frozen {
@@ -189,6 +289,42 @@ impl Gifts {
         let mut hasher = DefaultHasher::new();
         (self.print, true).hash(&mut hasher);
         Self { is_frozen, print: hasher.finish(), ..self }
+    }
+
+    pub fn behind(self, class: Option<Class>) -> Self {
+        let mut hasher = DefaultHasher::new();
+        match &class {
+            None => return self,
+            Some(Class::Own) => (self.print, 1).hash(&mut hasher),
+            Some(Class::Table(gifts)) => (self.print, 2, gifts.print).hash(&mut hasher),
+        }
+        Self { class, print: hasher.finish(), ..self }
+    }
+    /// The same as what stands behind its objects. An object of the same class that one of the functions gives has
+    /// nothing behind it here, or there would be no end.
+    fn as_class(&self) -> Self {
+        let plain = |gift: &Gift| match gift {
+            Gift::New(gifts) if matches!(gifts.class, Some(Class::Own)) => Gift::Some(TABLE),
+            Gift::Or(kinds, _) => Gift::Some(kinds | TABLE),
+            _ => gift.clone(),
+        };
+        let field = |(name, field): &(Name, Field)| {
+            let gift = match &field.gift {
+                Gift::Gives(results) if results.has_own => Gift::Gives(results.with(plain).into()),
+                Gift::Function(snippet) if snippet.own.is_some() => {
+                    let gives = snippet.gives.as_ref().map(|gives| Arc::new(gives.with(plain)));
+                    gives.map_or(Gift::Some(FUNCTION), Gift::Gives)
+                }
+                Gift::Function(snippet) => {
+                    let gives = snippet.gives.as_ref().map(|gives| Arc::new(gives.with(plain)));
+                    Gift::Function(snippet.giving(gives).into())
+                }
+                Gift::Table(_) => Gift::Some(TABLE),
+                gift => gift.clone(),
+            };
+            (name.clone(), Field { gift, place: field.place })
+        };
+        Self::new(self.fields.iter().map(field).collect(), self.is_open, self.place)
     }
 
     pub fn get(&self, name: &Name) -> Option<&Field> {
@@ -209,6 +345,8 @@ pub struct Snippet {
     pub script: usize,
     /// Where each part of the source begins, and in which line of the module that is.
     pub lines: Vec<(u32, u32)>,
+    /// What it gives in any case, for calls that no room can run.
+    pub gives: Option<Arc<Results>>,
     pub print: u64,
 }
 
@@ -223,7 +361,24 @@ impl Snippet {
         let mut known = self.known.clone();
         known.push((table.clone(), Gift::Table(fields.into())));
         let (source, lines) = (self.source.clone(), self.lines.clone());
-        Some(Self { source, known, own: None, script: self.script, lines, print: hasher.finish() })
+        let gives = self.gives.clone();
+        let one = Self { source, known, own: None, script: self.script, lines, gives: None, print: hasher.finish() };
+        let gives = gives.map(|gives| Arc::new(gives.with(|gift| gift.with(all))));
+        Some(one.giving(gives))
+    }
+
+    fn giving(&self, gives: Option<Arc<Results>>) -> Self {
+        let mut hasher = DefaultHasher::new();
+        (self.print, gives.as_ref().map(|gives| gives.print)).hash(&mut hasher);
+        Self {
+            source: self.source.clone(),
+            known: self.known.clone(),
+            own: self.own.clone(),
+            script: self.script,
+            lines: self.lines.clone(),
+            gives,
+            print: hasher.finish(),
+        }
     }
 
     /// The line of the module that this place of the source comes from.
@@ -257,10 +412,16 @@ pub struct Offer {
     pub reads: Vec<(usize, Path)>,
     /// The functions of them that it calls for what they give, and not only for what they do.
     pub results: Vec<(usize, Path)>,
+    /// What it gives to their functions: the kinds of each argument, and last what stands for those that are missing.
+    pub calls: Vec<(usize, Path, Vec<Kinds>)>,
     /// Where the table that it gives is in itself, as after "M.__index = M".
     pub selves: Vec<Path>,
     /// The names of all fields that it writes, of whatever table, as [`Name::print`] and sorted.
     pub writes: Box<[u64]>,
+    /// Its functions that give back something of another module: where the function is, and what of which one.
+    pub aliases: Vec<(Path, usize, Path)>,
+    /// It does something with what a function gives without knowing the module that this function is in.
+    pub is_asker: bool,
     /// It has a module without knowing which, and changes it or gives it to somebody.
     pub is_loader: bool,
     /// It writes fields with any names into a module, and nobody knows into which.
@@ -285,6 +446,18 @@ pub fn through_itself<'p>(
         Some(_) if path.len() < inner.len() => Some((&[], Some(Act::Leaks))),
         _ => path.get(inner.len()..).map(|rest| (rest, act)),
     }
+}
+
+/// Nothing in the tree moves.
+fn address<T>(one: &T) -> usize {
+    std::ptr::from_ref(one) as usize
+}
+
+/// Whether somebody who does this with something of a module can change what one of its functions gives back. `place`
+/// is where that is.
+pub fn changes_result(place: &[Option<Name>], path: &[Option<Name>], act: Act) -> bool {
+    let is_same = |(a, b): (&Option<Name>, &Option<Name>)| a.is_none() || b.is_none() || a == b;
+    place.iter().zip(path).all(is_same) && (path.len() >= place.len() || act != Act::Writes)
 }
 
 /// What is known about the modules that a script requires, by the places of the calls.
@@ -404,7 +577,18 @@ pub fn offer(source: &[u8], parsed: &Parsed, script: usize) -> Offer {
             _ => None,
         };
         let lines = LineMap::new(source);
-        let make = Make { source, ast, flow: parsed.flow(), lines, script, table, functions: None };
+        let make = Make {
+            source,
+            ast,
+            flow: parsed.flow(),
+            lines,
+            script,
+            table,
+            functions: None,
+            methods: None,
+            plain: None,
+            depth: 0,
+        };
         let is_frozen = matches!(ast.main.body.stats.last().map(|last| &last.kind),
             Some(StatKind::Return(values)) if values.first().is_some_and(is_frozen));
         match make.all(&node) {
@@ -422,7 +606,10 @@ pub fn offer(source: &[u8], parsed: &Parsed, script: usize) -> Offer {
         touches: look.touches,
         reads: look.reads,
         results: look.results,
+        calls: look.calls,
         selves: look.selves,
+        aliases: look.aliases,
+        is_asker: look.is_asker,
         writes: prints(&look.writes),
         is_loader: look.is_loader,
         is_wild: look.is_wild,
@@ -487,9 +674,16 @@ struct Look<'t> {
     touches: Vec<(usize, Path, Act)>,
     reads: Vec<(usize, Path)>,
     results: Vec<(usize, Path)>,
+    calls: Vec<(usize, Path, Vec<Kinds>)>,
     /// The call that is a statement of its own, so nobody wants what it gives.
     only_done: Option<&'t Expr>,
     writes: HashSet<Name>,
+    /// The function that this is in, if it is one inside of the module.
+    inside: Option<&'t Function>,
+    /// The functions that give back something of a module, and the values that are that, by their address, and what.
+    backs: Vec<(usize, usize, Path)>,
+    aliases: Vec<(Path, usize, Path)>,
+    is_asker: bool,
     is_loader: bool,
     is_wild: bool,
 }
@@ -514,8 +708,13 @@ impl<'t> Look<'t> {
             touches: Vec::new(),
             reads: Vec::new(),
             results: Vec::new(),
+            calls: Vec::new(),
             only_done: None,
             writes: HashSet::new(),
+            inside: None,
+            backs: Vec::new(),
+            aliases: Vec::new(),
+            is_asker: false,
             is_loader: false,
             is_wild: false,
         }
@@ -525,8 +724,45 @@ impl<'t> Look<'t> {
         self.block(&self.ast.main.body, true);
     }
 
+    fn function(&mut self, func: &'t Function) {
+        let around = self.inside.replace(func);
+        self.block(&func.body, false);
+        self.inside = around;
+    }
+
+    /// Whoever calls one of these functions of the module has something of another module.
+    fn find_aliases(&mut self, node: Option<&Node<'t>>, own: &[(Path, Act)]) {
+        let mut places = Vec::new();
+        if let Some(node) = node {
+            // An object whose class this is has its functions too, and nobody knows who has such an object.
+            let is_class = matches!(node, Node::Table(fields, ..)
+                if fields.iter().any(|(name, ..)| matches!(name, Name::Text(name) if name.starts_with("__"))));
+            if !is_class {
+                node.each_place(&mut Path::new(), &mut |path, at| places.push((path, at)));
+            }
+        }
+        for (at, need, path) in std::mem::take(&mut self.backs) {
+            let Some((place, _)) = places.iter().find(|(_, other)| *other == at) else {
+                self.touch(need, path, Act::Leaks);
+                continue;
+            };
+            let place = place.clone();
+            if own.iter().any(|(path, act)| changes_result(&place, path, *act)) {
+                self.touch(need, path.clone(), Act::Leaks);
+            }
+            self.aliases.push((place, need, path));
+        }
+    }
+
     fn own_node(&mut self) -> Option<Node<'t>> {
+        let own = if self.backs.is_empty() {
+            Vec::new()
+        } else {
+            let later = self.later.iter().map(|(path, act, _)| (path.clone(), *act));
+            later.chain(self.own_writes.iter().map(|(path, _)| (path.clone(), Act::Writes))).collect()
+        };
         let node = self.last_node();
+        self.find_aliases(node.as_ref(), &own);
         let mut left = HashSet::new();
         if let Some(node) = &node {
             node.each_module(&mut |need| _ = left.insert(need));
@@ -604,7 +840,7 @@ impl<'t> Look<'t> {
                 if self.is_own(*var) && !self.ast.locals[*var].assigned() {
                     self.node = Some(Node::Function(func));
                 }
-                self.block(&func.body, false);
+                self.function(func);
             }
             StatKind::Function { target, func } => {
                 // "function M:add()" can be called with M itself, so what it does with "self" it does with M.
@@ -615,7 +851,7 @@ impl<'t> Look<'t> {
                     }
                 }
                 self.write(target, Some(Node::Function(func)), is_top);
-                self.block(&func.body, false);
+                self.function(func);
             }
             StatKind::Assign { targets, values } => {
                 let is_single = targets.len() == 1 && values.len() == 1;
@@ -635,8 +871,22 @@ impl<'t> Look<'t> {
                 self.value(value, How::Reads);
                 self.write(target, None, is_top);
             }
-            StatKind::GenericFor { values, body, .. } => {
-                values.iter().for_each(|value| self.value(value, How::Spreads));
+            StatKind::GenericFor { vars, values, body } => {
+                let list = match &values[..] {
+                    [value] => self.list_of(value),
+                    _ => None,
+                };
+                match (list, vars.get(1)) {
+                    // "for _, item in Config.Items": each round has one of them.
+                    (Some((list, (root, mut path))), Some(var)) if !self.ast.locals[*var].assigned() => {
+                        self.keys(list);
+                        self.read(&(root, path.clone()));
+                        path.push(None);
+                        self.read(&(root, path.clone()));
+                        self.has[*var] = Some((root, path));
+                    }
+                    _ => values.iter().for_each(|value| self.value(value, How::Spreads)),
+                }
                 self.block(body, false);
             }
             StatKind::Do(body) => self.block(body, is_top),
@@ -645,6 +895,13 @@ impl<'t> Look<'t> {
                 self.value(expr, How::Reads);
             }
             StatKind::Return(values) => {
+                if let (Some(function), [value]) = (self.inside, &values[..]) {
+                    if let Some((Root::Need(need), path)) = self.chain(value) {
+                        self.keys(value);
+                        self.read(&(Root::Need(need), path.clone()));
+                        return self.backs.push((address(function), need, path));
+                    }
+                }
                 for value in values {
                     match self.own {
                         Some(own) if std::ptr::eq(own, unfrozen(value)) => self.give(own),
@@ -735,7 +992,7 @@ impl<'t> Look<'t> {
                 Node::Table(fields, is_whole, value.span.start, is_frozen(value))
             }
             ExprKind::Function(func) => {
-                self.block(&func.body, false);
+                self.function(func);
                 Node::Function(func)
             }
             _ => match self.chain(value) {
@@ -746,6 +1003,12 @@ impl<'t> Look<'t> {
                 }
                 // "M.__index = M" is in many modules.
                 Some((Root::Own, path)) if path.is_empty() => Node::Own,
+                Some((root @ Root::Need(need), path)) => {
+                    self.keys(value);
+                    self.read(&(root, path.clone()));
+                    self.backs.push((address(unfrozen(value)), need, path));
+                    Node::Value(unfrozen(value))
+                }
                 _ => {
                     self.value(value, How::Leaks);
                     Node::Value(value)
@@ -786,7 +1049,16 @@ impl<'t> Look<'t> {
         }
     }
 
-    fn touch(&mut self, need: usize, path: Path, act: Act) {
+    fn touch(&mut self, need: usize, mut path: Path, mut act: Act) {
+        // Only where such a result comes from matters, not what of it changes.
+        if let Some(at) = path.iter().position(|name| *name == Some(Name::Result)) {
+            path.truncate(at + 1);
+            act = Act::Leaks;
+            if self.needs[need].steps.is_empty() {
+                self.is_asker = true;
+                return;
+            }
+        }
         if self.needs[need].steps.is_empty() {
             self.is_loader = true;
             self.is_wild |= act == Act::Writes && path.contains(&None);
@@ -822,8 +1094,30 @@ impl<'t> Look<'t> {
                 self.keys(object);
                 self.value(key, How::Leaks);
             }
+            ExprKind::Call(call) if !is_name(&call.func, self.ast, "require") => self.called(expr, call, How::Leaks),
             _ => {}
         }
+    }
+
+    /// The table that a loop goes through.
+    fn list_of(&mut self, value: &'t Expr) -> Option<(&'t Expr, (Root, Path))> {
+        let mut list = value;
+        if let ExprKind::Call(call) = &value.ungrouped().kind {
+            if let (ExprKind::Global(name), [inner]) = (&call.func.kind, &call.args[..]) {
+                list = if matches!(&**name, "pairs" | "ipairs") { inner } else { return None };
+            }
+        }
+        Some((list, self.chain(list)?))
+    }
+
+    fn called(&mut self, expr: &'t Expr, call: &'t Call, how: How) {
+        let is_only_done = self.only_done.take().is_some_and(|only_done| std::ptr::eq(only_done, expr));
+        // "Tools(1)" is wrong for a module that gives a table, whatever becomes of the result.
+        let is_whole = matches!(call.func.kind, ExprKind::Local(_) | ExprKind::Call(_)) && call.method.is_none();
+        if !is_only_done || is_whole {
+            self.asks(call);
+        }
+        self.call(call, how);
     }
 
     /// If this is something of a module, what it is.
@@ -834,6 +1128,12 @@ impl<'t> Look<'t> {
             ExprKind::Call(call) if call.method.is_none() && is_name(&call.func, self.ast, "require") => {
                 let module = call.args.first()?;
                 return Some((Root::Need(self.need(module, &call.func)), Path::new()));
+            }
+            ExprKind::Call(call) => {
+                let (root, mut path) = self.chain(&call.func)?;
+                path.extend(call.method.as_ref().map(|(name, _)| Some(Name::Text((&**name).into()))));
+                path.push(Some(Name::Result));
+                return Some((root, path));
             }
             ExprKind::Field(object, name, _) => (object, Some(Name::Text((&**name).into()))),
             ExprKind::Index(object, key) => (object, Name::of(key)),
@@ -872,7 +1172,11 @@ impl<'t> Look<'t> {
 
     fn value(&mut self, expr: &'t Expr, how: How) {
         if let Some((root, path)) = self.chain(expr) {
+            let is_only_done = self.only_done.is_some_and(|only_done| std::ptr::eq(only_done, expr));
             self.keys(expr);
+            if is_only_done {
+                return;
+            }
             self.read(&(root, path.clone()));
             let act = match how {
                 How::Reads => return,
@@ -903,7 +1207,7 @@ impl<'t> Look<'t> {
                 self.value(yes, how);
                 self.value(no, how);
             }
-            ExprKind::Function(func) => self.block(&func.body, false),
+            ExprKind::Function(func) => self.function(func),
             ExprKind::Table(items) => {
                 for item in items {
                     match item {
@@ -915,16 +1219,7 @@ impl<'t> Look<'t> {
                     }
                 }
             }
-            ExprKind::Call(call) => {
-                let is_only_done = self.only_done.take().is_some_and(|only_done| std::ptr::eq(only_done, expr));
-                // "Tools(1)" is wrong for a module that gives a table, whatever becomes of the result.
-                let is_whole =
-                    matches!(call.func.kind, ExprKind::Local(_) | ExprKind::Call(_)) && call.method.is_none();
-                if !is_only_done || is_whole {
-                    self.asks(call);
-                }
-                self.call(call, how);
-            }
+            ExprKind::Call(call) => self.called(expr, call, how),
             ExprKind::Global(name) if &**name == "require" => {
                 // "pcall(require, module)": whoever has it can load anything.
                 self.is_loader |= how == How::Leaks;
@@ -946,7 +1241,37 @@ impl<'t> Look<'t> {
         }
     }
 
+    /// What a function of another module gets here.
+    fn gives_to(&mut self, call: &'t Call) {
+        let (Some(flow), Some((Root::Need(need), mut path))) = (self.flow, self.chain(&call.func)) else { return };
+        let mut kinds = Vec::new();
+        if let Some((name, _)) = &call.method {
+            path.push(Some(Name::Text((&**name).into())));
+            // The object.
+            kinds.push(ANY);
+        }
+        // Somebody looks at the module anyway if it gives this function first.
+        if path.contains(&Some(Name::Result)) {
+            return;
+        }
+        kinds.extend(call.args.iter().map(|arg| match &arg.ungrouped().kind {
+            ExprKind::Nil => NIL,
+            ExprKind::Bool(_) => TRUE | FALSE,
+            ExprKind::Number(_) => NUMBER,
+            ExprKind::Str(_) | ExprKind::Interp(..) => TEXT,
+            ExprKind::Table(_) => TABLE,
+            ExprKind::Function(_) => FUNCTION,
+            _ => flow.value(arg).map(|value| value.kinds).filter(|kinds| *kinds != 0).unwrap_or(ANY),
+        }));
+        kinds.push(if call.args.last().is_some_and(Expr::is_multi) { ANY } else { NILS });
+        let one = (need, path, kinds);
+        if !self.calls.contains(&one) {
+            self.calls.push(one);
+        }
+    }
+
     fn call(&mut self, call: &'t Call, how: How) {
+        self.gives_to(call);
         if call.method.is_some() {
             // A method of the module itself is looked at there. Anything else can change what is in front of it.
             let whole = self.chain(&call.func).filter(|(_, path)| path.is_empty());
@@ -973,7 +1298,8 @@ impl<'t> Look<'t> {
             let how = match (&*library, at) {
                 (
                     "type" | "typeof" | "tostring" | "tonumber" | "print" | "warn" | "rawlen" | "rawget" | "rawequal"
-                    | "require" | "table.find" | "table.concat" | "table.maxn" | "table.isfrozen",
+                    | "require" | "wait" | "task.wait" | "table.find" | "table.concat" | "table.maxn"
+                    | "table.isfrozen",
                     _,
                 ) => How::Reads,
                 // They give back the first argument.
@@ -996,6 +1322,22 @@ impl<'t> Node<'t> {
             Self::Value(expr) => tell(expr),
             Self::Table(fields, ..) => fields.iter().for_each(|(_, _, node)| node.each_value(tell)),
             Self::Function(_) | Self::Module(_) | Self::Own | Self::Open => {}
+        }
+    }
+
+    /// Where each value is, by its address, and what each function gives back.
+    fn each_place(&self, path: &mut Path, tell: &mut dyn FnMut(Path, usize)) {
+        match self {
+            Self::Function(func) => tell(path.iter().cloned().chain([Some(Name::Result)]).collect(), address(*func)),
+            Self::Value(value) => tell(path.clone(), address(*value)),
+            Self::Table(fields, ..) => {
+                for (name, _, node) in fields {
+                    path.push(Some(name.clone()));
+                    node.each_place(path, tell);
+                    path.pop();
+                }
+            }
+            _ => {}
         }
     }
 
@@ -1087,6 +1429,29 @@ impl<'t> Node<'t> {
     }
 }
 
+/// The functions that the script puts into tables of its variables, as in `function Door:open()`.
+#[derive(Default)]
+struct Methods<'t> {
+    /// The table of each one.
+    classes: HashMap<FunctionId, (LocalId, &'t Function)>,
+    /// Nothing for a name that is there twice.
+    by_name: HashMap<(LocalId, Rc<str>), Option<FunctionId>>,
+}
+
+impl<'t> Methods<'t> {
+    fn of(ast: &'t Ast) -> Self {
+        let mut all = Self::default();
+        ast.main.body.each_stat(&mut |stat| {
+            let StatKind::Function { target, func } = &stat.kind else { return };
+            let ExprKind::Field(object, name, _) = &target.kind else { return };
+            let ExprKind::Local(id) = object.kind else { return };
+            all.classes.insert(func.id, (id, func));
+            all.by_name.entry((id, name.clone())).and_modify(|one| *one = None).or_insert(Some(func.id));
+        });
+        all
+    }
+}
+
 /// Makes what other scripts can have out of the tree.
 struct Make<'t> {
     source: &'t [u8],
@@ -1097,6 +1462,10 @@ struct Make<'t> {
     /// The variable with the table that the module gives, if there is one.
     table: Option<LocalId>,
     functions: Option<(Functions<'t>, Doing<'t>)>,
+    methods: Option<Methods<'t>>,
+    plain: Option<Plain<'t>>,
+    /// How many functions this is in: one can give another one.
+    depth: usize,
 }
 
 impl<'t> Make<'t> {
@@ -1152,19 +1521,154 @@ impl<'t> Make<'t> {
             What::Function(id) if value.is(FUNCTION) => self.function(*id as usize),
             What::Import(import) if value.is(TABLE) => Gift::Table(import.gifts.clone()),
             What::Foreign(foreign) if value.is(FUNCTION) => Gift::Function(foreign.snippet.clone()),
-            What::Gives(kinds) if value.is(FUNCTION) => Gift::Gives(*kinds),
+            What::Gives(gives) if value.is(FUNCTION) => Gift::Gives(gives.results.clone()),
+            What::Fresh(shape) if value.is(TABLE) => self.new_table(shape),
+            What::Fresh(_) | What::Import(_) if value.can(TABLE) => {
+                let table = Value { kinds: TABLE, what: value.what.clone() };
+                match self.known(&table) {
+                    Gift::Some(_) => Gift::Some(value.kinds),
+                    gift => Gift::Or(value.kinds & !TABLE, gift.into()),
+                }
+            }
             _ => Gift::Some(value.kinds),
         }
     }
 
+    /// A table that a function made for whoever called it.
+    fn new_table(&mut self, shape: &Shape) -> Gift {
+        let place = Place { script: self.script, line: 0, text: 0 };
+        let class = match &shape.class {
+            None => None,
+            Some(class) if class.of.is_some() && class.of == self.table.map(|id| id as u32) => Some(Class::Own),
+            Some(class) => match self.new_table(class) {
+                Gift::New(gifts) => Some(Class::Table(gifts)),
+                _ => return Gift::Some(TABLE),
+            },
+        };
+        if shape.fields.len() > MANY || self.depth >= DEEP_FUNCTIONS {
+            return Gift::Some(TABLE);
+        }
+        self.depth += 1;
+        let mut fields = Vec::new();
+        for (key, value) in &shape.fields {
+            let name = match key {
+                Key::Text(text) => std::str::from_utf8(text).ok().map(|text| Name::Text(text.into())),
+                Key::Number(bits) => Some(Name::Number(*bits)),
+            };
+            if let Some(name) = name {
+                fields.push((name, Field { gift: self.known(value), place }));
+            }
+        }
+        self.depth -= 1;
+        let is_open = !shape.rest.is(NILS) || shape.list.is_some() || fields.len() < shape.fields.len();
+        Gift::New(Gifts::new(fields, is_open, place).behind(class).into())
+    }
+
     fn function(&mut self, id: FunctionId) -> Gift {
-        if let Some(snippet) = self.snippet(id) {
-            return Gift::Function(snippet.into());
+        if self.depth >= DEEP_FUNCTIONS {
+            return Gift::Some(FUNCTION);
         }
-        match self.flow.results(id) {
-            [ANY, ANY, ANY, ANY] => Gift::Some(FUNCTION),
-            kinds => Gift::Gives(kinds),
+        self.depth += 1;
+        let gives = self.results(id).map(Arc::new);
+        let gift = match (self.snippet(id), gives) {
+            (Some(snippet), gives) => Gift::Function(snippet.giving(gives).into()),
+            (None, Some(gives)) => Gift::Gives(gives),
+            _ => Gift::Some(FUNCTION),
+        };
+        self.depth -= 1;
+        gift
+    }
+
+    /// What a function gives back, and what it does with its object.
+    fn results(&mut self, id: FunctionId) -> Option<Results> {
+        let flow = self.flow;
+        let returns = flow.returns(id)?;
+        let mut names = Vec::new();
+        let on_self = self.on_self(id, &mut names, &mut Vec::new()).then(|| {
+            names.sort_unstable();
+            names.dedup();
+            names
+        });
+        let plain = self.plain.get_or_insert_with(|| Plain::new(self.ast, self.flow));
+        let needs = plain.functions[id].map_or(Vec::new(), |func| {
+            let needs = Needs::new(&*plain).of(func);
+            let count = needs.iter().rposition(Option::is_some).map_or(0, |last| last + 1);
+            needs[..count].iter().map(|need| need.map_or(ANY, |need| need.kinds)).collect()
+        });
+        if needs.is_empty() && on_self.is_none() && returns.first.iter().all(Value::is_any) {
+            return None;
         }
+        let mut case = |case: &[Value; RESULTS]| case.each_ref().map(|value| self.known(value));
+        let first = case(&returns.first);
+        // One case says no more than all of them.
+        let cases = if returns.cases.len() > 1 { returns.cases.iter().map(case).collect() } else { Vec::new() };
+        Some(Results::new(first, cases, on_self, needs))
+    }
+
+    /// Collects the fields that a method uses of its object. Tells whether it does nothing else with it.
+    fn on_self(&mut self, id: FunctionId, names: &mut Vec<OnSelf>, seen: &mut Vec<FunctionId>) -> bool {
+        if seen.contains(&id) {
+            return true;
+        }
+        seen.push(id);
+        let methods = self.methods.get_or_insert_with(|| Methods::of(self.ast));
+        let Some(&(class, func)) = methods.classes.get(&id) else { return false };
+        let Some(this) = func.params.first().copied() else { return false };
+        let local = &self.ast.locals[this];
+        if local.assigned() || local.reads.iter().any(|read| read.in_type) {
+            return false;
+        }
+        // What a function inside of it does can happen at any later time.
+        let is_later = |expr: &Expr| local.reads.iter().any(|read| read.function != id && read.span == expr.span);
+        let is_this = |expr: &Expr| matches!(expr.kind, ExprKind::Local(id) if id == this);
+        // The places where only a field of it is used.
+        let fine = Cell::new(0);
+        let mut called: Vec<Rc<str>> = Vec::new();
+        let is_known = Cell::new(true);
+        let written = RefCell::new(HashSet::new());
+        func.body.walk(
+            &mut |stat| {
+                let target = |target: &Expr| match &target.kind {
+                    ExprKind::Field(object, name, _) if is_this(object) => {
+                        written.borrow_mut().insert(name.clone());
+                        is_known.set(is_known.get() && !is_later(object));
+                    }
+                    ExprKind::Index(object, _) if is_this(object) => is_known.set(false),
+                    _ => {}
+                };
+                match &stat.kind {
+                    StatKind::Function { target: one, .. } | StatKind::Compound { target: one, .. } => target(one),
+                    StatKind::Assign { targets, .. } => targets.iter().for_each(target),
+                    _ => {}
+                }
+                stat.parts(&mut |part| {
+                    if let Part::Target(Expr { kind: ExprKind::Field(object, ..), .. }) = part {
+                        fine.set(fine.get() + usize::from(is_this(object)));
+                    }
+                });
+            },
+            &mut |expr| match &expr.kind {
+                ExprKind::Field(object, name, _) if is_this(object) => {
+                    fine.set(fine.get() + 1);
+                    names.push(OnSelf { name: (&**name).into(), is_written: false });
+                }
+                ExprKind::Call(call) if is_this(&call.func) => {
+                    fine.set(fine.get() + 1);
+                    if let Some((name, _)) = &call.method {
+                        called.push(name.clone());
+                    }
+                    is_known.set(is_known.get() && call.method.is_some() && !is_later(&call.func));
+                }
+                _ => {}
+            },
+        );
+        let written = written.into_inner();
+        names.extend(written.into_iter().map(|name| OnSelf { name: (&*name).into(), is_written: true }));
+        let inner: Option<Vec<FunctionId>> =
+            called.iter().map(|name| methods.by_name.get(&(class, name.clone())).copied().flatten()).collect();
+        // In "self.count += 1", it is read and written at once.
+        let is_all = fine.get() >= local.reads.len() && is_known.get();
+        is_all && inner.is_some_and(|inner| inner.into_iter().all(|id| self.on_self(id, names, seen)))
     }
 
     /// Cuts out a function, if it is one that a closed room would run.
@@ -1232,7 +1736,8 @@ impl<'t> Make<'t> {
         for (_, gift) in &known {
             gift.write(&mut hasher);
         }
-        Some(Snippet { source: source.into(), known, own, script: self.script, lines, print: hasher.finish() })
+        let (source, script, print) = (source.into(), self.script, hasher.finish());
+        Some(Snippet { source, known, own, script, lines, gives: None, print })
     }
 
     /// A table that only has these fields, for a function that needs no others.
@@ -1244,7 +1749,7 @@ impl<'t> Make<'t> {
         let place = Place { script: self.script, line: 0, text: 0 };
         let mut fields = Vec::new();
         for name in names {
-            let key = crate::possible::Key::Text(name.as_bytes().into());
+            let key = Key::Text(name.as_bytes().into());
             if let Some((_, value)) = shape.fields.iter().find(|(other, _)| *other == key) {
                 fields.push((Name::Text((*name).into()), Field { gift: self.constant(value)?, place }));
             }
@@ -1262,8 +1767,8 @@ impl<'t> Make<'t> {
                 let mut fields = Vec::new();
                 for (key, value) in &shape.fields {
                     let name = match key {
-                        crate::possible::Key::Text(text) => Name::Text(std::str::from_utf8(text).ok()?.into()),
-                        crate::possible::Key::Number(bits) => Name::Number(*bits),
+                        Key::Text(text) => Name::Text(std::str::from_utf8(text).ok()?.into()),
+                        Key::Number(bits) => Name::Number(*bits),
                     };
                     fields.push((name, Field { gift: self.constant(value)?, place }));
                 }
@@ -1286,6 +1791,6 @@ fn is_constant(gift: &Gift) -> bool {
         Gift::Some(kinds) => matches!(*kinds, NIL | TRUE | FALSE),
         Gift::Number(_) | Gift::Text(_) => true,
         Gift::Table(gifts) => !gifts.is_open && gifts.fields.iter().all(|(_, field)| is_constant(&field.gift)),
-        Gift::Function(_) | Gift::Gives(_) | Gift::Module(_) => false,
+        Gift::Function(_) | Gift::Gives(_) | Gift::New(_) | Gift::Or(..) | Gift::Module(_) => false,
     }
 }

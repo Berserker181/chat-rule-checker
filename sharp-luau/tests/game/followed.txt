@@ -1,0 +1,1591 @@
+Small games, each with the lines that stop a script. The first line of a case is its name, the second one has the lines.
+What official Luau says about the ones with one script was written down first.
+=== a result that depends on the argument
+Main:10
+--- Main
+local function getValue(valid)
+	if valid then
+		return 50
+	end
+	return nil
+end
+local a = getValue(true)
+local b = getValue(false)
+print(a + 10)
+print(b + 10)
+=== calculating with a field that is not there
+Main:2
+--- Main
+local t = {}
+local value = 100 * 2 + t.unknownBonus
+=== branch
+Main:7
+--- Main
+local value = nil
+if math.random() > 0.5 then
+	value = 10
+else
+	value = 20
+end
+print(value.x.y)
+=== branch ok
+nothing
+--- Main
+local value = nil
+if math.random() > 0.5 then
+	value = 10
+else
+	value = 20
+end
+print(value + 5)
+=== buf2
+Main:1
+--- Main
+buffer.writeu8('x', 0, 1)
+=== class
+Main:12
+--- Main
+local Weapon = {}
+Weapon.__index = Weapon
+function Weapon.new()
+	local self = setmetatable({}, Weapon)
+	self.Damage = 25
+	return self
+end
+function Weapon:GetDamage()
+	return self.Damage
+end
+local sword = Weapon.new()
+print(sword:GetPrice() + 10)
+=== class field
+Main:9
+--- Main
+local Weapon = {}
+Weapon.__index = Weapon
+function Weapon.new()
+	local self = setmetatable({}, Weapon)
+	self.Damage = 25
+	return self
+end
+local sword = Weapon.new()
+print(sword.Price + 10)
+=== class ok
+nothing
+--- Main
+local Weapon = {}
+Weapon.__index = Weapon
+function Weapon.new()
+	local self = setmetatable({}, Weapon)
+	self.Damage = 25
+	return self
+end
+function Weapon:GetDamage()
+	return self.Damage
+end
+local sword = Weapon.new()
+print(sword:GetDamage() + 10)
+=== class parent
+Main:9
+--- Main
+local A = {}
+A.__index = A
+function A.hi(self) return 1 end
+local B = setmetatable({}, { __index = A })
+B.__index = B
+function B.new() return setmetatable({}, B) end
+local b = B.new()
+print(b:hi())
+print(b:ho())
+=== class result
+Main:12
+--- Main
+local Weapon = {}
+Weapon.__index = Weapon
+function Weapon.new()
+	local self = setmetatable({}, Weapon)
+	self.Damage = 25
+	return self
+end
+function Weapon:GetDamage()
+	return self.Damage
+end
+local sword = Weapon.new()
+print(sword:GetDamage().x.y)
+=== class two
+Main:11
+--- Main
+local Weapon = {}
+Weapon.__index = Weapon
+function Weapon.new()
+	local self = setmetatable({}, Weapon)
+	self.Damage = 25
+	return self
+end
+local a = Weapon.new()
+local b = Weapon.new()
+a.Damage = nil
+print(a.Damage + 1)
+=== class two ok
+nothing
+--- Main
+local Weapon = {}
+Weapon.__index = Weapon
+function Weapon.new()
+	local self = setmetatable({}, Weapon)
+	self.Damage = 25
+	return self
+end
+local a = Weapon.new()
+local b = Weapon.new()
+a.Damage = nil
+print(b.Damage + 1)
+=== clear
+Main:3
+--- Main
+local t = {1, 2}
+table.clear(t)
+print(t[1] + 1)
+=== clone
+Main:4
+--- Main
+local source = {Damage = 10}
+local copy = table.clone(source)
+copy.Damage = nil
+print(copy.Damage + 5)
+=== clone ok
+nothing
+--- Main
+local source = {Damage = 10}
+local copy = table.clone(source)
+copy.Damage = nil
+print(source.Damage + 5)
+=== closure
+Main:7
+--- Main
+local function make()
+	local n = 0
+	return { add = function() n += 1 return n end }
+end
+local c = make()
+print(c.add() + 1)
+print(c.sub())
+=== corr
+Main:9
+--- Main
+local function getData(valid)
+	if valid then
+		return true, {Coins = 10}
+	end
+	return false, nil
+end
+local success, data = getData(math.random() > 0.5)
+if not success then
+	print(data.Coins)
+end
+=== corr ok
+nothing
+--- Main
+local function getData(valid)
+	if valid then
+		return true, {Coins = 10}
+	end
+	return false, nil
+end
+local success, data = getData(math.random() > 0.5)
+if success then
+	print(data.Coins)
+end
+=== create
+Main:2
+--- Main
+local list = table.create(5)
+print(list[1] + 10)
+=== create2
+Main:2
+--- Main
+local list = table.create(5, 1)
+print(list[6] + 10)
+=== create2 ok
+nothing
+--- Main
+local list = table.create(5, 1)
+print(list[5] + 10)
+=== defer
+Main:2
+--- Main
+local function create() return 5 end
+task.defer(create())
+=== defer nil
+Main:2
+--- Main
+local function create() print(1) end
+task.defer(create())
+=== defer ok
+nothing
+--- Main
+local create = function()
+	return function()
+		print('hello')
+	end
+end
+task.defer(create())
+=== factory
+Main:4
+--- Main
+local function make(n)
+	return function() return n end
+end
+print(make(5)().x.y)
+=== gsub
+Main:3
+--- Main
+local s = 'a b'
+local n = tonumber((s:gsub('a', '1')))
+table.insert({}, s:gsub('a', 'b'))
+=== guard ok
+nothing
+--- Main
+local function getItem() return ({ { Price = 1 } })[math.random(2)] end
+local item = getItem()
+if item == nil then
+	return
+end
+print(item.Price)
+=== loop
+Main:5
+--- Main
+local values = {}
+for i = 1, 5 do
+	values[i] = i * 10
+end
+print(values[6] + 1)
+=== loop big
+Main:5
+--- Main
+local values = {}
+for i = 1, 100000 do
+	values[i] = i * 10
+end
+print(values[0] + 1)
+=== loop break
+Main:6
+--- Main
+local values = {}
+for i = 1, 5 do
+	if math.random() > 0.5 then break end
+	values[i] = i * 10
+end
+print(values[7] + 1)
+=== loop break ok
+nothing
+--- Main
+local values = {}
+for i = 1, 5 do
+	if math.random() > 0.5 then break end
+	values[i] = i * 10
+end
+print((values[2] or 0) + 1)
+=== loop down
+Main:5
+--- Main
+local values = {}
+for i = 5, 1, -1 do
+	values[i] = i * 10
+end
+print(values[0] + 1)
+=== loop ok
+nothing
+--- Main
+local values = {}
+for i = 1, 5 do
+	values[i] = i * 10
+end
+print(values[3] + 1)
+=== loop pairs
+Main:5
+--- Main
+local values = {}
+for _, name in {'a', 'b'} do
+	values[name] = true
+end
+print(values.a.b.c)
+=== loop rm
+Main:6
+--- Main
+local values = {}
+for i = 1, 5 do
+	values[i] = i * 10
+end
+table.remove(values, 5)
+print(values[5] + 1)
+=== nested
+Main:4
+--- Main
+local t = { a = { b = 1 } }
+local u = table.clone(t)
+u.a.b = nil
+print(t.a.b + 1)
+=== pack
+Main:3
+--- Main
+local t = table.pack(1, 2)
+print(t.n + 1)
+print(t[3] + 1)
+=== recall args
+Main:7
+--- Main
+local function createButton(name, posX, posY, callback)
+	local b = Instance.new('TextButton')
+	b.Position = UDim2.new(0, posX, 0, posY)
+	b.MouseButton1Click:Connect(callback)
+end
+createButton('a', 1, 2, function() end)
+createButton('SFX', rightFrame, function() end)
+=== recall data
+Main:3
+--- Main
+local ut = {}
+function ut.go() return ut end
+function ut.data:Send(x) return x end
+ut.data = {}
+return ut
+=== recall data2
+Main:3
+--- Main
+local ut = {}
+local s = { hi = function() local x = table.clone(ut) x.data.a = 1 return x end }
+function ut.data:Send(x) return x end
+ut.data = {}
+return ut
+=== recall find2
+Main:3
+--- Main
+local HttpService = game:GetService('HttpService')
+local body = HttpService:GetAsync('http://a.b')
+print(body.find('x'))
+=== recall glob
+Main:1
+--- Main
+table.insert(vapeConnections, 5)
+=== recall wrap
+Main:2
+--- Main
+local GetService = game.GetService
+print(GetService('CoreGui'))
+=== rm first
+Main:3
+--- Main
+local items = {10, 20, 30}
+table.remove(items, 1)
+print(items[3] + 10)
+=== rm first ok
+nothing
+--- Main
+local items = {10, 20, 30}
+table.remove(items, 1)
+print(items[2] + 10)
+=== rm last
+Main:3
+--- Main
+local items = {10, 20, 30}
+table.remove(items, 3)
+print(items[3] + 10)
+=== searchi
+Main:8
+--- Main
+local list = { 'a', 'b' }
+local function find(w)
+	for i, one in ipairs(list) do
+		if one == w then return i end
+	end
+end
+print(find('a') + 1)
+print(find('moon') + 1)
+=== select
+Main:1
+--- Main
+print(select(2, 'a').x)
+=== self miss
+Main:7
+--- Main
+local Class = {}
+Class.__index = Class
+function Class.new()
+	return setmetatable({ n = 1 }, Class)
+end
+function Class:go()
+	self:run()
+end
+return Class
+=== setmeta later
+Main:13
+--- Main
+local Class = {}
+Class.__index = Class
+function Class.new(n)
+	local self = {}
+	self.n = n
+	setmetatable(self, Class)
+	self:init()
+	return self
+end
+function Class:init() self.ready = true end
+local c = Class.new(1)
+print(c.ready, c.n + 1)
+c:stop()
+=== settings
+Main:2
+--- Main
+local settings = { Damage = 25, Owner = workspace.X.Value }
+print(settings.Damage.x.y)
+=== unpack
+Main:3
+--- Main
+local a, b, c = table.unpack({1, 2})
+print(a + b)
+print(c + 1)
+=== vararg
+Main:6
+--- Main
+local function f(...)
+	local a, b = ...
+	return b
+end
+print(f(1, 2) + 1)
+print(f(1) + 1)
+=== nested field text
+Main:2
+--- Config
+return { Items = { Sword = { Price = "10 coins" } } }
+--- Main
+local Config = require(script.Parent.Config)
+print(Config.Items.Sword.Price + 10)
+=== shop gives a nested table
+Main:3
+--- Config
+return { Items = { Sword = { Price = {} } } }
+--- Shop
+local Config = require(script.Parent.Config)
+local Shop = {}
+function Shop.Get()
+	return Config.Items.Sword
+end
+return Shop
+--- Main
+local Shop = require(script.Parent.Shop)
+local sword = Shop.Get()
+print(sword.Price + 10)
+=== shop gives a table where a number is needed
+Main:3
+--- Config
+return { Items = { Sword = { Price = 5 } } }
+--- Shop
+local Config = require(script.Parent.Config)
+return { Get = function() return Config.Items.Sword end }
+--- Main
+local Shop = require(script.Parent.Shop)
+local sword = Shop.Get()
+print(sword + 10)
+=== shop right
+nothing
+--- Config
+return { Items = { Sword = { Price = 5 } } }
+--- Shop
+local Config = require(script.Parent.Config)
+return { Get = function() return Config.Items.Sword end }
+--- Main
+local Shop = require(script.Parent.Shop)
+local sword = Shop.Get()
+print(sword.Price + 10)
+=== misspelled nested
+Main:2
+--- Config
+return { Items = { Sword = { Price = 5 } } }
+--- Main
+local Config = require(script.Parent.Config)
+print(Config.Items.Swrod.Price)
+=== lookup by variable
+Main:3
+--- Config
+return { Items = { Sword = { Price = 5 } } }
+--- Main
+local Config = require(script.Parent.Config)
+local name = "Bow"
+print(Config.Items[name].Price)
+=== module class
+Main:4
+--- Thing
+local Thing = {}
+Thing.__index = Thing
+function Thing.new() return setmetatable({ n = 1 }, Thing) end
+function Thing:Go() return self.n end
+return Thing
+--- Main
+local Thing = require(script.Parent.Thing)
+local t = Thing.new()
+print(t:Go())
+t:Stop()
+=== module class field
+Main:3
+--- Thing
+local Thing = {}
+Thing.__index = Thing
+function Thing.new() return setmetatable({ n = 1 }, Thing) end
+function Thing:Go() return self.n end
+return Thing
+--- Main
+local Thing = require(script.Parent.Thing)
+local t = Thing.new()
+print(t.count + 1)
+=== module class method result
+Main:3
+--- Thing
+local Thing = {}
+Thing.__index = Thing
+function Thing.new() return setmetatable({ n = 1 }, Thing) end
+function Thing:Info() return { a = 1 } end
+return Thing
+--- Main
+local Thing = require(script.Parent.Thing)
+local t = Thing.new()
+print(t:Info() + 1)
+=== module class right
+nothing
+--- Thing
+local Thing = {}
+Thing.__index = Thing
+function Thing.new(n) local self = setmetatable({}, Thing) self.n = n self:Init() return self end
+function Thing:Init() self.count = 0 end
+function Thing:Go() return self.n end
+return Thing
+--- Main
+local Thing = require(script.Parent.Thing)
+local t = Thing.new(4)
+print(t:Go() + 1, t.count + 1)
+=== wrong argument of a module function
+Main:2
+--- Math2
+local M = {}
+function M.half(n) return n / 2 end
+return M
+--- Main
+local M = require(script.Parent.Math2)
+print(M.half())
+=== wrong argument type of a module function
+Main:2
+--- Math2
+local M = {}
+function M.half(n) return math.floor(n) end
+return M
+--- Main
+local M = require(script.Parent.Math2)
+print(M.half({}))
+=== optional argument of a module function
+nothing
+--- Math2
+local M = {}
+function M.half(n) n = n or 4 return math.floor(n) end
+function M.third(n) if n then return n / 3 end return 0 end
+return M
+--- Main
+local M = require(script.Parent.Math2)
+print(M.half(), M.third())
+=== defer a result
+Main:2
+--- Work
+local W = {}
+function W.start() return 5 end
+return W
+--- Main
+local W = require(script.Parent.Work)
+task.defer(W.start())
+=== defer a function that comes back
+nothing
+--- Work
+local W = {}
+function W.start() return function() print("x") end end
+return W
+--- Main
+local W = require(script.Parent.Work)
+task.defer(W.start())
+=== defer nothing
+Main:2
+--- Work
+local W = {}
+function W.start() print("x") end
+return W
+--- Main
+local W = require(script.Parent.Work)
+task.defer(W.start())
+=== through two modules
+Main:2
+--- A
+return { value = "x" }
+--- B
+local A = require(script.Parent.A)
+return { A = A, name = A.value }
+--- Main
+local B = require(script.Parent.B)
+print(B.A.other.x)
+=== module gives a module
+Main:2
+--- A
+return { value = "x" }
+--- B
+return require(script.Parent.A)
+--- Main
+local B = require(script.Parent.B)
+print(B.other.x)
+=== module field used as function
+Main:2
+--- A
+return { value = "x" }
+--- Main
+local A = require(script.Parent.A)
+A.value()
+=== module table is changed
+nothing
+--- A
+return { items = {} }
+--- Fill
+local A = require(script.Parent.A)
+A.items.Sword = { Price = 1 }
+--- Main
+local A = require(script.Parent.A)
+print(A.items.Sword.Price)
+=== list of a module
+Main:3
+--- A
+return { names = { { Cost = 1 }, { Cost = 2 } } }
+--- Main
+local A = require(script.Parent.A)
+for _, name in A.names do
+	print(name.Price.x)
+end
+=== destructured function
+Main:3
+--- A
+local A = {}
+function A.find() return nil end
+return A
+--- Main
+local A = require(script.Parent.A)
+local find = A.find
+print(find().x)
+=== module constant to roblox
+Main:2
+--- A
+return { wait = {} }
+--- Main
+local A = require(script.Parent.A)
+task.wait(A.wait)
+=== two results of a module
+Main:3
+--- A
+local A = {}
+function A.load(id)
+	if not id then return false, "no id" end
+	return true, { name = "x" }
+end
+return A
+--- Main
+local A = require(script.Parent.A)
+local ok, data = A.load(5)
+print(data.x.y)
+=== function of a nested table
+Main:2
+--- A
+local A = { Tools = {} }
+function A.Tools.get() return 5 end
+return A
+--- Main
+local A = require(script.Parent.A)
+print(A.Tools.get().x.y)
+=== missing function of a nested table
+Main:2
+--- A
+local A = { Tools = {} }
+function A.Tools.get() return 5 end
+return A
+--- Main
+local A = require(script.Parent.A)
+print(A.Tools.got())
+=== frozen
+Main:2
+--- A
+return table.freeze({ Kinds = table.freeze({ One = 1 }) })
+--- Main
+local A = require(script.Parent.A)
+print(A.Kinds.Two.x)
+=== a list that somebody fills through the function
+nothing
+--- Config
+return { Items = { Sword = { Price = 5 } } }
+--- Shop
+local Config = require(script.Parent.Config)
+return { Get = function() return Config.Items.Sword end }
+--- Other
+local Shop = require(script.Parent.Shop)
+Shop.Get().Look = { Red = 1 }
+--- Main
+local Shop = require(script.Parent.Shop)
+local Config = require(script.Parent.Config)
+print(Shop.Get().Look.Red, Config.Items.Sword.Look.Red)
+=== a result that goes to somebody else
+nothing
+--- Config
+return { Items = { Sword = { Price = 5 } } }
+--- Shop
+local Config = require(script.Parent.Config)
+return { Get = function() return Config.Items.Sword end }
+--- Other
+local Shop = require(script.Parent.Shop)
+local sword = Shop.Get()
+script.Parent.Paint:Fire(sword)
+--- Main
+local Shop = require(script.Parent.Shop)
+print(Shop.Get().Look.Red)
+=== the function goes to somebody else
+nothing
+--- Config
+return { Items = { Sword = { Price = 5 } } }
+--- Shop
+local Config = require(script.Parent.Config)
+return { Get = function() return Config.Items.Sword end }
+--- Other
+local Shop = require(script.Parent.Shop)
+script.Parent.Paint:Fire(Shop.Get)
+--- Main
+local Shop = require(script.Parent.Shop)
+print(Shop.Get().Look.Red)
+=== all functions go through a loop
+nothing
+--- Config
+return { Items = { Sword = { Price = 5 } } }
+--- Shop
+local Config = require(script.Parent.Config)
+return { Get = function() return Config.Items.Sword end }
+--- Other
+for _, get in pairs(require(script.Parent.Shop)) do
+	get().Look = { Red = 1 }
+end
+--- Main
+local Shop = require(script.Parent.Shop)
+print(Shop.Get().Look.Red)
+=== the module itself changes what its function gives
+nothing
+--- Config
+return { Items = { Sword = { Price = 5 } } }
+--- Shop
+local Config = require(script.Parent.Config)
+local Shop = {}
+function Shop.Get() return Config.Items.Sword end
+Shop.Get().Look = { Red = 1 }
+return Shop
+--- Main
+local Shop = require(script.Parent.Shop)
+print(Shop.Get().Look.Red)
+=== what a function gives is written under its whole name
+nothing
+--- Config
+return { Items = { Sword = { Price = 5 } } }
+--- Shop
+local Config = require(script.Parent.Config)
+return { Get = function() return Config.Items.Sword end }
+--- Other
+local Config = require(script.Parent.Config)
+Config.Items.Sword.Look = { Red = 1 }
+--- Main
+local Shop = require(script.Parent.Shop)
+print(Shop.Get().Look.Red)
+=== a module that nobody can name
+nothing
+--- Config
+return { Items = { Sword = { Price = 5 } } }
+--- Shop
+local Config = require(script.Parent.Config)
+return { Get = function() return Config.Items.Sword end }
+--- Other
+for _, module in script.Parent:GetChildren() do
+	if module:IsA("ModuleScript") then
+		local Any = require(module)
+		Any.Get().Look = { Red = 1 }
+	end
+end
+--- Main
+local Shop = require(script.Parent.Shop)
+print(Shop.Get().Look.Red)
+=== a loop changes the items
+nothing
+--- Config
+return { Items = { { Price = 5 }, { Price = 6 } } }
+--- Other
+local Config = require(script.Parent.Config)
+for _, item in Config.Items do
+	item.Look = { Red = 1 }
+end
+--- Main
+local Config = require(script.Parent.Config)
+for _, item in ipairs(Config.Items) do
+	print(item.Look.Red)
+end
+=== a loop over items with a field that is only in one
+nothing
+--- Config
+return { Items = { { Price = 5 }, { Price = 6, Look = { Red = 1 } } } }
+--- Main
+local Config = require(script.Parent.Config)
+for _, item in ipairs(Config.Items) do
+	if item.Look then print(item.Look.Red) end
+	print(item.Price + 1)
+end
+=== a loop over items without a field
+Main:3
+--- Config
+return { Items = { { Price = 5 }, { Price = 6 } } }
+--- Main
+local Config = require(script.Parent.Config)
+for _, item in ipairs(Config.Items) do
+	print(item.Cost + 1)
+end
+=== the same through two functions
+Main:4
+--- Config
+return { Items = { Sword = { Price = 5 } } }
+--- Store
+local Config = require(script.Parent.Config)
+local Store = {}
+function Store.Items() return Config.Items end
+return Store
+--- Shop
+local Store = require(script.Parent.Store)
+local Shop = {}
+function Shop.All() return Store.Items() end
+return Shop
+--- Main
+local Shop = require(script.Parent.Shop)
+local all = Shop.All()
+print(all.Sword.Price + 1)
+print(all.Bow.Price)
+=== a list that the module keeps
+nothing
+--- Store
+local kept = {}
+local Store = {}
+function Store.All() return kept end
+return Store
+--- Other
+require(script.Parent.Store).All().Sword = { Price = 1 }
+--- Main
+local Store = require(script.Parent.Store)
+print(Store.All().Sword.Price)
+=== a method that somebody else adds
+nothing
+--- Thing
+local Thing = {}
+Thing.__index = Thing
+function Thing.new() return setmetatable({}, Thing) end
+return Thing
+--- Other
+local Thing = require(script.Parent.Thing)
+function Thing:Stop() return 5 end
+--- Main
+local Thing = require(script.Parent.Thing)
+local thing = Thing.new()
+print(thing:Stop() + 1)
+=== a method sets a field
+nothing
+--- Thing
+local Thing = {}
+Thing.__index = Thing
+function Thing.new() return setmetatable({}, Thing) end
+function Thing:Set(value) self:Put(value) end
+function Thing:Put(value) self.value = value end
+return Thing
+--- Main
+local Thing = require(script.Parent.Thing)
+local thing = Thing.new()
+thing:Set(5)
+print(thing.value + 1)
+=== a method that has not run yet, but others can have called it with the class
+nothing
+--- Thing
+local Thing = {}
+Thing.__index = Thing
+function Thing.new() return setmetatable({}, Thing) end
+function Thing:Set(value) self.value = value end
+return Thing
+--- Main
+local Thing = require(script.Parent.Thing)
+local thing = Thing.new()
+print(thing.value + 1)
+thing:Set(5)
+=== a field that an event sets later
+nothing
+--- Thing
+local Thing = {}
+Thing.__index = Thing
+function Thing.new(part)
+	local self = setmetatable({}, Thing)
+	part.Touched:Connect(function(hit) self.last = hit end)
+	return self
+end
+return Thing
+--- Main
+local Thing = require(script.Parent.Thing)
+local thing = Thing.new(workspace.Part)
+task.wait(5)
+print(thing.last.Name)
+=== a field that a method sets later
+nothing
+--- Thing
+local Thing = {}
+Thing.__index = Thing
+function Thing.new() return setmetatable({}, Thing) end
+function Thing:Watch(part) part.Touched:Connect(function(hit) self.last = hit end) end
+return Thing
+--- Main
+local Thing = require(script.Parent.Thing)
+local thing = Thing.new()
+thing:Watch(workspace.Part)
+task.wait(5)
+print(thing.last.Name)
+=== the module keeps its objects
+nothing
+--- Thing
+local Thing = {}
+Thing.__index = Thing
+local all = {}
+function Thing.new()
+	local self = setmetatable({}, Thing)
+	table.insert(all, self)
+	return self
+end
+function Thing.start() for _, one in all do one.ready = 1 end end
+return Thing
+--- Main
+local Thing = require(script.Parent.Thing)
+local thing = Thing.new()
+Thing.start()
+print(thing.ready + 1)
+=== an object that inherits from another module
+nothing
+--- Base
+local Base = {}
+Base.__index = Base
+function Base:Go() return 5 end
+return Base
+--- Thing
+local Base = require(script.Parent.Base)
+local Thing = setmetatable({}, Base)
+Thing.__index = Thing
+function Thing.new() return setmetatable({}, Thing) end
+return Thing
+--- Main
+local Thing = require(script.Parent.Thing)
+local thing = Thing.new()
+print(thing:Go() + 1)
+=== a table inside of an object
+nothing
+--- Thing
+local Thing = {}
+Thing.__index = Thing
+function Thing.new() return setmetatable({ items = {} }, Thing) end
+function Thing:Add(name) self.items[name] = { count = 1 } end
+return Thing
+--- Main
+local Thing = require(script.Parent.Thing)
+local thing = Thing.new()
+thing:Add("Sword")
+print(thing.items.Sword.count)
+=== two results that belong together
+Main:6
+--- Data
+local Data = {}
+function Data.load()
+	if math.random() > 0.5 then print("loaded") return true, { coins = 5 } end
+	return false, "no data"
+end
+return Data
+--- Main
+local Data = require(script.Parent.Data)
+local ok, data = Data.load()
+if ok then
+	print(data.coins + 1)
+else
+	print(data.coins.x, data - 1)
+end
+if ok then data.gems = {} print(data.gems.red) end
+=== the second result without a check
+nothing
+--- Data
+local Data = {}
+function Data.load()
+	if math.random() > 0.5 then print("loaded") return true, { coins = 5 } end
+	return false, nil
+end
+return Data
+--- Main
+local Data = require(script.Parent.Data)
+local ok, data = Data.load()
+if data then print(data.coins + 1) end
+if ok then print(data.coins + 1) end
+=== the same table twice
+nothing
+--- Main
+local function make() print(1) local t = {} return t, t end
+local a, b = make()
+b.x = 5
+print(a.x + 1)
+=== a table and one that it is in
+nothing
+--- Main
+local function make() print(1) local t = {} return { inner = t }, t end
+local a, b = make()
+a.inner.x = 5
+print(b.x + 1)
+=== the second table of a function
+Main:4
+--- Main
+local function make() print(1) return 5, { x = 1 } end
+local a, b = make()
+print(b.x + a)
+print(b.y + a)
+=== a table of the script that calculates
+nothing
+--- Main
+local Vector = {}
+Vector.__add = function(a, b) return a.x + b end
+local function make() print(1) return setmetatable({ x = 1 }, Vector) end
+print(make() + 1)
+local v = { x = 2 }
+setmetatable(v, Vector)
+print(v + 1)
+=== a table of the script that can't calculate
+Main:3 Main:5
+--- Main
+local function make() print(1) return { x = 1 } end
+if math.random() > 2 then
+	print(make() + 1)
+end
+print(({ x = 2 }) + 1)
+=== an object with its own test
+nothing
+--- Main
+local function name(item)
+	if item:IsA("Tool") then return rawget(item, "name") end
+	return nil
+end
+print(name({ name = "x", IsA = function() return true end }))
+=== an argument that a function needs
+Main:5
+--- Main
+local parts = {}
+local function put(name, size)
+	parts[name] = Vector3.new(size, size, size)
+end
+put("a", "wide" == "wide")
+put("b", 5)
+=== an argument that a function only needs sometimes
+nothing
+--- Main
+local function put(part, size)
+	if part then
+		part.Size = Vector3.new(size, size, size)
+	end
+end
+put(nil)
+put(workspace.Part, 5)
+local function add(a, b)
+	b = b or 1
+	return a + b
+end
+print(add(1))
+local function call(callback)
+	pcall(function() if callback then callback() end end)
+end
+call()
+=== long chains of methods
+nothing
+--- Main
+local text = tostring(workspace.Name)
+print(text:gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower():gsub("a", "b"):lower())
+=== inner missing
+Main:3
+--- Data
+local Data = {}
+function Data.read()
+	return { engine = { tower = 1 } }
+end
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+local kite = Work.read()
+print(kite.engine.gate + 1)
+=== inner table sum
+Main:3
+--- Data
+local Data = {}
+function Data.read()
+	return { engine = { tower = 1 } }
+end
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+local kite = Work.read()
+print(kite.engine + 1)
+=== inner missing with print
+Main:3
+--- Data
+local Data = {}
+function Data.read()
+	print(1)
+	return { engine = { tower = 1 } }
+end
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+local kite = Work.read()
+print(kite.engine.gate + 1)
+=== inner right
+nothing
+--- Data
+local Data = {}
+function Data.read()
+	print(1)
+	return { engine = { tower = 1 } }
+end
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+local kite = Work.read()
+kite.engine.gate = 5
+print(kite.engine.gate + 1)
+=== second sum
+Main:3
+--- Data
+local Data = {}
+function Data.read(value)
+	print(value)
+	if value then
+		return true, { engine = 1 }
+	end
+	return false, nil
+end
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+local ok, kite = Work.read(1)
+print(kite + 1)
+=== second missing guarded
+Main:4
+--- Data
+local Data = {}
+function Data.read(value)
+	print(value)
+	if value then
+		return true, { engine = 1 }
+	end
+	return false, nil
+end
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+local ok, kite = Work.read(1)
+if ok then
+	print(kite.speed + 1)
+end
+=== calling a table that can be called
+nothing
+--- Data
+local Data = {}
+Data.door = setmetatable({}, { __call = function() return 5 end })
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+print(Work.door() + 1)
+=== needs a number
+Main:2 Main:4
+--- Data
+local Data = {}
+function Data.add(count, name)
+	print(count + 1, name)
+end
+function Data.show(item)
+	print(item.Name)
+end
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+pcall(function() Work.add(nil, 1) end)
+Work.add(5)
+Work.show()
+=== needs nothing
+nothing
+--- Data
+local Data = {}
+function Data.add(count, name)
+	if not count then return end
+	print(count + 1, name)
+end
+function Data.show(item)
+	item = item or { Name = 1 }
+	print(item.Name)
+end
+function Data.check(item)
+	assert(item, "no item")
+	print(item.Name)
+end
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+Work.add(nil, 1)
+Work.show()
+Work.check({ Name = 1 })
+=== needs but replaced
+nothing
+--- Data
+local Data = {}
+function Data.show(item)
+	print(item.Name)
+end
+return Data
+--- Other
+local Work = require(script.Parent.Data)
+Work.show = function() end
+--- Main
+local Work = require(script.Parent.Data)
+Work.show()
+=== needs in a constructor
+Main:2
+--- Data
+local Data = {}
+Data.__index = Data
+function Data.new(owner)
+	local self = setmetatable({}, Data)
+	self.name = owner.Name
+	return self
+end
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+local one = Work.new()
+print(one)
+=== needs through another function
+Main:2
+--- Data
+local Data = {}
+local function show(item)
+	print(item.Name)
+end
+function Data.run(item)
+	show(item)
+end
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+Work.run(nil)
+=== needs of the third script
+Main:2
+--- Base
+local Base = {}
+function Base.show(item)
+	print(item.Name)
+end
+return Base
+--- Data
+return { Base = require(script.Parent.Base) }
+--- Main
+local Work = require(script.Parent.Data)
+Work.Base.show()
+=== door plus
+Main:2
+--- Data
+local Data = {}
+Data.door = {}
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+print(Work.door + 1)
+=== door call
+Main:2
+--- Data
+local Data = {}
+Data.door = {}
+return Data
+--- Main
+local Work = require(script.Parent.Data)
+print(Work.door())
+=== door call const
+Main:2
+--- Data
+return { door = {} }
+--- Main
+local Work = require(script.Parent.Data)
+print(Work.door())
+=== own
+Main:2
+--- Main
+local Work = { door = {}}
+print(Work.door())
+=== inner and outer
+nothing
+--- Main
+local cache
+local function make()
+	local inner = { x = 1 }
+	cache = inner
+	return { inner = inner, other = 1 }
+end
+local one = make()
+cache.x = { y = 1 }
+print(one.inner.x.y)
+=== inner in a function
+nothing
+--- Main
+local function make()
+	local inner = { x = 1 }
+	return { inner = inner, set = function() inner.x = { y = 1 } end }
+end
+local one = make()
+one.set()
+print(one.inner.x.y)
+=== inner twice
+nothing
+--- Main
+local function make()
+	local inner = { x = 1 }
+	return { a = inner, b = inner }
+end
+local one = make()
+one.a.x = { y = 1 }
+print(one.b.x.y)
+=== inner as the second result
+nothing
+--- Main
+local function make()
+	local inner = { x = 1 }
+	return { a = inner }, inner
+end
+local one, two = make()
+two.x = { y = 1 }
+print(one.a.x.y)
+=== inner changed by a function
+nothing
+--- Main
+local function make()
+	return { a = { x = 1 } }
+end
+local function change(of)
+	of.a.x = { y = 1 }
+end
+local one = make()
+change(one)
+print(one.a.x.y)
+=== inner given to a function
+nothing
+--- Main
+local function make()
+	return { a = { x = 1 } }
+end
+local function change(of)
+	of.x = { y = 1 }
+end
+local one = make()
+change(one.a)
+print(one.a.x.y)
+=== inner of two rounds
+Main:12
+--- Main
+local function make()
+	return { a = { x = 1 } }
+end
+local all = {}
+for at = 1, 3 do
+	local one = make()
+	all[at] = one.a
+	one.a.x = { y = 1 }
+	print(one.a.x.y)
+end
+local last = make()
+print(last.a.x.y)
+print(all[1].x.y)
+=== inner kept from before
+nothing
+--- Main
+local function make()
+	return { a = { x = 1 } }
+end
+local before
+for at = 1, 3 do
+	local one = make()
+	if before then
+		print(before.x.y)
+	end
+	before = one.a
+	before.x = { y = 1 }
+end
+=== inner of a parameter
+nothing
+--- Main
+local function make()
+	return { a = { x = 1 } }
+end
+local function use(one)
+	one.a.x = { y = 1 }
+	print(one.a.x.y)
+end
+use(make())
+=== list of new tables
+nothing
+--- Main
+local function make(next)
+	return { value = 1, next = next }
+end
+local one = make(make(make(nil)))
+one.next.value = { y = 1 }
+print(one.next.value.y, one.next.next.value + 1)
+=== inner behind an upvalue
+nothing
+--- Main
+local shared = { x = 1 }
+local function make()
+	return { a = shared }
+end
+local one = make()
+shared.x = { y = 1 }
+print(one.a.x.y)
+=== a method that needs its value
+Main:3
+--- Data
+local Data = {}
+Data.__index = Data
+function Data.new()
+	return setmetatable({ total = 0 }, Data)
+end
+function Data:add(count)
+	print(count + 1)
+end
+return Data
+--- Main
+local Data = require(script.Parent.Data)
+local one = Data.new()
+one:add()
+=== a method that gets its value
+nothing
+--- Data
+local Data = {}
+Data.__index = Data
+function Data.new()
+	return setmetatable({ total = 0 }, Data)
+end
+function Data:add(count)
+	print(count + 1)
+end
+return Data
+--- Main
+local Data = require(script.Parent.Data)
+local one = Data.new()
+one:add(1)
+one.add(one, 2)
+=== a function that can stop before it needs its value
+nothing
+--- Data
+local Data = {}
+function Data.show(item, isOn)
+	if isOn == nil then
+		return
+	end
+	print(item.Name)
+end
+function Data.wait(item)
+	while not item do
+		item = game:FindFirstChild("Item")
+	end
+	print(item.Name)
+end
+function Data.later(item)
+	task.defer(function()
+		print(item.Name)
+	end)
+end
+return Data
+--- Main
+local Data = require(script.Parent.Data)
+Data.show()
+Data.wait()
+Data.later()
+=== a function whose value can be text or a number
+nothing
+--- Data
+local Data = {}
+function Data.add(count)
+	print(count + 1)
+end
+function Data.join(text)
+	print("It is " .. text)
+end
+return Data
+--- Main
+local Data = require(script.Parent.Data)
+Data.add("5")
+Data.join(5)
+=== the values of another function
+nothing
+--- Data
+local Data = {}
+function Data.add(count, more)
+	print(count + more)
+end
+return Data
+--- Main
+local Data = require(script.Parent.Data)
+Data.add(math.modf(5.5))
+Data.add(...)
+=== a replaced built-in function
+nothing
+--- Data
+local Data = {}
+local math = { floor = tostring }
+function Data.show(item)
+	print(math.floor(item))
+end
+return Data
+--- Main
+local Data = require(script.Parent.Data)
+Data.show({})
+=== nil or a table can't be calculated with
+Main:7
+--- Main
+local function find(wanted)
+	print(wanted)
+	if wanted == game.Name then
+		return { size = 1 }
+	end
+end
+print(find("a") + 1)
+=== nil or an object that calculates
+nothing
+--- Main
+local Sum = {}
+Sum.__add = function() return 5 end
+local function find(wanted)
+	print(wanted)
+	if wanted == game.Name then
+		return setmetatable({}, Sum)
+	end
+end
+print((find("a") or 1) + 1)
+local one = setmetatable({}, Sum)
+print(one + 1)
+=== a service that is newer than the list
+nothing
+--- Main
+local service = (game :: any):GetService("NewestService")
+if service then
+	(service :: any):DoSomethingNew(1)
+end
+local part = workspace:FindFirstChildOfClass("NewestPart")
+if part then
+	part:DoSomethingNew()
+end

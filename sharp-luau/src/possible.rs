@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use crate::ast::BinOp;
 use crate::calc::Calc;
-use crate::gives::{Gifts, Name};
+use crate::gives::{Gifts, Name, Results};
 use crate::room::Foreign;
 
 /// Each bit is a kind that a value can have. No bit at all means that there is no value.
@@ -182,6 +182,8 @@ impl Key {
         match name {
             Name::Text(text) => Self::Text(text.as_bytes().into()),
             Name::Number(bits) => Self::Number(*bits),
+            // Nothing in a table has this name.
+            Name::Result => Self::Text([].into()),
         }
     }
     pub(crate) fn name(&self) -> Option<Name> {
@@ -205,14 +207,158 @@ pub struct Shape {
     pub fields: Vec<(Key, Value)>,
     /// What every other field can be.
     pub rest: Value,
+    /// Places that got values without anybody knowing which of them, such as in a loop.
+    pub list: Option<Rc<List>>,
+    /// What stands behind the table: a field that isn't in it is looked up there. With this, `rest` is always nil, and
+    /// `fields` has what somebody sees who asks for them.
+    pub class: Option<Rc<Shape>>,
+    /// The variable with the table that this is, if this stands behind others and nothing stands behind it.
+    pub of: Option<u32>,
+}
+
+/// See [`Shape::list`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct List {
+    pub lo: f64,
+    pub hi: f64,
+    /// What each of the places can be. Nothing in here is a table that is followed.
+    pub value: Value,
+    /// What was put there.
+    pub given: Value,
+    /// Where the only statement ends that did this. Zero if something else changed the table too.
+    pub by: u32,
+}
+
+impl List {
+    fn has(&self, place: f64) -> bool {
+        (self.lo..=self.hi).contains(&place)
+    }
+}
+
+/// A value in another function, which doesn't know the tables of this one.
+pub(crate) fn outside(mut value: Value) -> Value {
+    if value.can(TABLE) && matches!(value.what, What::Site(_) | What::Fresh(_) | What::Fixed(_)) {
+        value.what = What::Open;
+    }
+    value
 }
 
 impl Shape {
     pub fn empty() -> Self {
-        Self { fields: Vec::new(), rest: Value::kinds(NIL) }
+        Self { fields: Vec::new(), rest: Value::kinds(NIL), list: None, class: None, of: None }
     }
     pub fn field(&self, key: &Key) -> &Value {
-        self.fields.binary_search_by(|(name, _)| name.cmp(key)).map_or(&self.rest, |at| &self.fields[at].1)
+        if let Ok(at) = self.fields.binary_search_by(|(name, _)| name.cmp(key)) {
+            return &self.fields[at].1;
+        }
+        match (key, &self.list, &self.class) {
+            (Key::Number(bits), Some(list), _) if list.has(f64::from_bits(*bits)) => &list.value,
+            (_, _, Some(class)) => class.field(key),
+            _ => &self.rest,
+        }
+    }
+    /// Everything that it has is in `fields`.
+    pub fn is_whole(&self) -> bool {
+        self.rest.is(NILS) && self.list.is_none() && self.class.is_none()
+    }
+    /// A field gets a value. If that can be nil, whoever asks for it comes to the class.
+    pub fn give(&mut self, key: Key, value: Value) {
+        self.is_changed();
+        let value = self.or_class(&key, value);
+        self.set(key, value);
+    }
+    fn or_class(&self, key: &Key, value: Value) -> Value {
+        match &self.class {
+            Some(class) if value.can(NILS) && !class.field(key).is(NILS) => {
+                let behind = outside(class.field(key).clone());
+                if value.is(NILS) {
+                    behind
+                } else {
+                    value.only(!NILS).join(&behind, &mut Vec::new())
+                }
+            }
+            _ => value,
+        }
+    }
+    /// Something other than one certain statement of a loop changes the table.
+    pub fn is_changed(&mut self) {
+        if self.list.as_ref().is_some_and(|list| list.by != 0) {
+            Rc::make_mut(self.list.as_mut().expect("it was just there")).by = 0;
+        }
+    }
+    /// The places from `lo` to `hi` can have this value now, or what they had before.
+    pub fn spread(&mut self, (lo, hi): (f64, f64), value: &Value, by: u32, lost: &mut Vec<u32>) {
+        let is_it = |key: &Key| matches!(key, Key::Number(bits) if (lo..=hi).contains(&f64::from_bits(*bits)));
+        for (_, field) in self.fields.iter_mut().filter(|(key, _)| is_it(key)) {
+            *field = field.join(value, lost);
+        }
+        // Several names stand for it from here on.
+        lost.extend(value.site());
+        let value = &outside(value.clone());
+        let next = match &self.list {
+            Some(list) => List {
+                lo: list.lo.min(lo),
+                hi: list.hi.max(hi),
+                value: list.value.join(value, lost),
+                given: list.given.join(value, lost),
+                by: if list.by == by { by } else { 0 },
+            },
+            None => List { lo, hi, value: self.rest.join(value, lost), given: value.clone(), by },
+        };
+        self.list = Some(next.into());
+    }
+    /// Any field with a name of these kinds can have this value now.
+    pub fn weaken(&mut self, kinds: Kinds, value: &Value, lost: &mut Vec<u32>) {
+        self.is_changed();
+        let is_it = |name: &Key| match name {
+            Key::Text(_) => kinds & TEXT != 0,
+            Key::Number(_) => kinds & NUMBER != 0,
+        };
+        for (_, field) in self.fields.iter_mut().filter(|(name, _)| is_it(name)) {
+            *field = field.join(value, lost);
+        }
+        self.rest = self.rest.join(value, lost);
+        if let Some(list) = &mut self.list {
+            let list = Rc::make_mut(list);
+            list.value = outside(list.value.join(value, lost));
+        }
+        if self.class.take().is_some() {
+            self.rest = Value::ALL;
+        }
+    }
+    /// A loop put something into each of these places, so nothing of what was there before is left.
+    pub fn fill(&mut self, places: &[f64], by: u32) {
+        let Some(list) = self.list.clone().filter(|list| list.by == by) else { return };
+        if places.is_empty() || self.fields.len() + places.len() > FIELDS {
+            return;
+        }
+        let ends = places.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), at| (lo.min(*at), hi.max(*at)));
+        if ends != (list.lo, list.hi) {
+            return;
+        }
+        for place in places {
+            self.set(Key::number(*place).expect("a loop counts with numbers"), list.given.clone());
+        }
+        self.list = None;
+    }
+    /// How long the list in it is, if there are no holes in it and it certainly ends there.
+    pub fn length(&self) -> Option<usize> {
+        if !self.is_whole() {
+            return None;
+        }
+        let mut places: Vec<f64> = Vec::new();
+        for (key, value) in &self.fields {
+            let Key::Number(bits) = key else { continue };
+            if !value.is(NILS) {
+                if value.can(NILS) {
+                    return None;
+                }
+                places.push(f64::from_bits(*bits));
+            }
+        }
+        places.sort_by(f64::total_cmp);
+        let is_list = places.iter().enumerate().all(|(at, place)| *place == (at + 1) as f64);
+        is_list.then_some(places.len())
     }
     pub fn set(&mut self, key: Key, value: Value) {
         match self.fields.binary_search_by(|(name, _)| name.cmp(&key)) {
@@ -222,11 +368,19 @@ impl Shape {
     }
     /// What is in each field, and in all others.
     pub fn values(&self) -> impl Iterator<Item = &Value> {
-        self.fields.iter().map(|(_, value)| value).chain([&self.rest])
+        let list = self.list.iter().flat_map(|list| [&list.value, &list.given]);
+        self.fields.iter().map(|(_, value)| value).chain([&self.rest]).chain(list)
     }
     /// What a field can be whose name isn't known.
     pub fn some_field(&self, lost: &mut Vec<u32>) -> Value {
-        self.fields.iter().fold(self.rest.join(&Value::kinds(NIL), lost), |all, (_, value)| all.join(value, lost))
+        if self.class.is_some() {
+            return Value::ALL;
+        }
+        let mut all = self.rest.join(&Value::kinds(NIL), lost);
+        if let Some(list) = &self.list {
+            all = all.join(&list.value, lost);
+        }
+        self.fields.iter().fold(all, |all, (_, value)| all.join(value, lost))
     }
     fn with(&self, other: &Self, both: &mut dyn FnMut(&Value, &Value) -> Value) -> Self {
         let mut fields = Vec::with_capacity(self.fields.len().max(other.fields.len()));
@@ -238,13 +392,50 @@ impl Shape {
         if fields.len() > before {
             fields.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
         }
-        Self { fields, rest: both(&self.rest, &other.rest) }
+        let list = match (&self.list, &other.list) {
+            (None, None) => None,
+            (Some(a), Some(b)) if Rc::ptr_eq(a, b) || a == b => Some(a.clone()),
+            (Some(a), Some(b)) => Some(
+                List {
+                    lo: a.lo.min(b.lo),
+                    hi: a.hi.max(b.hi),
+                    value: both(&a.value, &b.value),
+                    given: both(&a.given, &b.given),
+                    by: if a.by == b.by { a.by } else { 0 },
+                }
+                .into(),
+            ),
+            (Some(one), None) => Some(List { value: both(&one.value, &other.rest), ..(**one).clone() }.into()),
+            (None, Some(one)) => Some(List { value: both(&self.rest, &one.value), ..(**one).clone() }.into()),
+        };
+        let is_same = match (&self.class, &other.class) {
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b) || a == b,
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        let rest = if is_same { both(&self.rest, &other.rest) } else { Value::ALL };
+        Self {
+            fields,
+            rest,
+            list,
+            class: self.class.clone().filter(|_| is_same),
+            of: self.of.filter(|_| self.of == other.of),
+        }
     }
     pub fn join(&self, other: &Self, lost: &mut Vec<u32>) -> Self {
         self.with(other, &mut |a, b| a.join(b, lost))
     }
     pub fn widen(&self, next: &Self, lost: &mut Vec<u32>) -> Self {
-        self.with(next, &mut |a, b| a.widen(b, lost))
+        let mut both = self.with(next, &mut |a, b| a.widen(b, lost));
+        if let (Some(before), Some(list)) = (&self.list, &mut both.list) {
+            if list.lo < before.lo || list.hi > before.hi {
+                let list = Rc::make_mut(list);
+                (list.lo, list.hi) = (
+                    if list.lo < before.lo { f64::NEG_INFINITY } else { list.lo },
+                    if list.hi > before.hi { f64::INFINITY } else { list.hi },
+                );
+            }
+        }
+        both
     }
     /// The names that can be looked up here with a result, or else the values that are in this list.
     pub fn members(&self, is_name: bool) -> Option<Value> {
@@ -256,11 +447,12 @@ impl Shape {
     }
     /// The names of all fields that can be there, unless there can be others.
     pub fn keys(&self) -> Option<Value> {
-        if self.rest.can(!NILS) {
+        if self.rest.can(!NILS) || self.class.is_some() {
             return None;
         }
         let mut there = self.fields.iter().filter(|(_, value)| value.can(!NILS)).map(|(key, _)| key.value());
-        let first = there.next().unwrap_or(Value::NONE);
+        let places = self.list.as_ref().map(|list| Value::range(Range { lo: list.lo, hi: list.hi, nan: false }));
+        let first = places.or_else(|| there.next()).unwrap_or(Value::NONE);
         Some(there.fold(first, |all, key| all.join(&key, &mut Vec::new())))
     }
 }
@@ -280,6 +472,8 @@ pub enum What {
     Fixed(Rc<Shape>),
     /// The number of a function in the tree.
     Function(u32),
+    /// A method of a class of Roblox, without its object.
+    Method(&'static str, &'static str),
     /// An object of this class, or also of a class that is made from it.
     Object(Rc<str>, bool),
     /// What the module of this name returns. That can be of any kind.
@@ -288,8 +482,21 @@ pub enum What {
     Import(Rc<Import>),
     /// A function of another script that the interpreter can run.
     Foreign(Rc<Foreign>),
-    /// Another function of another script: which kinds its first results have.
-    Gives([Kinds; RESULTS]),
+    /// Another function of another script: what its first results are.
+    Gives(Rc<Gives>),
+}
+
+/// See [`What::Gives`]. Each function of a module is only made once for a check.
+#[derive(Debug)]
+pub struct Gives {
+    pub(crate) returns: crate::flow::Returns,
+    pub results: Arc<Results>,
+}
+
+impl PartialEq for Gives {
+    fn eq(&self, other: &Self) -> bool {
+        self.results.print == other.results.print
+    }
 }
 
 /// See [`What::Import`]. Each table of a module is only made once for a check.
@@ -313,9 +520,16 @@ impl What {
             Self::Texts(_) => TEXT,
             Self::Site(_) | Self::Fresh(_) | Self::Fixed(_) => TABLE,
             Self::Import(_) => TABLE,
-            Self::Function(_) | Self::Foreign(_) | Self::Gives(_) => FUNCTION,
+            Self::Function(_) | Self::Foreign(_) | Self::Gives(_) | Self::Method(..) => FUNCTION,
             Self::Object(..) => OTHER,
             Self::Module(_) => ANY,
+        }
+    }
+    fn fixed(&self) -> Option<&Shape> {
+        match self {
+            Self::Fixed(shape) => Some(shape),
+            Self::Import(import) => Some(&import.shape),
+            _ => None,
         }
     }
     /// For two of the same kind.
@@ -332,6 +546,13 @@ impl What {
                     Self::Texts(all.into())
                 }
             }
+            _ if self == other => self.clone(),
+            // What always holds for one or the other.
+            (Self::Fixed(_) | Self::Import(_), Self::Fixed(_) | Self::Import(_)) => match (self.fixed(), other.fixed())
+            {
+                (Some(a), Some(b)) => Self::Fixed(a.join(b, &mut Vec::new()).into()),
+                _ => Self::Open,
+            },
             (Self::Object(a, x), Self::Object(b, y)) if a == b => Self::Object(a.clone(), *x && *y),
             _ if self == other => self.clone(),
             _ => Self::Open,
@@ -470,6 +691,7 @@ impl Value {
             (a, b) if a.kind() == b.kind() => a,
             // There is room for one of them. A table has to be followed, or nothing is known about it from here on.
             (What::Site(site), _) | (_, What::Site(site)) => What::Site(site),
+            (What::Fresh(shape), _) | (_, What::Fresh(shape)) => What::Fresh(shape),
             _ => What::Open,
         };
         let both = Self { kinds: self.kinds | other.kinds, what }.simple();

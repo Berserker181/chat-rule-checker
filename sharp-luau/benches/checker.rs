@@ -39,7 +39,7 @@ fn module(number: usize) -> String {
     let next = number + 1;
     let mut text = format!(
         "local Module{number} = {{}}\nlocal Other = require(script.Parent.Module{next})\n\
-         local Players = game:GetService(\"Players\")\nlocal PRICES, buy = {{}}, script.Buy{number}\n"
+         local Players = game:GetService(\"Players\")\nlocal PRICES, buy = {{ Sword = 5 }}, script.Buy{number}\n"
     );
     for step in 1..=12 {
         text += &format!(

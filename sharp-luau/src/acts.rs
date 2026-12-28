@@ -1,7 +1,8 @@
 //! What each function of a script does with tables and with the functions of the script, in the order in which it
 //! happens. [`crate::flow`] goes along this list to know what is in a table, and what a function gets.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::ast::*;
 use crate::diag::Span;
@@ -33,6 +34,15 @@ pub enum Act<'t> {
     Compound(&'t Expr, BinOp, &'t Expr),
     /// A module gives this value to other scripts.
     Give(&'t Expr),
+    /// A function in a table is called, or a method: `Door.new()`, `door:open()`.
+    Method(Calling<'t>),
+    /// `setmetatable(a, b)`
+    Class(&'t Call),
+    /// A loop came to its end that puts something into every place that it counts through. Here are what it counts
+    /// from, to and by, the table, and where the statement ends that does it.
+    Fill(&'t Expr, &'t Expr, Option<&'t Expr>, &'t Expr, u32),
+    /// Somebody else may run any function of the script now that was made before this place.
+    Others(u32),
 }
 
 /// A call, with what has to be known about the place where it is.
@@ -87,6 +97,28 @@ enum Use {
     Written,
     /// Some field of it changes, and nobody else gets it.
     Edited,
+    /// One of its functions is called with it.
+    Called,
+    /// Others look up there what they don't have.
+    Behind,
+}
+
+/// What a script puts into the fields of a table that stands behind others.
+#[derive(Clone, Copy, Debug)]
+pub enum Put<'t> {
+    Function(FunctionId),
+    Value(&'t Expr),
+    Unknown,
+}
+
+/// A table that a variable has from its declaration on, with everything that the script itself does to it.
+#[derive(Debug, Default)]
+pub struct Base<'t> {
+    pub fields: Vec<(Rc<str>, Vec<Put<'t>>)>,
+    /// What stands behind it: `setmetatable({}, this)`.
+    pub behind: Option<&'t Expr>,
+    /// Others have it too, so they can add something.
+    pub is_shared: bool,
 }
 
 /// A use of something in a table: the variable, and the fields on the way. No name means that it isn't known.
@@ -126,6 +158,13 @@ pub struct Acts<'t> {
     is_among_changes: bool,
     /// Where the statement ends, if not every run comes there: "a = b or f()".
     loose_end: Option<u32>,
+    /// The tables that can stand behind others.
+    pub bases: HashMap<LocalId, Base<'t>>,
+    /// For each variable that inner functions use too, the first place where one of these can run. Before that, nobody
+    /// else can do anything with its table. There is none for the other variables.
+    pub late: HashMap<LocalId, u32>,
+    /// The first of these places in each function.
+    first_late: HashMap<FunctionId, u32>,
     /// Where variables are used that can have a table which somebody here makes, and where functions begin that can.
     mentions: Vec<u32>,
 }
@@ -180,7 +219,12 @@ impl<'t> Acts<'t> {
             is_among_changes: false,
             loose_end: None,
             mentions: Vec::new(),
+            bases: HashMap::new(),
+            late: HashMap::new(),
+            first_late: HashMap::new(),
         };
+        acts.find_bases();
+        acts.find_late();
         let calls = Calls::new(ast);
         // In a loop, a variable can have what it only gets further down.
         let mut is_new = true;
@@ -196,6 +240,18 @@ impl<'t> Acts<'t> {
                 if !acts.holds[*param] && is_followed(&ast.locals[*param]) && acts.can_hold(value) {
                     acts.holds[*param] = true;
                     is_new = true;
+                }
+            }
+        }
+        if has_calls && acts.bases.values().any(|base| base.fields.iter().any(|(name, _)| &**name == "__index")) {
+            // An object comes in there.
+            let functions = ast.functions();
+            let puts = acts.bases.values().flat_map(|base| base.fields.iter().flat_map(|(_, all)| all));
+            let of_class = puts.filter_map(|put| if let Put::Function(id) = put { functions[*id] } else { None });
+            let of_class: Vec<&Function> = of_class.collect();
+            for func in functions.iter().flatten().filter(|func| func.is_method).chain(&of_class) {
+                if let Some(id) = func.params.first().filter(|id| is_followed(&ast.locals[**id])) {
+                    acts.holds[*id] = true;
                 }
             }
         }
@@ -233,7 +289,145 @@ impl<'t> Acts<'t> {
             list.sort_by_key(|(at, _)| *at);
         }
         acts.paths.sort_by_key(|(id, ..)| *id);
+        for (id, base) in &mut acts.bases {
+            let first = acts.paths.partition_point(|(other, ..)| other < id);
+            for (_, names, how) in acts.paths[first..].iter().take_while(|(other, ..)| other == id) {
+                match &names[..] {
+                    [] if !matches!(how, Use::Looked) => base.is_shared = true,
+                    // Any field can be a different one.
+                    [None, ..] if matches!(how, Use::Written | Use::Leaks) => {
+                        base.fields.iter_mut().for_each(|(_, all)| all.push(Put::Unknown));
+                        base.is_shared = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
         acts
+    }
+
+    /// Finds the variables that begin with a table and never have anything else.
+    fn find_bases(&mut self) {
+        let ast = self.ast;
+        let mut bases: HashMap<LocalId, Base<'t>> = HashMap::new();
+        let mut strange: HashSet<LocalId> = HashSet::new();
+        ast.main.body.each_stat(&mut |stat| match &stat.kind {
+            StatKind::Local { vars, values } => {
+                for (id, value) in vars.iter().zip(values) {
+                    let (items, behind) = match &value.ungrouped().kind {
+                        ExprKind::Table(items) => (items, None),
+                        ExprKind::Call(call) => match made_with(call) {
+                            Some((items, behind)) => (items, Some(behind)),
+                            None => continue,
+                        },
+                        _ => continue,
+                    };
+                    let mut base = Base { behind, ..Base::default() };
+                    let is_plain = items.len() <= MANY
+                        && items.iter().all(|item| match item {
+                            TableItem::Named(name, _, value) => {
+                                let put = match &value.kind {
+                                    ExprKind::Function(func) => Put::Function(func.id),
+                                    _ => Put::Value(value),
+                                };
+                                base.put(name, put);
+                                true
+                            }
+                            _ => false,
+                        });
+                    if is_plain && !ast.locals[*id].assigned() && !ast.locals[*id].is_exported {
+                        bases.insert(*id, base);
+                    }
+                }
+            }
+            StatKind::Function { target, func } => {
+                if let Some((id, name)) = field_of(target) {
+                    bases.get_mut(&id).into_iter().for_each(|base| base.put(name, Put::Function(func.id)));
+                }
+            }
+            StatKind::Assign { targets, values } => {
+                for (at, target) in targets.iter().enumerate() {
+                    if let Some(base) = field_of(target).and_then(|(id, _)| bases.get_mut(&id)) {
+                        let (_, name) = field_of(target).expect("it was one");
+                        base.put(
+                            name,
+                            match values.get(at).map(|value| (&value.kind, value)) {
+                                Some((ExprKind::Function(func), _)) => Put::Function(func.id),
+                                Some((_, value)) => Put::Value(value),
+                                None => Put::Unknown,
+                            },
+                        );
+                    }
+                }
+            }
+            StatKind::Compound { target, .. } => {
+                if let Some(base) = field_of(target).and_then(|(id, _)| bases.get_mut(&id)) {
+                    base.put(field_of(target).expect("it was one").1, Put::Unknown);
+                }
+            }
+            _ => {}
+        });
+        ast.main.body.each_expr(&mut |expr| {
+            let ExprKind::Call(call) = &expr.kind else { return };
+            if let (true, [table, behind]) = (is_global(&call.func, "setmetatable"), &call.args[..]) {
+                if let ExprKind::Local(id) = table.ungrouped().kind {
+                    if let Some(base) = bases.get_mut(&id) {
+                        if base.behind.replace(behind).is_some() {
+                            strange.insert(id);
+                        }
+                    }
+                }
+            }
+        });
+        bases.retain(|id, _| !strange.contains(id));
+        self.bases = bases;
+    }
+
+    /// See [`Self::late`].
+    fn find_late(&mut self) {
+        let ast = self.ast;
+        let functions = ast.functions();
+        let mut loops: Vec<Span> = Vec::new();
+        ast.main.body.each_stat(&mut |stat| {
+            if let StatKind::While { .. }
+            | StatKind::Repeat { .. }
+            | StatKind::NumericFor { .. }
+            | StatKind::GenericFor { .. } = &stat.kind
+            {
+                loops.push(stat.span);
+            }
+        });
+        let begins = |mut function: FunctionId, home: FunctionId| {
+            while ast.parents[function] != home {
+                function = ast.parents[function];
+            }
+            functions[function].map_or(0, |func| func.span.start)
+        };
+        let mut tables: Vec<LocalId> = Vec::new();
+        ast.main.body.each_stat(&mut |stat| {
+            if let StatKind::Local { vars, values } = &stat.kind {
+                let is_table = |value: &Expr| match &value.ungrouped().kind {
+                    ExprKind::Table(_) => true,
+                    ExprKind::Call(call) => made_with(call).is_some(),
+                    _ => false,
+                };
+                tables.extend(vars.iter().zip(values).filter(|(_, value)| is_table(value)).map(|(id, _)| *id));
+            }
+        });
+        for id in tables {
+            let local = &ast.locals[id];
+            if !local.captured || local.assigned() || local.is_exported {
+                continue;
+            }
+            let inner = local.reads.iter().filter(|place| !place.in_type && place.function != local.home);
+            let Some(first) = inner.map(|place| begins(place.function, local.home)).min() else { continue };
+            // In a loop around it, it is there from the second round on.
+            let around = loops.iter().filter(|one| one.start <= first && first < one.end);
+            let first = around.filter(|one| local.span.start < one.start).map(|one| one.start).fold(first, u32::min);
+            self.late.insert(id, first);
+            let one = self.first_late.entry(local.home).or_insert(first);
+            *one = first.min(*one);
+        }
     }
 
     fn function(&mut self, func: &'t Function) {
@@ -251,7 +445,7 @@ impl<'t> Acts<'t> {
             mentions.partition_point(|at| *at < span.end) - mentions.partition_point(|at| *at < span.start)
         };
         for (_, act) in self.of.iter_mut().flatten() {
-            if let Act::Call(calling) | Act::Protect(_, calling) | Act::Edit(_, calling) = act {
+            if let Act::Call(calling) | Act::Method(calling) | Act::Protect(_, calling) | Act::Edit(_, calling) = act {
                 calling.is_alone = count(calling.around) == count(calling.span);
             }
         }
@@ -343,7 +537,13 @@ impl<'t> Acts<'t> {
             ExprKind::IfElse(parts) => self.can_hold(&parts[1]) || self.can_hold(&parts[2]),
             ExprKind::Call(call) => {
                 let is_own = call.method.is_none() && matches!(call.func.kind, ExprKind::Local(_));
-                is_own || self.has_calls && (is_library(call) || self.is_foreign(call))
+                is_own
+                    // The values that a loop gets from it.
+                    || ["pairs", "ipairs"].iter().any(|name| is_global(&call.func, name))
+                        && call.args.first().is_some_and(|table| self.can_hold(table))
+                    || is_global(&call.func, "setmetatable")
+                        && call.args.first().is_some_and(|table| self.can_hold(table))
+                    || self.has_calls && (is_library(call) || self.is_foreign(call) || self.is_method(call))
             }
             _ => false,
         }
@@ -360,12 +560,28 @@ impl<'t> Acts<'t> {
             }
     }
 
+    /// Whether this may be a function of a table of the script.
+    fn is_method(&self, call: &Call) -> bool {
+        match (&call.method, &call.func.kind) {
+            (Some(_), _) => self.can_hold(&call.func),
+            (None, ExprKind::Field(object, ..)) => {
+                matches!(object.kind, ExprKind::Local(id) if self.bases.contains_key(&id) || self.holds[id])
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the table that a variable has can be followed, at least at first.
+    fn can_follow(&self, id: LocalId) -> bool {
+        is_followed(&self.ast.locals[id]) || self.late.contains_key(&id)
+    }
+
     /// A variable gets a value.
     fn give(&mut self, id: LocalId, value: &'t Expr, f: FunctionId, end: u32) {
         if let ExprKind::Function(func) = &value.ungrouped().kind {
             self.bound.push((id, func.id));
         }
-        self.value(value, if is_followed(&self.ast.locals[id]) { Use::Kept } else { Use::Leaks }, f, end);
+        self.value(value, if self.can_follow(id) { Use::Kept } else { Use::Leaks }, f, end);
     }
 
     fn values(&mut self, values: &'t [Expr], how: Use, f: FunctionId, end: u32) {
@@ -411,6 +627,12 @@ impl<'t> Acts<'t> {
                 let is_single = targets.len() == 1 && values.len() == 1;
                 for (at, value) in values.iter().enumerate() {
                     match targets.get(at).map(|target| &target.kind) {
+                        // "Door.__index = Door"
+                        Some(ExprKind::Field(_, name, _))
+                            if &**name == "__index" && matches!(value.kind, ExprKind::Local(_)) =>
+                        {
+                            self.value(value, Use::Behind, f, before);
+                        }
                         Some(ExprKind::Local(id)) => self.give(*id, value, f, before),
                         Some(ExprKind::Field(object, ..) | ExprKind::Index(object, _))
                             if is_single && self.can_hold(object) =>
@@ -458,16 +680,73 @@ impl<'t> Acts<'t> {
                     self.value(value, Use::Looked, f, end);
                 }
                 self.block(body, f);
+                self.fills(stat, f);
             }
             StatKind::GenericFor { values, body, .. } => {
                 if let [first, ..] = &values[..] {
                     self.around = Span { start: first.span.start, end: values[values.len() - 1].span.end };
                 }
                 values.iter().for_each(|value| self.value(value, Use::Spread, f, value.span.end.saturating_sub(1)));
+                if let Some(Expr { kind: ExprKind::Local(_) | ExprKind::Field(..), span }) = values.first() {
+                    // It can be a function.
+                    self.others(f, span.end);
+                }
                 self.block(body, f);
             }
             StatKind::Return(values) => self.values(values, Use::Leaks, f, u32::MAX),
             StatKind::Break | StatKind::Continue | StatKind::Type(_) | StatKind::Error => {}
+        }
+    }
+
+    /// Whether a loop puts something into every place that it counts through: `for i = 1, 5 do list[i] = 0 end`.
+    fn fills(&mut self, stat: &'t Stat, f: FunctionId) {
+        let StatKind::NumericFor { var, from, to, step, body } = &stat.kind else { return };
+        let is_inside = |at: u32| stat.span.start <= at && at < stat.span.end;
+        let stays = |id: LocalId| {
+            let local = &self.ast.locals[id];
+            !local.writes.iter().any(|place| is_inside(place.span.start) || place.function != local.home)
+        };
+        let is_lasting = |expr: &Expr| {
+            let mut is = true;
+            expr.walk(&mut |one| {
+                is &= match one.kind {
+                    ExprKind::Number(_) | ExprKind::Unary(UnOp::Neg, _) | ExprKind::Group(_) => true,
+                    ExprKind::Binary(op, ..) => !matches!(op, BinOp::And | BinOp::Or),
+                    ExprKind::Local(id) => stays(id),
+                    _ => false,
+                }
+            });
+            is
+        };
+        if !stays(*var) || ![Some(from), Some(to), step.as_ref()].into_iter().flatten().all(is_lasting) {
+            return;
+        }
+        // Every round comes to the end of it.
+        let mut is_plain = true;
+        body.walk(
+            &mut |stat| {
+                is_plain &= !matches!(stat.kind, StatKind::Break | StatKind::Continue | StatKind::Return(_));
+            },
+            &mut |_| {},
+        );
+        if !is_plain {
+            return;
+        }
+        for one in &body.stats {
+            let StatKind::Assign { targets, .. } = &one.kind else { continue };
+            let [target @ Expr { kind: ExprKind::Index(table, key), .. }] = &targets[..] else { continue };
+            let ExprKind::Local(id) = table.kind else { continue };
+            if stays(id) && matches!(key.kind, ExprKind::Local(id) if id == *var) {
+                let act = Act::Fill(from, to, step.as_ref(), table, target.span.end);
+                self.of[f].push((stat.span.end, act));
+            }
+        }
+    }
+
+    /// Something runs that can lead to any function of the script.
+    fn others(&mut self, f: FunctionId, at: u32) {
+        if self.first_late.get(&f).is_some_and(|first| *first <= at) {
+            self.of[f].push((at, Act::Others(at)));
         }
     }
 
@@ -486,7 +765,7 @@ impl<'t> Acts<'t> {
             ExprKind::Local(_) | ExprKind::Field(..) | ExprKind::Index(..) => self.chain(expr, how, f, at),
             ExprKind::Group(inner) => self.value(inner, how, f, at),
             ExprKind::Let(id, inner) => {
-                let is_followed = is_followed(&self.ast.locals[*id]);
+                let is_followed = self.can_follow(*id);
                 self.value(inner, if is_followed { Use::Kept } else { Use::Leaks }, f, inner.span.end - 1);
             }
             ExprKind::Table(items) => {
@@ -520,16 +799,46 @@ impl<'t> Acts<'t> {
             ExprKind::Unary(_, inner) => self.value(inner, Use::Looked, f, at),
             ExprKind::Interp(_, values) => self.values(values, Use::Looked, f, at),
             ExprKind::Call(call) => {
+                let outer = at;
                 let at = expr.span.end.saturating_sub(1);
                 let is_own = call.method.is_none() && matches!(call.func.kind, ExprKind::Local(_));
-                if self.has_calls && (is_own || is_library(call) || self.is_foreign(call)) {
+                // "make(5)()"
+                let is_own = is_own || call.method.is_none() && matches!(call.func.kind, ExprKind::Call(_));
+                let is_method = self.has_calls && !is_own && self.is_method(call);
+                if self.has_calls && !is_method && (is_own || is_library(call) || self.is_foreign(call)) {
                     self.of[f].push((at, Act::Look(expr)));
+                }
+                if let (true, Use::Kept, [table]) = (is_clone(call), how, &call.args[..]) {
+                    // Whoever gets the copy follows what is in both.
+                    if self.has_calls {
+                        self.of[f].push((at, Act::Look(expr)));
+                    }
+                    return self.value(table, Use::Looked, f, at);
+                }
+                if let (true, [table, behind]) = (is_global(&call.func, "setmetatable"), &call.args[..]) {
+                    // It gives back the table itself.
+                    if self.can_hold(table) {
+                        let how = if table.place().is_some() { how } else { Use::Leaks };
+                        self.value(table, how, f, outer);
+                        if table.place().is_some() {
+                            self.value(table, Use::Edited, f, at);
+                        }
+                        self.behind(behind, f, at);
+                        self.of[f].push((at, Act::Class(call)));
+                        return;
+                    }
                 }
                 let around = std::mem::replace(&mut self.lends_to, (self.has_calls && is_own).then_some(expr));
                 // Whoever comes to the call comes to its end.
                 let loose_end = self.loose_end.take();
                 self.call(call, expr.span, how == Use::Spread, f, at);
                 (self.lends_to, self.loose_end) = (around, loose_end);
+                if is_method {
+                    self.of[f].push((at, Act::Look(expr)));
+                }
+                if !is_harmless(call) {
+                    self.others(f, at);
+                }
             }
             ExprKind::Function(func) => {
                 let around = self.lends_to.take();
@@ -543,6 +852,28 @@ impl<'t> Acts<'t> {
             | ExprKind::Vararg
             | ExprKind::Global(_)
             | ExprKind::Error => {}
+        }
+    }
+
+    /// What stands behind a table: a variable, or `{ __index = variable }`.
+    fn behind(&mut self, expr: &'t Expr, f: FunctionId, at: u32) {
+        match &expr.kind {
+            ExprKind::Local(_) => self.value(expr, Use::Behind, f, at),
+            ExprKind::Table(items) => {
+                for item in items {
+                    match item {
+                        TableItem::Named(name, _, value) if &**name == "__index" => self.behind(value, f, at),
+                        TableItem::Positional(value) | TableItem::Named(_, _, value) => {
+                            self.value(value, Use::Leaks, f, at);
+                        }
+                        TableItem::Keyed(key, value) => {
+                            self.value(key, Use::Leaks, f, at);
+                            self.value(value, Use::Leaks, f, at);
+                        }
+                    }
+                }
+            }
+            _ => self.value(expr, Use::Leaks, f, at),
         }
     }
 
@@ -599,12 +930,21 @@ impl<'t> Acts<'t> {
             _ => Use::Leaks,
         };
         match (&call.method, &call.func.kind) {
+            (Some(_), _) if self.has_calls && self.is_method(call) => {
+                self.value(&call.func, Use::Called, f, at);
+                self.of[f].push((at, Act::Method(calling)));
+            }
             (Some(_), _) => self.value(&call.func, Use::Leaks, f, at),
             (None, ExprKind::Local(id)) => {
                 self.called[*id] += 1;
                 self.of[f].push((at, Act::Call(calling)));
             }
-            (None, _) => self.value(&call.func, Use::Looked, f, at),
+            (None, _) => {
+                self.value(&call.func, Use::Looked, f, at);
+                if self.has_calls && self.is_method(call) {
+                    self.of[f].push((at, Act::Method(calling)));
+                }
+            }
         }
         self.values(&call.args, how, f, at);
     }
@@ -653,6 +993,9 @@ impl<'t> Acts<'t> {
             Use::Spread => self.of[f].push((at, Act::Spread(expr))),
             _ => {}
         }
+        if how == Use::Behind {
+            return;
+        }
         if how == Use::Edited {
             names.reverse();
             names.push(None);
@@ -677,7 +1020,7 @@ impl<'t> Acts<'t> {
 
     /// Whether the tables of this variable can be followed: nobody else can reach them through it.
     pub fn is_followed(&self, id: LocalId) -> bool {
-        !self.is_strange && is_followed(&self.ast.locals[id])
+        !self.is_strange && self.can_follow(id)
     }
 
     /// The same for a variable that can have a table which somebody here makes.
@@ -688,7 +1031,7 @@ impl<'t> Acts<'t> {
     /// What is always in the table that a variable has from the beginning, if only this variable leads to it. `value`
     /// works out what somebody wrote down.
     pub fn fixed(&self, id: LocalId, table: &'t Expr, value: &dyn Fn(&'t Expr) -> Value) -> Option<Shape> {
-        if self.is_strange {
+        if self.is_strange || self.bases.get(&id).is_some_and(|base| base.behind.is_some()) {
             return None;
         }
         let mut tree = Tree::new(table);
@@ -697,6 +1040,97 @@ impl<'t> Acts<'t> {
             tree.use_it(names, *how);
         }
         tree.shape(value)
+    }
+}
+
+impl<'t> Base<'t> {
+    fn put(&mut self, name: &Rc<str>, put: Put<'t>) {
+        match self.fields.iter_mut().find(|(other, _)| other == name) {
+            Some((_, all)) => all.push(put),
+            None => self.fields.push((name.clone(), vec![put])),
+        }
+    }
+    pub fn get(&self, name: &str) -> Option<&[Put<'t>]> {
+        self.fields.iter().find(|(other, _)| &**other == name).map(|(_, all)| &all[..])
+    }
+}
+
+/// `name.field`, where the name is a variable.
+fn field_of(target: &Expr) -> Option<(LocalId, &Rc<str>)> {
+    let ExprKind::Field(object, name, _) = &target.kind else { return None };
+    match object.kind {
+        ExprKind::Local(id) => Some((id, name)),
+        _ => None,
+    }
+}
+
+fn is_global(expr: &Expr, wanted: &str) -> bool {
+    matches!(&expr.kind, ExprKind::Global(name) if &**name == wanted)
+}
+
+/// `table.clone(list)`
+pub fn is_clone(call: &Call) -> bool {
+    match (&call.method, &call.func.kind) {
+        (None, ExprKind::Field(library, name, _)) => {
+            &**name == "clone" && is_global(library, "table") && call.args.len() == 1 && call.args[0].place().is_some()
+        }
+        _ => false,
+    }
+}
+
+/// What is in the new table, and what stands behind it: `setmetatable({ size = 1 }, Door)`.
+fn made_with(call: &Call) -> Option<(&Vec<TableItem>, &Expr)> {
+    match &call.args[..] {
+        [Expr { kind: ExprKind::Table(items), .. }, behind] if is_global(&call.func, "setmetatable") => {
+            Some((items, behind))
+        }
+        _ => None,
+    }
+}
+
+/// Whether a call never leads to a function that somebody made in a script, at least not before it is over.
+fn is_harmless(call: &Call) -> bool {
+    let takes_function = || call.args.iter().any(|arg| matches!(arg.kind, ExprKind::Function(_)));
+    match (&call.method, &call.func.kind) {
+        (Some((name, _)), _) => &**name == "GetService" && is_global(&call.func, "game"),
+        (None, ExprKind::Global(name)) => {
+            matches!(
+                &**name,
+                "print"
+                    | "warn"
+                    | "type"
+                    | "typeof"
+                    | "tostring"
+                    | "tonumber"
+                    | "setmetatable"
+                    | "getmetatable"
+                    | "rawget"
+                    | "rawset"
+                    | "rawlen"
+                    | "rawequal"
+                    | "select"
+                    | "pairs"
+                    | "ipairs"
+                    | "next"
+                    | "unpack"
+                    | "tick"
+                    | "time"
+            )
+        }
+        (None, ExprKind::Field(library, name, _)) => match &library.kind {
+            ExprKind::Global(library) => match &**library {
+                "math" | "bit32" | "utf8" | "os" | "buffer" | "vector" => true,
+                "string" => &**name != "gsub",
+                "table" => !matches!(&**name, "sort" | "foreach" | "foreachi"),
+                _ => {
+                    &**name == "new"
+                        && !takes_function()
+                        && library.starts_with(|first: char| first.is_ascii_uppercase())
+                }
+            },
+            _ => false,
+        },
+        _ => false,
     }
 }
 

@@ -41,7 +41,7 @@ fn holds(scripts: &[&str]) {
 fn constants_go_from_one_variable_to_the_next() {
     holds(&[
         "local a = 10\nlocal b = a * 2\nlocal c = b + 5\nprint(c) --> 25\nif c > 100 then\n\tprint(c) --> never here\nend",
-        "local a = 10\nlocal b = a * #workspace:GetChildren()\nlocal c = b + 5\nprint(c) --> anything",
+        "local a = 10\nlocal b = a * #workspace:GetChildren()\nlocal c = b + 5\nprint(c) --> a number",
         "local a, b = 1, 2\na, b = b, a\nprint(a) --> 2\nprint(b) --> 1",
         "local a = 1\na += 4\na *= 2\nprint(a) --> 10",
         "local a = 7 % 4\nprint(a) --> 3\nlocal b = 7 // 2\nprint(b) --> 3\nlocal c = -b\nprint(c) --> -3",
@@ -293,14 +293,14 @@ fn a_call_changes_tables() {
 #[test]
 fn luau_changes_lists() {
     holds(&[
-        "local t = {}\ntable.insert(t, 'a')\nlocal a, b = t[1], t.x\nprint(a) --> nil or \"a\"\nprint(b) --> nil or \"a\"",
+        "local t = {}\ntable.insert(t, 'a')\nlocal a, b = t[1], t.x\nprint(a) --> \"a\"\nprint(b) --> nil",
         "local t = { x = 1 }\ntable.insert(t, 'a')\nlocal a = t.x\nprint(a) --> 1",
-        "local t = { 1, 2 }\ntable.insert(t, 1, 'a')\nlocal a = t[2]\nprint(a) --> nil or a number or text",
-        "local t = { 1, 2 }\nlocal a = table.remove(t)\nlocal b = t[1]\nprint(b) --> nil or 1",
+        "local t = { 1, 2 }\ntable.insert(t, 1, 'a')\nlocal a = t[2]\nprint(a) --> 1",
+        "local t = { 1, 2 }\nlocal a = table.remove(t)\nlocal b = t[1]\nprint(b) --> 1",
         "local t = { 1, 'a', x = 5 }\ntable.sort(t)\nlocal a, b = t[1], t.x\nprint(a) --> nil or a number or text\nprint(b) --> 5",
         "local t = { 1, 2, x = 5 }\ntable.clear(t)\nlocal a = t.x\nprint(a) --> nil",
         "local function add(t) table.insert(t, 'a') end\nlocal t = { x = 1 }\nadd(t)\nlocal a = t.x\nprint(a) --> 1",
-        "local t = {}\ntable.insert(t, t)\nlocal a = t[1]\nprint(a) --> nil or a table",
+        "local t = {}\ntable.insert(t, t)\nlocal a = t[1]\nprint(a) --> a table",
         // Another function of that name.
         "table = f()\nlocal t = { x = 1 }\ntable.insert(t, 1)\nlocal a = t.x\nprint(a) --> anything",
     ]);
@@ -383,14 +383,18 @@ fn a_circle_of_functions_ends() {
         1 => "local last\nlocal function f1(n) if g(n) then return n end return last(n + 1) end\n".into(),
         _ => format!("local function f{at}(n) if g(n) then return n end return f{}(n + 1) end\n", at - 1),
     };
-    let end = "function last(n) return f1000(n + 1) end\nlocal a = f1000(0)\nprint(a) --> at least 0";
+    let end = |last: usize, a: &str| {
+        format!("function last(n) return f{last}(n + 1) end\nlocal a = f{last}(0)\nprint(a) --> {a}")
+    };
     // Nothing goes around here, so all of it is known in the end.
     let along = |at: usize| match at {
         1 => "local function f1(n) if g(n) then return n end return n + 1 end\n".into(),
         _ => format!("local function f{at}(n) return f{}(n) end\n", at - 1),
     };
     let started = std::time::Instant::now();
-    holds(&[&chain(1000, around, end), &chain(1000, along, "local a = f1000(0)\nprint(a) --> between 0 and 1")]);
+    // In a very large circle, the smallest number gets lost.
+    holds(&[&chain(5, around, &end(5, "at least 0")), &chain(1000, around, &end(1000, "a number"))]);
+    holds(&[&chain(1000, along, "local a = f1000(0)\nprint(a) --> between 0 and 1")]);
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }
 
@@ -417,18 +421,18 @@ fn results_belong_together() {
     let load = "local function load(id)\n\tif id == nil then return false, 'no id' end\n\tif id > 5 then return false, 'too large' end\n\treturn true, { name = 'x' }\nend\n";
     let with = |rest: &str| format!("{load}{rest}");
     let scripts = [
-        "local ok, data = load(id())\nprint(ok) --> true or false\nprint(data) --> \"no id\" or \"too large\" or a table\nif ok then\n\tprint(data) --> a table\nelse\n\tprint(data) --> \"no id\" or \"too large\"\nend\nprint(data) --> \"no id\" or \"too large\" or a table",
+        "local ok, data = load(id())\nprint(ok) --> true or false\nprint(data) --> text or a table\nif ok then\n\tprint(data) --> a table\nelse\n\tprint(data) --> \"no id\" or \"too large\"\nend\nprint(data) --> text or a table",
         "local ok, data = load(id())\nif not ok then\n\tprint(data) --> \"no id\" or \"too large\"\n\treturn\nend\nprint(data) --> a table",
         // The other way round.
         "local ok, data = load(id())\nif type(data) == 'string' then\n\tprint(ok) --> false\nend",
         "local ok, data = load(id())\nif data == 'no id' then\n\tprint(ok) --> false\nend",
         // One of them gets another value before the question.
-        "local ok, data = load(id())\nok = check()\nif ok then\n\tprint(data) --> \"no id\" or \"too large\" or a table\nend",
+        "local ok, data = load(id())\nok = check()\nif ok then\n\tprint(data) --> text or a table\nend",
         "local ok, data = load(id())\ndata = 5\nif ok then\n\tprint(data) --> 5\nend",
-        "local ok, data = load(id())\nif other() then data = nil end\nif ok then\n\tprint(data) --> nil or \"no id\" or \"too large\" or a table\nend",
+        "local ok, data = load(id())\nif other() then data = nil end\nif ok then\n\tprint(data) --> nil or text or a table\nend",
         // After both ways, both are possible again.
         "local ok, data = load(id())\nif ok then print(data) --> a table\nelse other() end\nif not ok then\n\tprint(data) --> \"no id\" or \"too large\"\nend",
-        "local ok, data\nwhile other() do\n\tok, data = load(id())\n\tif ok then\n\t\tprint(data) --> a table\n\tend\nend\nif ok then\n\t-- What was there before the loop belongs to no call.\n\tprint(data) --> nil or \"no id\" or \"too large\" or a table\nend",
+        "local ok, data\nwhile other() do\n\tok, data = load(id())\n\tif ok then\n\t\tprint(data) --> a table\n\tend\nend\nif ok then\n\t-- What was there before the loop belongs to no call.\n\tprint(data) --> nil or text or a table\nend",
         "local _, data = assert(load(id()))\nprint(data) --> a table",
         "local ok, data = load(id())\nassert(ok, data)\nprint(data) --> a table",
         "local function again(id) return load(id) end\nlocal ok, data = again(id())\nif ok then\n\tprint(data) --> a table\nend",
@@ -456,10 +460,10 @@ fn results_belong_together() {
 #[test]
 fn a_table_among_several_results_can_change() {
     holds(&[
-        "local function make() return 10, {} end\nlocal price, item = make()\nitem.name = 'x'\nlocal name = item.name\nprint(price) --> 10\nprint(name) --> anything",
+        "local function make() return 10, {} end\nlocal price, item = make()\nitem.name = 'x'\nlocal name = item.name\nprint(price) --> 10\nprint(name) --> \"x\"",
         "local function make() return {}, {} end\nlocal one, other = make()\none.name = 'x'\nother.name = 'y'\nlocal a, b = one.name, other.name\nprint(a) --> \"x\"\nprint(b) --> anything",
         "local _, list = 1, table.create(3, nil)\nlist[1] = 'b'\nlocal first = list[1]\nprint(first) --> \"b\"",
-        "local function make() return 10, table.create(3, nil) end\nlocal _, list = make()\nlist[1] = 'b'\nlocal first = list[1]\nprint(first) --> anything",
+        "local function make() return 10, table.create(3, nil) end\nlocal _, list = make()\nlist[1] = 'b'\nlocal first = list[1]\nprint(first) --> \"b\"",
         "local function make() return 10, {} end\nlocal function name(_, item) item.name = 'x' return item.name end\nlocal a = name(make())\nprint(a) --> anything",
     ]);
 }

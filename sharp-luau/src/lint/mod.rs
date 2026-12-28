@@ -7,6 +7,7 @@
 mod calls;
 mod declared;
 mod infer;
+mod needs;
 mod piling;
 pub(crate) mod roblox;
 
@@ -168,6 +169,7 @@ fn find(source: &[u8], parsed: &Parsed, only_errors: bool) -> Vec<Diagnostic> {
     linter.only_errors = only_errors;
     linter.look();
     budget::between();
+    linter.own_arguments();
     linter.failing_calls();
     linter.finish();
     budget::between();
@@ -382,6 +384,8 @@ struct Linter<'a> {
     dynamic: bool,
     /// How many calls around the current position want an error, as in `expect(function() ... end).to.throw()`.
     meant_to_fail: u32,
+    /// The calls there, by where they begin.
+    excused: HashSet<u32>,
 }
 
 impl<'a> Linter<'a> {
@@ -421,6 +425,7 @@ impl<'a> Linter<'a> {
             global_functions: HashMap::new(),
             dynamic: false,
             meant_to_fail: 0,
+            excused: HashSet::new(),
         };
         budget::between();
         linter.survey(&ast.main.body);

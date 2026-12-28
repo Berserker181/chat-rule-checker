@@ -16,7 +16,10 @@ use super::util::Set;
 use super::weigh::{weigh, weighs_nothing, Seen, Weigh};
 use super::Mistake;
 use crate::budget::Budget;
-use crate::gives::{through_itself, Act, Field, Gift, Gifts, Imports, Name, Need, Offer, Place, Snippet};
+use crate::gives::{
+    changes_result, through_itself, Act, Class, Field, Gift, Gifts, Imports, Name, Need, Offer, OnSelf, Place, Results,
+    Snippet,
+};
 use crate::possible::{ANY, FUNCTION};
 use crate::room::Mode;
 
@@ -222,6 +225,26 @@ impl<'g> All<'g> {
                 open.extend(meant[*need].maybe.iter().map(|module| (*module, &path[..], Some(*act))));
             }
         }
+        // Whoever calls something of a module that nobody knows can have what any function gives.
+        let is_asked = self.givers.iter().any(|giver| giver.offer.is_asker || giver.offer.is_loader);
+        for (giver, meant) in self.givers.iter().zip(&self.meant).filter(|_| is_asked) {
+            for (_, need, path) in &giver.offer.aliases {
+                open.extend(meant[*need].maybe.iter().map(|module| (*module, &path[..], Some(Act::Leaks))));
+            }
+        }
+        self.follow(open);
+        // What is only there because somebody writes it is found by its whole name, and that isn't known here.
+        let mut open = Vec::new();
+        for (giver, meant) in self.givers.iter().zip(&self.meant) {
+            for (_, need, path) in &giver.offer.aliases {
+                let is_written = |module: &&usize| {
+                    let mut touches = self.touches[**module].iter();
+                    touches.any(|(other, act)| *act == Act::Writes && changes_result(path, other, *act))
+                };
+                let modules = meant[*need].maybe.iter().filter(is_written);
+                open.extend(modules.map(|module| (*module, &path[..], Some(Act::Leaks))));
+            }
+        }
         self.follow(open);
         // What somebody reads only matters if there is something that others change.
         if self.writes.is_none() && self.touches.iter().all(Vec::is_empty) {
@@ -229,7 +252,7 @@ impl<'g> All<'g> {
         }
         let mut open = Vec::new();
         for (giver, meant) in self.givers.iter().zip(&self.meant) {
-            for (need, path) in &giver.offer.reads {
+            for (need, path) in giver.offer.reads.iter().filter(|(_, path)| !path.contains(&Some(Name::Result))) {
                 let modules = meant[*need].maybe.iter().filter(|module| {
                     let has_modules =
                         matches!(&self.givers[**module].offer.gift, Some(Gift::Table(table)) if table.has_modules);
@@ -254,11 +277,20 @@ impl<'g> All<'g> {
                 self.is_wild = true;
                 return;
             }
+            if let Some(act) = act {
+                for (place, need, target) in &self.givers[module].offer.aliases {
+                    if changes_result(place, path, act) {
+                        let modules = self.meant[module][*need].maybe.iter();
+                        open.extend(modules.map(|module| (*module, &target[..], Some(Act::Leaks))));
+                    }
+                }
+            }
             let Some(gift) = &self.givers[module].offer.gift else { continue };
             for inner in &self.givers[module].offer.selves {
                 open.extend(through_itself(inner, path, act).map(|(path, act)| (module, path, act)));
             }
             match act {
+                Some(_) if path.contains(&Some(Name::Result)) => {}
                 Some(act) => self.touches[module].push((path, act)),
                 None => self.reads[module].push(path),
             }
@@ -377,6 +409,16 @@ impl<'g> All<'g> {
                 _ => {}
             }
         }
+        // An object of this class has whatever somebody adds to it.
+        if table.has_readers && depth == 0 {
+            is_open |= self.writes.is_some();
+            for (path, act) in touches {
+                match path {
+                    [Some(name)] if *act == Act::Writes && table.get(name).is_none() => _ = missing.insert(name),
+                    _ => {}
+                }
+            }
+        }
         fields
             .extend(missing.into_iter().map(|name| (name.clone(), Field { gift: Gift::ANYTHING, place: table.place })));
         Gift::Table(Gifts::new(fields, is_open, table.place).frozen(table.is_frozen).into())
@@ -415,12 +457,27 @@ impl<'g> All<'g> {
             let Some(gift) = given(*need) else { continue };
             let is_worth_it = match read(gift, path) {
                 Read::Field(field) => {
-                    (0, at, field.place).hash(&mut hasher);
+                    let is_wanted = || {
+                        path.contains(&Some(Name::Result))
+                            || giver.offer.results.iter().any(|(other, same)| other == need && same == path)
+                    };
+                    // Nobody is told the line of a function that only gets something.
+                    if matches!(field.gift, Gift::Gives(_)) && !is_wanted() {
+                        (5, at).hash(&mut hasher);
+                    } else {
+                        (0, at, field.place).hash(&mut hasher);
+                    }
                     field.gift.write(&mut hasher);
-                    let is_wanted = || giver.offer.results.iter().any(|(other, same)| other == need && same == path);
-                    match field.gift {
+                    match &field.gift {
                         Gift::Some(ANY | FUNCTION) => false,
-                        Gift::Gives(_) => is_wanted(),
+                        Gift::Gives(results) => {
+                            let mut calls = giver.offer.calls.iter();
+                            let mut is_refused = || {
+                                calls
+                                    .any(|(other, same, kinds)| other == need && same == path && results.refuses(kinds))
+                            };
+                            is_wanted() || !results.needs.is_empty() && is_refused()
+                        }
                         _ => true,
                     }
                 }
@@ -526,18 +583,28 @@ weigh!(Slot { linked, meant } given);
 weigh!(Meant { maybe } is_certain);
 weigh!(Linked { result } print);
 weigh!(Result { mistakes, gift });
-weigh!(Offer { gift, needs, touches, reads, results, selves, writes } is_loader, is_wild);
+weigh!(Offer { gift, needs, touches, reads, results, calls, selves, writes, aliases } is_loader, is_asker, is_wild);
 weigh!(Need { steps, at } base, is_certain);
-weigh!(Gifts { fields } is_open, is_frozen, place, has_modules, has_readers, print);
+weigh!(Gifts { fields, class } is_open, is_frozen, place, has_modules, has_readers, print);
 weigh!(Field { gift } place);
-weigh!(Snippet { source, known, own, lines } script, print);
+weigh!(Snippet { source, known, own, lines, gives } script, print);
+weigh!(Results { first, cases, on_self, needs } has_own, print);
+weigh!(OnSelf { name } is_written);
 weighs_nothing!(Act, Place);
 
 impl Weigh for Name {
     fn inside(&self, seen: &mut Seen) -> usize {
         match self {
             Self::Text(text) => text.inside(seen),
-            Self::Number(_) => 0,
+            Self::Number(_) | Self::Result => 0,
+        }
+    }
+}
+impl Weigh for Class {
+    fn inside(&self, seen: &mut Seen) -> usize {
+        match self {
+            Self::Own => 0,
+            Self::Table(gifts) => gifts.inside(seen),
         }
     }
 }
@@ -546,8 +613,11 @@ impl Weigh for Gift {
         match self {
             Self::Text(text) => size_of_val(&**text),
             Self::Table(gifts) => gifts.inside(seen),
+            Self::New(gifts) => gifts.inside(seen),
             Self::Function(snippet) => snippet.inside(seen),
-            Self::Some(_) | Self::Number(_) | Self::Module(_) | Self::Gives(_) => 0,
+            Self::Gives(results) => results.inside(seen),
+            Self::Or(_, gift) => gift.inside(seen),
+            Self::Some(_) | Self::Number(_) | Self::Module(_) => 0,
         }
     }
 }

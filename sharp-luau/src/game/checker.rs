@@ -933,6 +933,23 @@ impl<'a> Checking<'_, 'a> {
             && (1..=p.size()).filter(|index| p.name(*index) == name && p.code(index + 1) == "=").count() == 1
     }
 
+    /// Is the joint in `joint:IsA("Motor6D")` one of the part "Torso"? Avatars of the new kind have an "UpperTorso".
+    /// local torso = model:WaitForChild("Torso") local neck = torso:FindFirstChild("Neck")
+    fn is_in_torso(&self, joint: At) -> bool {
+        let p = self.p;
+        // What a variable that only ever gets one value gets from a search: the bracket of that.
+        let search = |at: At| {
+            let name = p.name(at);
+            let found = p.assigned.get(name).filter(|_| name.variable > 0)?;
+            let is_only = !(found.first..=found.last).any(|index| p.code(index) == "or")
+                && (1..=p.size()).filter(|index| p.name(*index) == name && p.code(index + 1) == "=").count() == 1;
+            p.open_of(found.last)
+                .filter(|open| is_only && matches!(p.code(open - 1), "FindFirstChild" | "WaitForChild"))
+        };
+        let Some(owner) = search(joint).map(|open| open - 3) else { return false };
+        p.code(owner) == "Torso" || search(owner).is_some_and(|open| p.text(open + 1) == Some("Torso"))
+    }
+
     /// Does the script also know what to do if the joint in `joint:IsA("Motor6D")` is one of the new ones? Then it reads
     /// the attachments that only those have, asks for them, or the types in the function name them.
     fn is_for_both(&self, joint: At) -> bool {
@@ -1059,7 +1076,10 @@ impl<'a> Checking<'_, 'a> {
                         && !knows_new
                         && *joints != Joints::Others
                         && (finder == "IsA" || *joints == Joints::Avatars && is_body(p, index - 4))
-                        && !(finder == "IsA" && (self.is_own_joint(index - 4) || self.is_r6_by_name(index - 4)))
+                        && !(finder == "IsA"
+                            && (self.is_own_joint(index - 4)
+                                || self.is_r6_by_name(index - 4)
+                                || self.is_in_torso(index - 4)))
                         && !(finder == "IsA" && *joints == Joints::R6 && self.goes_by_name(index - 4, &named))
                         && !self.is_for_r6(index)
                         && !(finder == "IsA" && (self.is_for_both(index - 4) || self.is_in_a_weapon(index - 4)))

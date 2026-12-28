@@ -24,6 +24,15 @@ pub(super) enum Type {
     Object(&'static str, bool),
 }
 
+/// Whether a table that is followed has no metatable. Nobody follows one whose metatable isn't known.
+fn is_plain(value: &Value) -> bool {
+    match &value.what {
+        What::Fixed(shape) | What::Fresh(shape) => shape.class.is_none(),
+        What::Site(_) | What::Import(_) => true,
+        _ => false,
+    }
+}
+
 impl Type {
     pub fn describe(self) -> String {
         match self {
@@ -200,7 +209,7 @@ impl Linter<'_> {
             _ if value.is(NUMBER) => Type::Number,
             _ if value.is(TEXT) => Type::Str,
             _ if value.is(FUNCTION) => Type::Function,
-            _ if value.is(TABLE) && matches!(value.what, What::Fixed(_) | What::Import(_)) => Type::Table,
+            _ if value.is(TABLE) && is_plain(value) => Type::Table,
             // Another table can have a metatable, which decides what can be done with it.
             _ => Type::Unknown,
         }
@@ -431,14 +440,21 @@ impl Linter<'_> {
     }
 
     /// Is it certainly a table without anything that decides what can be done with it?
-    fn is_plain_table(&self, expr: &Expr) -> bool {
+    pub(super) fn is_plain_table(&self, expr: &Expr) -> bool {
         match &expr.ungrouped().kind {
             ExprKind::Table(_) => true,
-            _ => self
-                .flow
-                .value(expr)
-                .is_some_and(|value| value.is(TABLE) && matches!(value.what, What::Fixed(_) | What::Import(_))),
+            _ => self.flow.value(expr).is_some_and(|value| value.is(TABLE) && is_plain(value)),
         }
+    }
+
+    /// Different runs give it values of different kinds, such as nil and a table, and none of them can be calculated
+    /// with or joined to text.
+    fn never_counts(&self, expr: &Expr) -> bool {
+        self.flow.value(expr).is_some_and(|value| {
+            value.kinds != 0
+                && value.kinds & (NUMBER | TEXT | OTHER) == 0
+                && (value.kinds & TABLE == 0 || is_plain(value))
+        })
     }
 
     fn look_at_operands(&mut self, op: BinOp, a: &Expr, b: &Expr, span: Span) {
@@ -459,6 +475,8 @@ impl Linter<'_> {
                             side.span,
                             format!("This is {}, and calculating with it fails", ty.describe()),
                         );
+                    } else if ty == Type::Unknown && self.never_counts(side) {
+                        self.error("TypeMismatch", side.span, "This is never a number, so calculating with it fails");
                     }
                 }
                 let vector = |ty| matches!(ty, Type::Object("Vector3" | "Vector2" | "CFrame" | "UDim2", _));
@@ -476,6 +494,9 @@ impl Linter<'_> {
                             "Joining {} to text fails; use tostring() or a `text {{value}}` string",
                             ty.describe()
                         );
+                        self.error("TypeMismatch", side.span, message);
+                    } else if ty == Type::Unknown && self.never_counts(side) {
+                        let message = "This is never text or a number, so joining it to text fails";
                         self.error("TypeMismatch", side.span, message);
                     }
                 }

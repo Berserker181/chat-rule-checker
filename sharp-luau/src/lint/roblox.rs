@@ -47,6 +47,8 @@ pub struct Member {
     pub kind: MemberKind,
     /// The type of a property, or of a method's result. "{Player}" is a list of players.
     pub result: Option<&'static str>,
+    /// The list says itself that there may be none.
+    pub is_optional: bool,
     /// The types of what an event gives, with commas between them. Nothing for one that isn't known.
     pub gives: &'static str,
     pub deprecated: Deprecated,
@@ -126,12 +128,12 @@ fn parse_member(text: &'static str) -> Option<(&'static str, Member)> {
     };
     let (text, deprecated) = split_deprecated(&text[1..]);
     let (name, result) = text.split_once('=').map_or((text, None), |(name, result)| (name, Some(result)));
+    let is_optional = result.is_some_and(|result| result.ends_with('?'));
     let (result, gives) = match kind {
         MemberKind::Event => (Some("RBXScriptSignal"), result.unwrap_or_default()),
-        // Whether it can be nil makes no difference yet.
         _ => (result.map(|result| result.trim_end_matches('?')), ""),
     };
-    Some((name, Member { kind, result, gives, deprecated }))
+    Some((name, Member { kind, result, is_optional, gives, deprecated }))
 }
 
 impl Api {

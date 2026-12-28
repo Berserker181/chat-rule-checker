@@ -169,7 +169,7 @@ const FOUND: &[(&str, usize)] = &[
     ("client-hit", 18),
     ("client-kick", 20),
     ("client-stats", 152),
-    ("failing-line", 84),
+    ("failing-line", 88),
     ("free-item", 18),
     ("invoke-client", 133),
     ("may-2027", 152),

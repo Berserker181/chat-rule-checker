@@ -266,6 +266,97 @@ const KINDS = {
 		const take = d.pick([[`table.remove(${list}, 1)`], [`table.remove(${list})`], [`${list}[2] = nil`], [`local ${name(NOUNS)} = table.remove(${list}, 2)`]]);
 		return { module: [], before: [`local ${list} = { 4, 5 }`, ...take], good: `print(${list}[1] + 1)`, bad: `print(${list}[2] + 1)` };
 	},
+	"a copy of a table": (d, name) => {
+		const [one, copy, a, b] = [name(NOUNS), name(NOUNS), name(NOUNS), name(NOUNS)];
+		const [cleared, other] = d.chance(0.5) ? [one, copy] : [copy, one];
+		const clear = d.pick([[`${cleared}.${a} = nil`], [`table.clear(${cleared})`]]);
+		return { module: [], before: [`local ${one} = { ${a} = ${d.below(90)}, ${b} = 1 }`, `local ${copy} = table.clone(${one})`, ...clear], good: `print(${other}.${a} + 1)`, bad: `print(${cleared}.${a} + 1)` };
+	},
+	"a list made by a library": (d, name) => {
+		const [list, count] = [name(NOUNS), 2 + d.below(6)];
+		const make = d.pick([
+			[`table.create(${count}, ${d.below(9)})`, "+ 1"],
+			[`table.pack(${Array.from({ length: count }, () => d.below(9)).join(", ")})`, "+ 1"],
+			[`string.split("${Array.from({ length: count }, () => d.pick(NOUNS)).join(",")}", ",")`, '.. "!"'],
+		]);
+		return { module: [], before: [`local ${list} = ${make[0]}`], good: `print(${list}[${1 + d.below(count)}] ${make[1]})`, bad: `print(${list}[${count + 1 + d.below(4)}] ${make[1]})` };
+	},
+	"a result that depends on the argument": (d, name) => {
+		const [find, given, a, b] = [name(VERBS, NOUNS), name(NOUNS), d.below(90), name(NOUNS)];
+		const body = d.pick([
+			[`\tif ${given} then`, `\t\treturn { ${b} = ${a} }`, "\tend", "\treturn nil"],
+			[`\tif not ${given} then`, "\t\treturn nil", "\tend", `\treturn { ${b} = ${a} }`],
+			[`\treturn if ${given} then { ${b} = ${a} } else nil`],
+		]);
+		const [module, call] = d.chance(0.5) ? [[], find] : [[`function S.${find}(${given})`, ...body, "end"], `M.${find}`];
+		const before = module.length ? [] : [`local function ${find}(${given})`, ...body, "end"];
+		return { module, before, good: `print(${call}(${d.pick(["true", "1", '"a"'])}).${b} + 1)`, bad: `print(${call}(${d.pick(["false", "nil", ""])}).${b} + 1)` };
+	},
+	"an object of another script": (d, name) => {
+		const [make, get, set, key, object, other] = [name(VERBS, NOUNS), name(VERBS, NOUNS), name(VERBS, NOUNS), name(NOUNS), name(NOUNS), name(VERBS, NOUNS)];
+		return {
+			module: ["S.__index = S", `function S.${make}(value)`, d.pick([`\treturn setmetatable({ ${key} = value }, S)`, `\tlocal self = setmetatable({}, S)\n\tself.${key} = value\n\treturn self`]), "end", `function S:${get}()`, `\treturn self.${key}`, "end", `function S:${set}(value)`, `\tself.${key} = value`, "end"],
+			before: [`local ${object} = M.${make}(${d.below(90)})`, ...d.pick([[], [`${object}:${set}(${d.below(9)})`]])],
+			good: d.pick([`print(${object}:${get}())`, `${object}:${set}(5)`]),
+			bad: d.pick([`print(${object}:${other}())`, `${object}.${other}(5)`, `print(${object}.${name(NOUNS)} + 1)`]),
+		};
+	},
+	"an object that has more from another class": (d, name) => {
+		const [Base, Class, one, two, other, object] = [name(["Thing", "Item", "Part"]), name(["Door", "Lamp", "Boat"]), name(VERBS, NOUNS), name(VERBS, NOUNS), name(VERBS, NOUNS), name(NOUNS)];
+		return {
+			module: [],
+			before: [
+				`local ${Base} = {}`, `${Base}.__index = ${Base}`, `function ${Base}:${one}()`, "\treturn 1", "end",
+				`local ${Class} = setmetatable({}, ${d.pick([Base, `{ __index = ${Base} }`])})`, `${Class}.__index = ${Class}`, `function ${Class}.new()`, `\treturn setmetatable({}, ${Class})`, "end", `function ${Class}:${two}()`, `\treturn self:${one}() + 1`, "end",
+				`local ${object} = ${Class}.new()`,
+			],
+			good: `print(${object}:${d.pick([one, two])}())`,
+			bad: `print(${object}:${other}())`,
+		};
+	},
+	"two objects of one class": (d, name) => {
+		const [Class, key, a, b] = [name(["Door", "Lamp", "Boat"]), name(NOUNS), name(NOUNS), name(NOUNS)];
+		const change = d.pick([(x) => `${x}.${key} = nil`, (x) => `${x}:clear()`]);
+		return {
+			module: [],
+			before: [`local ${Class} = {}`, `${Class}.__index = ${Class}`, `function ${Class}.new(value)`, `\tlocal self = setmetatable({}, ${Class})`, `\tself.${key} = value`, "\treturn self", "end", `function ${Class}:clear()`, `\tself.${key} = nil`, "end", `local ${a}, ${b} = ${Class}.new(1), ${Class}.new(2)`, change(a)],
+			good: `print(${b}.${key} + 1)`,
+			bad: `print(${a}.${key} + 1)`,
+		};
+	},
+	"what a function needs": (d, name) => {
+		const [run, a, b] = [name(VERBS, NOUNS), name(NOUNS), name(NOUNS)];
+		const [body, good, bad] = d.pick([
+			[`\tprint(${a} + 1, ${b})`, "5", "nil"],
+			[`\tprint(math.floor(${a}), ${b})`, "2.5", "{}"],
+			[`\tprint(string.upper(${a}), ${b})`, '"a"', "nil"],
+			[`\tfor _, one in pairs(${a}) do print(one, ${b}) end`, "{}", "5"],
+			[`\tprint(${a}.size, ${b})`, "{ size = 1 }", "nil"],
+			[`\t${a}(${b})`, "print", "5"],
+			[`\ttable.insert(${a}, ${b})`, "{}", "nil"],
+		]);
+		const isLocal = d.chance(0.5);
+		const lines = [`${isLocal ? "local function " : "function S."}${run}(${a}, ${b})`, body, "end"];
+		const call = isLocal ? run : `M.${run}`;
+		// Luau names the line in the function. The warning belongs to the line that gives the wrong value.
+		return { module: isLocal ? [] : lines, before: isLocal ? lines : [], good: `print(select("#", ${call}(${good}, 1)))`, bad: `print(select("#", ${call}(${bad}, 1)))`, isInside: true };
+	},
+	"a table through two scripts": (d, name) => {
+		const [list, item, key, get] = [name(NOUNS), name(NOUNS), name(NOUNS), name(VERBS, NOUNS)];
+		const value = name(NOUNS);
+		return { module: [`local kept = { ${list} = { ${item} = { ${key} = ${d.below(90)} } } }`, `function S.${get}()`, d.pick([`\treturn { ${item} = { ${key} = 1 } }`, `\tprint(1)\n\treturn { ${item} = { ${key} = #"abc" } }`]), "end"], before: [`local ${value} = M.${get}()`], good: `print(${value}.${item}.${key} + 1)`, bad: d.pick([`print(${value}.${item} + 1)`, `print(${value}.${name(NOUNS)}.${key})`, `print(${value}.${item}.${name(NOUNS)} + 1)`]) };
+	},
+	"items of a list in a loop": (d, name) => {
+		const [list, one, key] = [name(NOUNS), name(NOUNS), name(NOUNS)];
+		const items = Array.from({ length: 1 + d.below(3) }, () => `{ ${key} = ${d.below(90)} }`).join(", ");
+		const loop = d.pick([(x) => `ipairs(${x})`, (x) => `pairs(${x})`, (x) => x]);
+		return { module: [`S.${list} = { ${items} }`], good: `for _, ${one} in ${loop(`M.${list}`)} do print(${one}.${key} + 1) end`, bad: `for _, ${one} in ${loop(`M.${list}`)} do print(${one}.${name(NOUNS)} + 1) end` };
+	},
+	"a table as the second result": (d, name) => {
+		const [load, ok, data, key] = [name(VERBS, NOUNS), name(NOUNS), name(NOUNS), name(NOUNS)];
+		const body = [`${"function S."}${load}(value)`, "\tprint(value)", "\tif value then", `\t\treturn true, { ${key} = ${d.below(90)} }`, "\tend", "\treturn false, nil", "end"];
+		return { module: body, before: [`local ${ok}, ${data} = M.${load}(${d.pick(["1", "true"])})`], good: `print(${data}.${key} + 1)`, bad: d.pick([`print(${data}.${name(NOUNS)} + 1)`, `print(${data} + 1)`, `print(${data}.${name(NOUNS)}.${key})`]) };
+	},
 };
 
 /** What stands around it. None of this changes whether the line is reached. */
@@ -302,7 +393,7 @@ export function pairFor(seed, only) {
 		const module = (isBad && made.moduleBad) || made.module;
 		const before = (isBad && made.beforeBad) || made.before || [];
 		// "return S", or a module that only hands the first one on.
-		const first = [`local ${Own} = {}`, ...top, ...module.map((line) => line.replaceAll("S.", `${Own}.`)), `return ${Own}`];
+		const first = [`local ${Own} = {}`, ...top, ...module.map((line) => line.replace(/\bS\b/g, Own)), `return ${Own}`];
 		const all = { First: first };
 		let source = "require(game.ServerScriptService.First)";
 		if (through === "again") {
@@ -322,7 +413,7 @@ export function pairFor(seed, only) {
 		all.Main = main.map((text) => text.replace(` ${MARK}`, ""));
 		return { scripts: Object.fromEntries(Object.entries(all).map(([name, lines]) => [name, lines.join("\n")])), line };
 	};
-	return { seed, kind, good: scripts(false), bad: scripts(true) };
+	return { seed, kind, isInside: made.isInside === true, good: scripts(false), bad: scripts(true) };
 }
 
 /** Runs all games in official Luau. For each it says "ok", or which line stopped with which message. */
@@ -387,7 +478,7 @@ async function main() {
 			const told = (await start(values.luau, [file])).trim().split("\n").map((line) => line.split("\t")[1]);
 			part.forEach((pair, at) => ([pair.good.truth, pair.bad.truth] = [told[2 * at], told[2 * at + 1]]));
 		});
-		const isUsable = ({ good, bad }) => good.truth === "ok" && bad.truth?.startsWith(`Main:${bad.line}:`);
+		const isUsable = ({ isInside, good, bad }) => good.truth === "ok" && (isInside ? bad.truth !== undefined && bad.truth !== "ok" : bad.truth?.startsWith(`Main:${bad.line}:`));
 		const strange = pairs.filter((pair) => !isUsable(pair));
 		await inTurn(async (part, number) => {
 			const lines = part.flatMap((pair, at) =>
@@ -406,9 +497,10 @@ async function main() {
 		const counts = new Map(Object.keys(KINDS).map((kind) => [kind, { found: 0, missed: 0, false: 0 }]));
 		const failures = [];
 		for (const pair of pairs.filter(isUsable)) {
-			const { kind, good, bad, seed } = pair;
+			const { kind, isInside, good, bad, seed } = pair;
 			const count = counts.get(kind);
-			const isHere = ({ script, line }) => script === "Main" && line === bad.line;
+			// If a function needs something, the line in it that stops is right as well.
+			const isHere = ({ script, line }) => (script === "Main" && line === bad.line) || (isInside && bad.truth.startsWith(`${script}:${line}:`));
 			const wrong = [good, bad].flatMap((side) => side.found.filter((one) => STOPS.has(one.rule) && !(side === bad && isHere(one))));
 			if (bad.found.some(isHere)) count.found++;
 			else {

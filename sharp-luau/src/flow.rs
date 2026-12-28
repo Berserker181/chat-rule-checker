@@ -12,13 +12,13 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::acts::{Act, Acts, Calling, Edit};
+use crate::acts::{Act, Acts, Calling, Edit, Put};
 use crate::ast::*;
 use crate::budget::{self, Steps};
 use crate::calc::Calc;
 use crate::diag::Span;
 use crate::effects::{self, Doing, Effects};
-use crate::gives::{Field, Gift, Imports, Name};
+use crate::gives::{Class, Field, Gift, Imports, Name, Results};
 use crate::lint::roblox::api;
 use crate::paths::{Change, Code, Given, Paths};
 use crate::possible::*;
@@ -31,7 +31,8 @@ use crate::told::{tells, Fact};
 mod results;
 mod shared;
 
-use results::{both, follow_links, join_links, outside, unlink, Case, Leaves, Link, Returns, Touched};
+pub(crate) use results::Returns;
+use results::{both, follow_links, join_links, unlink, Case, Leaves, Link, Touched};
 use shared::Shared;
 
 /// What is known at one place.
@@ -76,7 +77,7 @@ impl Known {
             }
             let Ok(at) = self.tables.binary_search_by_key(&site, |(id, _)| *id) else { continue };
             let (_, shape) = self.tables.remove(at);
-            sites.extend(shape.fields.iter().map(|(_, value)| value).chain([&shape.rest]).filter_map(Value::site));
+            sites.extend(shape.values().filter_map(Value::site));
             self.each(&mut |value| {
                 if value.site() == Some(site) {
                     value.what = What::Open;
@@ -90,8 +91,12 @@ impl Known {
     }
     fn is_in_table(&self, site: u32) -> bool {
         let is_it = |value: &Value| value.site() == Some(site);
-        let has_it = |shape: &Shape| shape.fields.iter().any(|(_, value)| is_it(value)) || is_it(&shape.rest);
-        self.tables.iter().any(|(_, shape)| has_it(shape))
+        self.tables.iter().any(|(_, shape)| shape.values().any(is_it))
+    }
+    /// Whether it is in a table, but not twice.
+    fn is_in_one_table(&self, site: u32) -> bool {
+        let places = self.tables.iter().flat_map(|(_, shape)| shape.values());
+        places.filter(|value| value.site() == Some(site)).take(2).count() == 1
     }
     fn each(&mut self, change: &mut dyn FnMut(&mut Value)) {
         self.variables.iter_mut().for_each(|(_, value)| change(value));
@@ -121,7 +126,27 @@ fn alone(shape: &Rc<Shape>) -> Rc<Shape> {
         return shape.clone();
     }
     let fields = shape.fields.iter().map(|(key, value)| (key.clone(), outside(value.clone())));
-    Shape { fields: fields.collect(), rest: outside(shape.rest.clone()) }.into()
+    Shape { fields: fields.collect(), rest: outside(shape.rest.clone()), ..(**shape).clone() }.into()
+}
+
+/// The same as [`alone`], but a table in it that nothing else in this state leads to comes along, down to this depth.
+fn with_inner(shape: &Rc<Shape>, state: &State, depth: usize) -> Rc<Shape> {
+    if depth == 0 || !shape.values().any(|value| value.can(TABLE)) {
+        return alone(shape);
+    }
+    let one = |value: &Value| {
+        let inner = match &value.what {
+            What::Site(site) if param_of(*site).is_none() && state.is_in_one_table(*site) => state.table(*site),
+            What::Fresh(shape) => Some(shape),
+            _ => None,
+        };
+        match inner {
+            Some(inner) => Value { what: What::Fresh(with_inner(inner, state, depth - 1)), ..value.clone() },
+            None => outside(value.clone()),
+        }
+    };
+    let fields = shape.fields.iter().map(|(key, value)| (key.clone(), one(value)));
+    Shape { fields: fields.collect(), rest: outside(shape.rest.clone()), ..(**shape).clone() }.into()
 }
 
 /// The parameter that got the table of this number from outside.
@@ -214,6 +239,13 @@ const TURNS: usize = 8;
 
 /// The number of a table that comes out of a call, which stands where a table could begin as well.
 const CALLED: u32 = 1 << 31;
+/// The number of the result, if a table is a further one of a call. No script is that long.
+const SECOND: u32 = 3 << 28;
+/// The number of a table that is in the table that comes out of a call, from this bit on. In longer scripts, those
+/// aren't followed.
+const WITHIN: u32 = 20;
+/// Tables in tables that a function gives, further than this.
+pub(crate) const INNER: usize = 3;
 /// The table that a parameter got, with the number of the parameter.
 const GIVEN: u32 = 1 << 30;
 /// Tables that further parameters get aren't followed.
@@ -245,6 +277,8 @@ pub struct Flow {
     borrowed: Vec<bool>,
     /// Which kinds the results of each function have.
     results: Vec<[Kinds; RESULTS]>,
+    /// All that they are.
+    returns: Vec<Returns>,
     help: Help,
 }
 
@@ -344,6 +378,7 @@ impl Flow {
         let always = if help.imports.is_some() { walk.fixed.clone() } else { Vec::new() };
         // A function that never comes back gives nothing, and what comes after it stays in the picture.
         let kinds = |value: &Value| if value.is_none() { ANY } else { value.clone().given().kinds };
+        let returns = walk.turns.borrow().iter().map(|turn| turn.returns.clone().given()).collect();
         let results = walk.turns.borrow().iter().map(|turn| turn.returns.first.each_ref().map(kinds)).collect();
         let paths = Arc::new(Paths { reached, open, ..paths.clone() });
         Self {
@@ -360,6 +395,7 @@ impl Flow {
             always,
             borrowed,
             results,
+            returns,
             help,
         }
     }
@@ -412,6 +448,10 @@ impl Flow {
     /// Which kinds the first results of a function of the script have.
     pub fn results(&self, function: FunctionId) -> [Kinds; RESULTS] {
         self.results.get(function).copied().unwrap_or([ANY; RESULTS])
+    }
+
+    pub(crate) fn returns(&self, function: FunctionId) -> Option<&Returns> {
+        self.returns.get(function)
     }
 
     /// Whether the interpreter worked out what this call gives.
@@ -471,6 +511,11 @@ impl Flow {
             ExprKind::Group(inner) => self.value(inner),
             _ => None,
         }
+    }
+
+    /// The function that a method call leads to, by the name in it, if the object is one that the script made.
+    pub(crate) fn method_at(&self, name: Span) -> Option<&Value> {
+        self.fields.get(&name.end)
     }
 
     /// Whether something is known about a variable or a field that is read here.
@@ -605,12 +650,43 @@ struct Walk<'t, 'p> {
     keeps: RefCell<HashMap<u32, Keeps>>,
     /// The function that is looked at now.
     current: Cell<FunctionId>,
+    /// What stands behind the objects of each class, and behind a table with that class: see [`Self::behind`].
+    classes: RefCell<HashMap<LocalId, Option<Rc<Shape>>>>,
+    /// What each call gave when it was looked at last, by its end. Only for those that were looked at by themselves.
+    gave: RefCell<HashMap<u32, Returns>>,
+    /// The functions that are looked at with the arguments of one certain call, from the outside to the inside.
+    within: RefCell<Vec<(FunctionId, Vec<Value>)>>,
+    /// What came out of that, as long as nothing else changes.
+    known: RefCell<HashMap<FunctionId, Vec<Within>>>,
+    /// How many more spots may be looked at this way.
+    patience: Cell<usize>,
 }
+
+/// A function that was looked at with certain arguments.
+struct Within {
+    args: Vec<Value>,
+    returns: Returns,
+    /// The functions that this needed to know about.
+    asked: Vec<FunctionId>,
+}
+
+/// Longer functions aren't looked at for each call.
+const SHORT: u32 = 40;
+/// How many calls may be looked at inside of each other.
+const DEEP: usize = 3;
+/// How many different arguments of a function are looked at.
+const WAYS: usize = 12;
+/// How many values can come after `local a, b, c = ...` that somebody asks for.
+const LONGEST_LIST: usize = 250;
+/// How many spots may be looked at for that, for each function of the script.
+const PATIENT: usize = 60;
 
 impl<'t, 'p> Walk<'t, 'p> {
     fn new(ast: &'t Ast, paths: &'p Paths, code: Code<'t>, calc: Calc, help: Help) -> Self {
         let values = paths.changes.iter().zip(&code.given).filter_map(|(change, given)| match given {
-            Given::Value(value) => Some((change.variable as usize, *value)),
+            Given::Value(value) | Given::Further(value, _) | Given::Looped(Some(value), 1) => {
+                Some((change.variable as usize, *value))
+            }
             _ => None,
         });
         let acts = Acts::new(ast, &values.collect::<Vec<_>>(), help.mode != Mode::Off, help.imports.as_deref());
@@ -641,6 +717,11 @@ impl<'t, 'p> Walk<'t, 'p> {
             touched: RefCell::default(),
             keeps: RefCell::default(),
             current: Cell::new(MAIN),
+            classes: RefCell::default(),
+            gave: RefCell::default(),
+            within: RefCell::default(),
+            known: RefCell::default(),
+            patience: Cell::new(ast.parents.len() * PATIENT + 500),
         };
         let mut in_place = vec![false; ast.parents.len()];
         paths.functions.iter().for_each(|route| in_place[route.id as usize] |= route.in_place);
@@ -658,6 +739,10 @@ impl<'t, 'p> Walk<'t, 'p> {
         self.turns.replace(turns(self.ast));
         self.asked.take();
         self.doubtful.take();
+        self.classes.take();
+        self.gave.take();
+        self.known.take();
+        self.patience.set(self.ast.parents.len() * PATIENT + 500);
         self.look();
     }
 
@@ -894,6 +979,7 @@ impl<'t, 'p> Walk<'t, 'p> {
                 next.insert(number);
             } else if (turn.returns.is_none() || turn.returns.leaves.is_none()) && !turn.asked_by.is_empty() {
                 turn.returns = Returns::all(Value::ALL);
+                self.known.take();
                 next.extend(&turn.asked_by);
             }
         }
@@ -912,6 +998,7 @@ impl<'t, 'p> Walk<'t, 'p> {
             return None;
         }
         one.changed = one.changed.saturating_add(1);
+        self.known.take();
         one.value = next;
         Some(one.readers.clone())
     }
@@ -919,6 +1006,9 @@ impl<'t, 'p> Walk<'t, 'p> {
     /// Nothing is known about any function from the others.
     fn give_up(&self) -> Vec<Option<Found>> {
         self.keeps.take();
+        self.known.take();
+        self.gave.take();
+        self.patience.set(0);
         for turn in self.turns.borrow_mut().iter_mut() {
             turn.args = None;
             turn.returns = Returns::all(Value::ALL);
@@ -964,6 +1054,7 @@ impl<'t, 'p> Walk<'t, 'p> {
             return false;
         }
         turn.changed.1 = turn.changed.1.saturating_add(1);
+        self.known.take();
         turn.returns = next;
         true
     }
@@ -1080,7 +1171,13 @@ impl<'t, 'p> Walk<'t, 'p> {
         let id = self.paths.functions[number as usize].id as usize;
         let is_doubtful = self.doubtful.borrow().contains(&number);
         let mut state = Rc::new(Known { is_doubtful, ..Known::default() });
-        if let Some(args) = self.turns.borrow().get(id).and_then(|turn| turn.args.as_ref()) {
+        let within = self.within.borrow();
+        let turns = self.turns.borrow();
+        let args = match within.last().filter(|(function, _)| *function == id) {
+            Some((_, args)) => Some(args),
+            None => turns.get(id).and_then(|turn| turn.args.as_ref()),
+        };
+        if let Some(args) = args {
             let params = self.acts.params[id];
             for (at, (param, value)) in params.iter().zip(args).enumerate() {
                 if !self.shared.is_tracked(self.ast, *param as u32, id) {
@@ -1089,7 +1186,7 @@ impl<'t, 'p> Walk<'t, 'p> {
                 let mut value = value.clone();
                 if let What::Fresh(shape) = &value.what {
                     let site = GIVEN | at as u32;
-                    Rc::make_mut(&mut state).put(site, shape.clone());
+                    Rc::make_mut(&mut state).put(site, alone(shape));
                     value.what = What::Site(site);
                 }
                 set(&mut state, *param as u32, value);
@@ -1190,17 +1287,24 @@ impl<'t, 'p> Walk<'t, 'p> {
         let mut rest = Value::kinds(NIL);
         let count = values.len();
         for (at, value) in values.iter().enumerate() {
+            // Whoever gets one of these tables twice, or in another one, isn't told about what is in it.
+            let is_alone = || {
+                let mut sites = HashSet::new();
+                let others = values.iter().enumerate().filter(|(other, _)| *other != at);
+                others.for_each(|(_, other)| self.reach(other, state, &mut sites));
+                self.value(value, state, &mut Vec::new()).site().is_none_or(|site| !sites.contains(&site))
+            };
             let result = match &value.kind {
                 _ if at >= RESULTS => {
                     rest = Value::ALL;
                     break;
                 }
-                ExprKind::Table(_) if count == 1 => {
+                ExprKind::Table(_) => {
                     let mut state = state.clone();
                     let made = self.make(value, &mut state, &mut lost);
                     self.fresh(made, &state)
                 }
-                _ if count == 1 => self.fresh(self.value(value, state, &mut lost), state),
+                _ if count == 1 || is_alone() => self.fresh(self.value(value, state, &mut lost), state),
                 _ => outside(self.value(value, state, &mut lost)),
             };
             first[at] = result.given();
@@ -1249,10 +1353,12 @@ impl<'t, 'p> Walk<'t, 'p> {
     fn fresh(&self, mut value: Value, state: &State) -> Value {
         let is_new = |site: &u32| param_of(*site).is_none() && !state.is_in_table(*site);
         if let Some(shape) = value.site().filter(is_new).and_then(|site| state.table(site)) {
-            value.what = What::Fresh(alone(shape));
+            value.what = What::Fresh(with_inner(shape, state, INNER));
             return value;
         }
-        if matches!(value.what, What::Fresh(_)) {
+        if let What::Fresh(shape) = &value.what {
+            // A function that puts what it gives itself into a table would never come to an end.
+            value.what = What::Fresh(with_inner(shape, state, INNER));
             return value;
         }
         outside(value)
@@ -1511,7 +1617,7 @@ impl<'t, 'p> Walk<'t, 'p> {
                 self.steps.tick();
                 read += 1;
                 if let Some(found) = found {
-                    let value = self.get(state, *variable);
+                    let value = self.seen(self.get(state, *variable), state);
                     if !value.is_any() && is_here(*at) {
                         found.reads.push((*at, value));
                     }
@@ -1566,6 +1672,9 @@ impl<'t, 'p> Walk<'t, 'p> {
             } else if self.acts.is_followed(change.variable as usize) {
                 match given {
                     Given::Value(value) => self.make(value, state, &mut lost),
+                    Given::Further(value, number) if (1..RESULTS).contains(&number) => {
+                        self.land(self.exact_further(value, number, state), value.span.start, number as u32, state)
+                    }
                     _ => self.given(given, change, state, &mut lost),
                 }
             } else {
@@ -1629,12 +1738,12 @@ impl<'t, 'p> Walk<'t, 'p> {
         match act {
             Act::Look(expr) => {
                 if let Some(found) = found {
-                    let value = self.value(expr, state, &mut lost);
+                    let value = self.seen(self.value(expr, state, &mut lost), state);
                     if !value.is_any() {
                         found.fields.push((expr.span.end, value));
                     }
                     if let ExprKind::Call(call) = &expr.kind {
-                        match self.work_out(call, state).as_deref() {
+                        match self.work_out(call, None, state).as_deref() {
                             Some(Outcome::Fails(failure)) => found.failures.push((expr.span, failure.clone())),
                             Some(Outcome::Known(_) | Outcome::MayFail(..)) => found.worked_out.push(expr.span.end),
                             _ => {}
@@ -1662,11 +1771,40 @@ impl<'t, 'p> Walk<'t, 'p> {
             Act::Spread(expr) => {
                 let value = self.value(expr, state, &mut lost);
                 if let Some(shape) = value.site().and_then(|site| state.table(site)) {
-                    let inside = shape.fields.iter().map(|(_, value)| value).chain([&shape.rest]);
-                    lost.extend(inside.filter_map(Value::site));
+                    lost.extend(shape.values().filter_map(Value::site));
                 }
             }
-            Act::Call(calling) => self.call_own(calling, state, found, &mut lost),
+            Act::Call(calling) => {
+                self.look_within(calling, state, found, &mut lost);
+                self.call_own(calling, state, found, &mut lost);
+            }
+            Act::Method(calling) => self.look_within(calling, state, found, &mut lost),
+            Act::Class(call) => self.give_class(call, state, &mut lost),
+            Act::Fill(from, to, step, table, by) => {
+                let count = |expr: &Expr| self.value(expr, state, &mut Vec::new()).single_number();
+                let step = step.map_or(Some(1.0), count);
+                let site = self.value(table, state, &mut Vec::new()).site();
+                if let (Some(from), Some(to), Some(step), Some(site)) = (count(from), count(to), step, site) {
+                    let rounds = ((to - from) / step).floor() + 1.0;
+                    if let (Some(shape), true) = (state.table(site), (1.0..=FIELDS as f64).contains(&rounds)) {
+                        let mut shape = shape.clone();
+                        let places: Vec<f64> = (0..rounds as u32).map(|round| from + f64::from(round) * step).collect();
+                        // Between whole numbers with whole steps, there are no other places.
+                        if step.abs() == 1.0 && from.fract() == 0.0 {
+                            Rc::make_mut(&mut shape).fill(&places, by);
+                            Rc::make_mut(state).put(site, shape);
+                        }
+                    }
+                }
+            }
+            Act::Others(at) => {
+                let current = self.current.get();
+                for (id, first) in &self.acts.late {
+                    if *first <= at && self.ast.locals[*id].home == current {
+                        lost.extend(state.get(*id as u32).and_then(Value::site));
+                    }
+                }
+            }
             Act::Protect(function, calling) => {
                 let shared = self.shared.of(function);
                 if shared.is_empty() {
@@ -1703,6 +1841,331 @@ impl<'t, 'p> Walk<'t, 'p> {
         leak(state, &mut lost);
     }
 
+    /// The same value for somebody who doesn't know that something stands behind the table.
+    fn seen(&self, value: Value, state: &State) -> Value {
+        let has_class = value.site().and_then(|site| state.table(site)).is_some_and(|shape| shape.class.is_some());
+        if has_class {
+            outside(value)
+        } else {
+            value
+        }
+    }
+
+    /// The function in a field that the script gave to a table of its own: `Door.new`.
+    fn own_function(&self, func: &Expr, state: &State) -> Value {
+        let value = self.value(func, state, &mut Vec::new());
+        if matches!(value.what, What::Function(_)) || !value.can(FUNCTION) {
+            return value;
+        }
+        if let ExprKind::Field(object, name, _) = &func.kind {
+            if let ExprKind::Local(id) = object.kind {
+                if let Some([Put::Function(function)]) = self.acts.bases.get(&id).and_then(|base| base.get(name)) {
+                    return Value::new(What::Function(*function as u32));
+                }
+            }
+        }
+        value
+    }
+
+    /// What somebody finds who doesn't find something in an object, and asks this table next.
+    fn behind(&self, expr: &Expr, depth: usize) -> Option<Rc<Shape>> {
+        let ExprKind::Local(id) = expr.kind else { return None };
+        if let Some(known) = self.classes.borrow().get(&id) {
+            return known.clone();
+        }
+        let shape = self.shape_behind(id, depth).map(Rc::new);
+        self.classes.borrow_mut().insert(id, shape.clone());
+        shape
+    }
+
+    fn shape_behind(&self, id: LocalId, depth: usize) -> Option<Shape> {
+        let base = self.acts.bases.get(&id).filter(|_| depth < 6)?;
+        let mut shape = match base.behind {
+            Some(more) => (*self.class_of(more, depth + 1)?).clone(),
+            None => Shape::empty(),
+        };
+        let nothing = State::default();
+        for (name, all) in &base.fields {
+            let key = Key::Text(name.as_bytes().into());
+            let value = match &all[..] {
+                // Before that, nobody can make an object which has it.
+                [Put::Function(function)] => Value::new(What::Function(*function as u32)),
+                _ if base.is_shared => Value::ALL,
+                all => all.iter().fold(Value::kinds(NIL), |before, put| match put {
+                    Put::Value(value) => both(&before, &outside(self.value(value, &nothing, &mut Vec::new())), false),
+                    Put::Function(function) => both(&before, &Value::new(What::Function(*function as u32)), false),
+                    Put::Unknown => Value::ALL,
+                }),
+            };
+            if shape.fields.len() >= 4 * FIELDS {
+                return None;
+            }
+            shape.set(key, value);
+        }
+        if base.is_shared {
+            shape.rest = Value::ALL;
+        }
+        shape.of = base.behind.is_none().then_some(id as u32);
+        Some(shape)
+    }
+
+    /// What stands behind a table with this metatable: what is in its `__index`.
+    fn class_of(&self, meta: &Expr, depth: usize) -> Option<Rc<Shape>> {
+        const PLAIN: [&str; 12] = [
+            "__index",
+            "__tostring",
+            "__eq",
+            "__lt",
+            "__le",
+            "__add",
+            "__sub",
+            "__mul",
+            "__div",
+            "__unm",
+            "__concat",
+            "__metatable",
+        ];
+        let is_plain = |name: &str| !name.starts_with("__") || PLAIN.contains(&name);
+        if self.acts.replaced.contains("setmetatable") {
+            return None;
+        }
+        match &meta.kind {
+            ExprKind::Local(id) => {
+                let base = self.acts.bases.get(id)?;
+                if !base.fields.iter().all(|(name, _)| is_plain(name)) {
+                    return None;
+                }
+                match base.get("__index")? {
+                    [Put::Value(index)] => self.behind(index, depth),
+                    _ => None,
+                }
+            }
+            ExprKind::Table(items) => {
+                let mut index = None;
+                for item in items {
+                    match item {
+                        TableItem::Named(name, _, value) if is_plain(name) => {
+                            index = if &**name == "__index" { Some(value) } else { index };
+                        }
+                        _ => return None,
+                    }
+                }
+                self.behind(index?, depth)
+            }
+            _ => None,
+        }
+    }
+
+    /// `setmetatable(object, Class)`: from here on, the class stands behind the object.
+    fn give_class(&self, call: &Call, state: &mut State, lost: &mut Vec<u32>) {
+        let Some(site) = self.value(&call.args[0], state, lost).site() else { return };
+        let Some(shape) = state.table(site) else { return };
+        self.touch(site, None);
+        match self.with_class(shape, &call.args[1]) {
+            Some(shape) => Rc::make_mut(state).put(site, shape.into()),
+            None => lost.push(site),
+        }
+    }
+
+    fn with_class(&self, shape: &Shape, meta: &Expr) -> Option<Shape> {
+        let class = self.class_of(meta, 0)?;
+        if !shape.rest.is(NILS) || shape.class.is_some() {
+            return None;
+        }
+        let mut shape = Shape { class: Some(class), ..shape.clone() };
+        for (key, value) in shape.fields.clone() {
+            shape.give(key, value);
+        }
+        Some(shape)
+    }
+
+    /// Looks at a function with the arguments of this call, if that can tell more than all calls together. Afterwards,
+    /// [`Self::gave`] has what comes out of it, and an object that it is called with has what the function did to it.
+    fn look_within(
+        &self,
+        calling: Calling<'t>,
+        state: &mut State,
+        found: &mut Option<&mut Found>,
+        lost: &mut Vec<u32>,
+    ) {
+        let call = calling.call;
+        let end = call.func.span.end;
+        self.gave.borrow_mut().remove(&end);
+        let mut args: Vec<Value> = Vec::new();
+        let mut object = None;
+        let function = if let Some((name, span)) = &call.method {
+            let value = self.value(&call.func, state, lost);
+            let Some((site, shape)) = value.site().and_then(|site| Some((site, state.table(site)?))) else {
+                // Nobody follows this one any more.
+                return;
+            };
+            if value.can(TEXT | OTHER) {
+                return lost.push(site);
+            }
+            let function = shape.field(&Key::Text(name.as_bytes().into())).clone();
+            if let Some(found) = found {
+                if !function.is_any() {
+                    found.fields.push((span.end, outside(function.clone())));
+                }
+            }
+            args.push(Value { what: What::Fresh(alone(shape)), kinds: TABLE });
+            // What is in it goes there too.
+            lost.extend(shape.values().filter_map(Value::site));
+            object = Some(site);
+            function
+        } else {
+            // The interpreter knows it exactly already.
+            if self.worked_out(call, 0, state).is_some_and(|value| value.is_constant()) {
+                return;
+            }
+            // The next look at the script does this, with the interpreter.
+            if self.wants_functions.get() && self.help.effects.is_none() {
+                return;
+            }
+            self.own_function(&call.func, state)
+        };
+        let results = match &function.what {
+            What::Gives(gives) => Some(gives.results.clone()),
+            What::Foreign(foreign) => foreign.snippet.gives.clone(),
+            _ => None,
+        };
+        if let (Some(site), Some(results)) = (object, results) {
+            self.touch(site, None);
+            match (&results.on_self, state.table(site)) {
+                (Some(on_self), Some(shape)) => {
+                    let mut shape = (**shape).clone();
+                    for name in on_self {
+                        // It can have another value now, or something else in the table that it has.
+                        let key = Key::Text(name.name.as_bytes().into());
+                        let value = if name.is_written { Value::ALL } else { outside(shape.field(&key).clone()) };
+                        lost.extend(shape.field(&key).site());
+                        shape.give(key, value);
+                    }
+                    Rc::make_mut(state).put(site, shape.into());
+                }
+                _ => lost.push(site),
+            }
+            self.gave.borrow_mut().insert(end, self.given_back(&results));
+            return;
+        }
+        let What::Function(id) = function.what else { return lost.extend(object) };
+        let id = id as usize;
+        if object.is_some() && !self.is_param_followed(id, 0) {
+            // It does something with the object that nobody follows.
+            args[0] = Value::kinds(TABLE);
+        }
+        let mut sites: Vec<u32> = object.into_iter().collect();
+        for arg in &call.args {
+            let value = self.value(arg, state, &mut Vec::new());
+            let is_followed = self.is_param_followed(id, args.len());
+            args.push(match (&arg.ungrouped().kind, value.site()) {
+                (ExprKind::Table(_), _) if is_followed => {
+                    let mut state = state.clone();
+                    let made = self.make(arg, &mut state, &mut Vec::new());
+                    match made.site().and_then(|site| state.table(site)) {
+                        Some(shape) => Value { what: What::Fresh(alone(shape)), ..made },
+                        None => outside(value),
+                    }
+                }
+                (_, Some(site)) if is_followed && !sites.contains(&site) => match state.table(site) {
+                    Some(shape) => {
+                        sites.push(site);
+                        Value { what: What::Fresh(alone(shape)), ..value }.given()
+                    }
+                    None => outside(value).given(),
+                },
+                _ => outside(value).given(),
+            });
+        }
+        if call.args.last().is_some_and(Expr::is_multi) {
+            // As many as somebody could ask for.
+            args.resize(self.acts.params[id].len().max(args.len()) + LONGEST_LIST, Value::ALL);
+        }
+        if args.len() < self.acts.params[id].len() {
+            args.resize(self.acts.params[id].len(), Value::kinds(NIL));
+        }
+        let returns = self.within(id, &args, object.is_some());
+        if let Some(site) = object {
+            let after = returns.as_ref().and_then(|returns| returns.leaves.as_ref());
+            let after = after.and_then(|leaves| leaves.tables.first().cloned().flatten());
+            match after {
+                Some((_, Touched::Some(keys))) if keys.is_empty() => {}
+                Some((shape, _)) if calling.is_alone => {
+                    self.touch(site, None);
+                    let mut shape = shape.clone();
+                    Rc::make_mut(&mut shape).is_changed();
+                    Rc::make_mut(state).put(site, shape);
+                }
+                _ => {
+                    self.touch(site, None);
+                    lost.push(site);
+                }
+            }
+        }
+        if let Some(returns) = returns {
+            // What all calls together say can be better: they went around more often.
+            let turns = self.turns.borrow();
+            let usual = turns.get(id).map(|turn| &turn.returns);
+            let is_worse = |one: &Value, usual: &Value| one.kinds == usual.kinds && matches!(one.what, What::Open);
+            let is_worse = usual.is_some_and(|usual| (0..2).all(|at| is_worse(returns.get(at), usual.get(at))));
+            if !returns.is_none() && !is_worse {
+                self.gave.borrow_mut().insert(end, returns.given());
+            }
+        }
+    }
+
+    /// What a function returns if it gets exactly this. Nothing if that would take too long, or if it is no better than
+    /// what is known anyway.
+    fn within(&self, id: FunctionId, args: &[Value], has_object: bool) -> Option<Returns> {
+        if self.help.mode < Mode::Balanced || args.iter().all(Value::is_any) || !self.shared.of(id).is_empty() {
+            return None;
+        }
+        let number = self.paths.functions.iter().position(|route| route.id as usize == id)?;
+        let route = &self.paths.functions[number];
+        let is_inside = self.within.borrow().iter().any(|(function, _)| *function == id) || self.current.get() == id;
+        if is_inside || route.last - route.first > SHORT || self.within.borrow().len() >= DEEP {
+            return None;
+        }
+        {
+            let turns = self.turns.borrow();
+            let turn = turns.get(id)?;
+            // Functions that go around in a circle get there sooner together.
+            if turn.changed.1 as usize >= PATIENCE {
+                return None;
+            }
+            // Every call is like this one.
+            if !has_object && turn.args.as_deref() == Some(args)
+                || !has_object && turn.returns.first.iter().all(|one| one.is_constant())
+            {
+                return None;
+            }
+        }
+        if let Some(one) = self.known.borrow().get(&id).and_then(|all| all.iter().find(|one| one.args == args)) {
+            self.asked.borrow_mut().extend(&one.asked);
+            return Some(one.returns.clone());
+        }
+        let cost = (route.last - route.first) as usize + 1;
+        if self.patience.get() < cost || self.known.borrow().get(&id).is_some_and(|all| all.len() >= WAYS) {
+            return None;
+        }
+        self.patience.set(self.patience.get() - cost);
+        let (current, asked, touched) = (self.current.get(), self.asked.take(), self.touched.take());
+        self.within.borrow_mut().push((id, args.to_vec()));
+        let found = self.function(number as u32);
+        self.within.borrow_mut().pop();
+        let mut inner = self.asked.replace(asked);
+        self.touched.replace(touched);
+        self.current.set(current);
+        inner.push(id);
+        inner.sort_unstable();
+        inner.dedup();
+        self.asked.borrow_mut().extend(&inner);
+        let returns = found.returns?;
+        let one = Within { args: args.to_vec(), returns: returns.clone(), asked: inner };
+        self.known.borrow_mut().entry(id).or_default().push(one);
+        Some(returns)
+    }
+
     /// A field gets a value.
     fn write(&self, target: &Expr, value: Value, state: &mut State, lost: &mut Vec<u32>) {
         let (object, key) = match &target.kind {
@@ -1720,19 +2183,24 @@ impl<'t, 'p> Walk<'t, 'p> {
         match key.key() {
             Some(name) if one.fields.len() < FIELDS => {
                 self.touch(site, Some(&name));
-                one.set(name, value);
+                one.give(name, value);
             }
             _ => {
                 // Each field that has such a name either stays or gets the value.
                 self.touch(site, None);
-                let is_it = |name: &Key| match name {
-                    Key::Text(_) => key.can(TEXT),
-                    Key::Number(_) => key.can(NUMBER),
-                };
-                for (_, field) in one.fields.iter_mut().filter(|(name, _)| is_it(name)) {
-                    *field = field.join(&value, lost);
+                match &key.what {
+                    What::Numbers(range) if key.is(NUMBER) && !(range.lo.is_infinite() && range.hi.is_infinite()) => {
+                        one.spread((range.lo, range.hi), &value, target.span.end, lost);
+                    }
+                    What::Texts(texts) if key.is(TEXT) && one.fields.len() + texts.len() <= FIELDS => {
+                        for name in texts.iter() {
+                            let name = Key::Text(name.clone());
+                            let either = one.field(&name).join(&value, lost);
+                            one.give(name, either);
+                        }
+                    }
+                    _ => one.weaken(key.kinds, &value, lost),
                 }
-                one.rest = one.rest.join(&value, lost);
             }
         }
         Rc::make_mut(state).put(site, shape);
@@ -1768,8 +2236,15 @@ impl<'t, 'p> Walk<'t, 'p> {
         if edit == Edit::Clear {
             return Rc::make_mut(state).put(site, Shape::empty().into());
         }
+        if self.edit_exactly(edit, call, Rc::make_mut(&mut shape), new.as_ref(), state, lost) {
+            Rc::make_mut(state).put(site, shape);
+            return;
+        }
         let is_place = |(key, _): &&(Key, Value)| matches!(key, Key::Number(_));
-        let places = || shape.fields.iter().filter(is_place).map(|(_, value)| value).chain([&shape.rest]);
+        let places = || {
+            let list = shape.list.iter().map(|list| &list.value);
+            shape.fields.iter().filter(is_place).map(|(_, value)| value).chain([&shape.rest]).chain(list)
+        };
         let nil = Value::kinds(NIL);
         // What each place of the list can have now, besides what it had before.
         let more = match (edit, call.args.len(), new) {
@@ -1785,11 +2260,79 @@ impl<'t, 'p> Walk<'t, 'p> {
             lost.extend(places().filter_map(Value::site));
         }
         let one = Rc::make_mut(&mut shape);
-        for (_, field) in one.fields.iter_mut().filter(|(key, _)| matches!(key, Key::Number(_))) {
-            *field = field.join(&more, lost);
+        if edit == Edit::Insert && call.args.len() == 2 {
+            // It goes behind everything that is certainly there.
+            let there = |place: usize| !one.field(&Key::number(place as f64).expect("a place")).can(NILS);
+            let first = (1..=FIELDS).find(|place| !there(*place)).unwrap_or(1);
+            one.is_changed();
+            one.spread((first as f64, f64::INFINITY), &more, 0, lost);
+        } else if one.rest.is(NILS) && one.class.is_none() {
+            // Whatever moves stays in the list, which begins at one.
+            let places = one.fields.iter().filter_map(|(key, value)| match key {
+                Key::Number(bits) if !value.is(NILS) => Some(f64::from_bits(*bits)),
+                _ => None,
+            });
+            let first = one.list.as_ref().map_or(1.0, |list| list.lo.min(1.0));
+            let last = places.fold(one.list.as_ref().map_or(1.0, |list| list.hi), f64::max);
+            let first = one.fields.iter().fold(first, |first, (key, _)| match key {
+                Key::Number(bits) => first.min(f64::from_bits(*bits)),
+                Key::Text(_) => first,
+            });
+            one.is_changed();
+            one.spread((first, last + 1.0), &more, 0, lost);
+        } else {
+            one.weaken(NUMBER, &more, lost);
         }
-        one.rest = one.rest.join(&more, lost);
         Rc::make_mut(state).put(site, shape);
+    }
+
+    /// The same for a list of which everything is known, so each value has a certain place afterwards.
+    fn edit_exactly(
+        &self,
+        edit: Edit,
+        call: &Call,
+        shape: &mut Shape,
+        new: Option<&Value>,
+        state: &State,
+        lost: &mut Vec<u32>,
+    ) -> bool {
+        let Some(length) = shape.length() else { return false };
+        let place = |at: usize| Key::number(at as f64).expect("a place");
+        // "table.remove(list, i)": the place is known, or it isn't exact.
+        let named = match (edit, &call.args[..]) {
+            (Edit::Insert, [_, at, _]) | (Edit::Remove, [_, at]) => {
+                let Some(at) = self.value(at, state, &mut Vec::new()).single_number() else { return false };
+                if at.fract() != 0.0 || at < 1.0 || at > (length + 1) as f64 {
+                    return false;
+                }
+                Some(at as usize)
+            }
+            _ => None,
+        };
+        let get = |shape: &Shape, at: usize| shape.field(&place(at)).clone();
+        match edit {
+            Edit::Insert if length < FIELDS => {
+                let Some(new) = new.filter(|new| !new.can(NILS)) else { return false };
+                let at = named.unwrap_or(length + 1);
+                for to in (at..=length).rev() {
+                    shape.set(place(to + 1), get(shape, to));
+                }
+                shape.set(place(at), new.clone());
+            }
+            Edit::Remove => {
+                let at = named.unwrap_or(length);
+                if (1..=length).contains(&at) {
+                    // Somebody else gets it.
+                    lost.extend(get(shape, at).site());
+                    for to in at..length {
+                        shape.set(place(to), get(shape, to + 1));
+                    }
+                    shape.set(place(length), Value::kinds(NIL));
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// Whether the function that certainly gets this argument of a call tells what happens to the table in it.
@@ -1987,16 +2530,66 @@ impl<'t, 'p> Walk<'t, 'p> {
         let (site, shape) = match &expr.kind {
             ExprKind::Group(inner) => return self.make(inner, state, lost),
             ExprKind::Table(items) => (expr.span.start, self.shape_of(items, state, lost).into()),
+            ExprKind::Call(call) if crate::acts::is_clone(call) && !self.acts.replaced.contains("table") => {
+                let value = self.value(&call.args[0], state, lost);
+                let copy = value.site().and_then(|site| state.table(site)).filter(|shape| shape.class.is_none());
+                let Some(shape) = copy.cloned().filter(|_| value.is(TABLE)) else {
+                    // What is in it belongs to somebody else as well now.
+                    if let Some(shape) = value.site().and_then(|site| state.table(site)) {
+                        lost.extend(shape.values().filter_map(Value::site));
+                    }
+                    return outside(self.value(expr, state, lost));
+                };
+                let site = expr.span.start | CALLED;
+                Rc::make_mut(state).put(site, shape);
+                return Value::new(What::Site(site));
+            }
             _ => {
                 let value = self.value(expr, state, lost);
-                let What::Fresh(shape) = &value.what else { return value };
-                let site = expr.span.start | CALLED;
-                Rc::make_mut(state).put(site, shape.clone());
-                return Value { what: What::Site(site), ..value };
+                return self.land(value, expr.span.start, 0, state);
             }
         };
         Rc::make_mut(state).put(site, shape);
         Value::new(What::Site(site))
+    }
+
+    /// If a call gave a table that nobody else has, it is followed from here on.
+    fn land(&self, value: Value, call: u32, number: u32, state: &mut State) -> Value {
+        let What::Fresh(shape) = &value.what else { return value };
+        let site = (call & !SECOND) | (number * (SECOND & SECOND.wrapping_neg())) | CALLED;
+        let shape = self.land_inner(shape, site, &mut 0, state);
+        Rc::make_mut(state).put(site, shape);
+        Value { what: What::Site(site), ..value }
+    }
+
+    /// The tables in it get numbers too, so that whatever changes one of them is seen.
+    fn land_inner(&self, shape: &Rc<Shape>, outer: u32, count: &mut u32, state: &mut State) -> Rc<Shape> {
+        let is_inner = |value: &Value| matches!(value.what, What::Fresh(_));
+        if !shape.values().any(is_inner) {
+            return shape.clone();
+        }
+        let mut one = |value: &Value| {
+            let What::Fresh(inner) = &value.what else { return value.clone() };
+            if outer & !(CALLED | SECOND) >= 1 << WITHIN || *count + 1 >= 1 << (28 - WITHIN) {
+                return outside(value.clone());
+            }
+            *count += 1;
+            let site = outer | *count << WITHIN;
+            // There can be one from the last round of a loop.
+            if state.table(site).is_some() {
+                let state = Rc::make_mut(state);
+                if state.leads_to(site) {
+                    state.leak(site);
+                } else {
+                    state.tables.retain(|(other, _)| *other != site);
+                }
+            }
+            let inner = self.land_inner(inner, outer, count, state);
+            Rc::make_mut(state).put(site, inner);
+            Value { what: What::Site(site), ..value.clone() }
+        };
+        let fields = shape.fields.iter().map(|(key, value)| (key.clone(), one(value))).collect();
+        Shape { fields, rest: outside(shape.rest.clone()), ..(**shape).clone() }.into()
     }
 
     fn shape_of(&self, items: &[TableItem], state: &mut State, lost: &mut Vec<u32>) -> Shape {
@@ -2074,7 +2667,11 @@ impl<'t, 'p> Walk<'t, 'p> {
         } else {
             match (&value.what, self.shape(&value, state)) {
                 // A function or an object would give something else.
-                (What::Site(_) | What::Fixed(_), Some(shape)) if !value.can(FUNCTION | OTHER) => shape,
+                (What::Site(_) | What::Fixed(_) | What::Import(_), Some(shape))
+                    if !value.can(FUNCTION | OTHER) && shape.class.is_none() =>
+                {
+                    shape
+                }
                 _ => return unknown,
             }
         };
@@ -2082,12 +2679,19 @@ impl<'t, 'p> Walk<'t, 'p> {
         let found = match (number, is_list) {
             (0, true) => Value::range(Range { lo: 1.0, hi: f64::INFINITY, nan: false }),
             (0, false) => shape.keys().unwrap_or(unknown.clone()),
-            (_, true) => places().fold(shape.rest.clone(), |all, value| all.join(value, &mut lost)).only(!NILS),
+            (_, true) => {
+                let rest = shape.list.as_ref().map_or(&shape.rest, |list| &list.value).clone();
+                places().fold(rest, |all, value| all.join(value, &mut lost)).only(!NILS)
+            }
             _ => shape.some_field(&mut lost).only(!NILS),
         };
         // An empty list has no round. Whoever writes a loop for it still means something, so this says nothing.
         if found.is_none() {
             return unknown;
+        }
+        // What is in one of these stays as it is too.
+        if matches!(value.what, What::Fixed(_) | What::Import(_)) && !matches!(found.what, What::Site(_)) {
+            return found;
         }
         outside(found)
     }
@@ -2095,11 +2699,31 @@ impl<'t, 'p> Walk<'t, 'p> {
     /// One of the results of a call after the first one, which is number 0. A table that is new isn't followed from here,
     /// so nothing may be said about what is in it: the next line can change that.
     fn further(&self, expr: &Expr, number: usize, state: &State) -> Value {
-        let ExprKind::Call(call) = &expr.kind else { return Value::ALL };
-        if let Some(value) = self.worked_out(call, number, state) {
-            return outside(value);
+        if let ExprKind::Vararg = expr.kind {
+            return self.further_argument(number);
         }
-        self.results(call, state).map_or(Value::ALL, |returns| outside(returns.get(number).clone()))
+        outside(self.exact_further(expr, number, state))
+    }
+
+    /// The same for somebody who follows a table that is new.
+    fn exact_further(&self, expr: &Expr, number: usize, state: &State) -> Value {
+        let ExprKind::Call(call) = &expr.kind else { return self.further(expr, number, state) };
+        if let Some(outcome) = self.work_out(call, None, state) {
+            if let Outcome::Known(values) | Outcome::MayFail(values, _) = &*outcome {
+                let value = values.get(number).cloned().unwrap_or(Value::kinds(NIL));
+                // Two of them can be the same table.
+                let is_only = values.iter().filter(|value| value.can(TABLE)).count() == 1;
+                return if is_only { value } else { outside(value) };
+            }
+        }
+        self.results(call, state).map_or(Value::ALL, |returns| returns.get(number).clone())
+    }
+
+    /// One of the arguments that `...` stands for, if this is about one certain call.
+    fn further_argument(&self, number: usize) -> Value {
+        let within = self.within.borrow();
+        let Some((id, args)) = within.last().filter(|(id, _)| *id == self.current.get()) else { return Value::ALL };
+        args.get(self.acts.params[*id].len() + number).cloned().unwrap_or(Value::kinds(NIL))
     }
 
     /// `a + b` and the like. What is known exactly, the interpreter works out.
@@ -2125,13 +2749,19 @@ impl<'t, 'p> Walk<'t, 'p> {
 
     /// One of the results of a call, if the interpreter can tell it.
     fn worked_out(&self, call: &Call, number: usize, state: &State) -> Option<Value> {
-        match &*self.work_out(call, state)? {
-            Outcome::Known(values) | Outcome::MayFail(values, _) => {
-                Some(values.get(number).cloned().unwrap_or(Value::kinds(NIL)))
-            }
-            // Nobody comes further than this. But what comes after it stays in the picture.
-            _ => None,
+        let value = one_of(&*self.work_out(call, None, state)?, number)?;
+        Some(self.or_known(value, call, number, state))
+    }
+
+    /// If the interpreter only says "a table", because the function got it from somewhere, somebody may know which one.
+    fn or_known(&self, value: Value, call: &Call, number: usize, state: &State) -> Value {
+        if !value.is(TABLE) || value.what != What::Open {
+            return value;
         }
+        let known = self.results(call, state).map(|returns| returns.get(number).clone());
+        known
+            .filter(|known| matches!(known.what, What::Import(_)))
+            .map_or(value, |known| Value { kinds: TABLE, ..known })
     }
 
     /// Whether a call of a function of the script neither changes nor keeps nor gives back a table that it gets.
@@ -2141,14 +2771,15 @@ impl<'t, 'p> Walk<'t, 'p> {
             What::Fresh(shape) => shape.fields.iter().any(|(_, value)| value.can(TABLE)),
             _ => value.can(TABLE),
         };
-        match self.work_out(call, state).as_deref() {
+        match self.work_out(call, None, state).as_deref() {
             Some(Outcome::Known(values) | Outcome::MayFail(values, _)) => !values.iter().any(is_open),
             _ => false,
         }
     }
 
-    /// Asks the closed room about a call, if it is one that a room may know something about.
-    fn work_out(&self, call: &Call, state: &State) -> Option<Rc<Outcome>> {
+    /// Asks the closed room about a call, if it is one that a room may know something about. "object" is what a method
+    /// belongs to, if that is known already.
+    fn work_out(&self, call: &Call, object: Option<&Value>, state: &State) -> Option<Rc<Outcome>> {
         // The list isn't what it was before any more.
         if self.help.mode == Mode::Off || Edit::of(call).is_some() {
             return None;
@@ -2171,7 +2802,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         let mut inputs = Some(Vec::new());
         if call.method.is_some() {
             // Only what is certainly a text has the functions of texts. Zero values means that nobody comes here.
-            let text = self.value(&call.func, state, &mut lost);
+            let text = object.cloned().unwrap_or_else(|| self.value(&call.func, state, &mut lost));
             if !text.is(TEXT) {
                 return None;
             }
@@ -2298,7 +2929,8 @@ impl<'t, 'p> Walk<'t, 'p> {
             let mut lost = Vec::new();
             if at + 1 == args.len() && arg.is_multi() {
                 // How many values come out of it matters.
-                let outcome = if let ExprKind::Call(call) = &arg.kind { self.work_out(call, state) } else { None };
+                let outcome =
+                    if let ExprKind::Call(call) = &arg.kind { self.work_out(call, None, state) } else { None };
                 if let Some(Outcome::Known(values)) = outcome.as_deref() {
                     if is_own || values.len() == 1 {
                         let more: Option<Vec<_>> = values.iter().map(|value| self.inputs_of(value, state)).collect();
@@ -2358,7 +2990,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         if depth > 5 {
             return None;
         }
-        let shape = self.shape(value, state).filter(|shape| shape.rest.is(NILS))?;
+        let shape = self.shape(value, state).filter(|shape| shape.is_whole())?;
         let same = match &value.what {
             What::Site(site) => Some(Same::Site(*site)),
             What::Fixed(shape) => Some(Same::Shape(Rc::as_ptr(shape) as usize)),
@@ -2374,13 +3006,16 @@ impl<'t, 'p> Walk<'t, 'p> {
     /// A table that only has these fields.
     fn part(&self, value: &Value, names: &[&str], state: &State) -> Option<Input> {
         let shape = if value.is(TABLE) { self.shape(value, state)? } else { return None };
+        if shape.class.is_some() {
+            return None;
+        }
         let mut fields = Vec::new();
         for name in names {
             let key = Key::Text(name.as_bytes().into());
             match shape.fields.iter().find(|(other, _)| *other == key) {
                 Some((_, value)) if value.is(NILS) => {}
                 Some((_, value)) => fields.push((key, self.input(value, state, 1)?)),
-                None if shape.rest.is(NILS) => {}
+                None if shape.is_whole() => {}
                 None => return None,
             }
         }
@@ -2396,7 +3031,12 @@ impl<'t, 'p> Walk<'t, 'p> {
             Gift::Module(_) => return Value::ALL,
             Gift::Table(gifts) => gifts.print,
             Gift::Function(snippet) => snippet.print,
-            Gift::Gives(kinds) => return Value::new(What::Gives(*kinds)),
+            Gift::Gives(results) => results.print,
+            Gift::Or(kinds, table) => {
+                let value = self.imported(table);
+                return Value { kinds: value.kinds | kinds, ..value };
+            }
+            Gift::New(gifts) => gifts.print,
         };
         if let Some(value) = self.help.imported.borrow().get(&print) {
             return value.clone();
@@ -2406,27 +3046,57 @@ impl<'t, 'p> Walk<'t, 'p> {
                 let field = |(name, field): &(Name, Field)| (Key::of(name), self.imported(&field.gift));
                 let fields = gifts.fields.iter().map(field).collect();
                 let rest = if gifts.is_open { Value::ALL } else { Value::kinds(NIL) };
-                let shape = Shape { fields, rest }.into();
+                let shape = Shape { fields, rest, ..Shape::empty() }.into();
                 Value::new(What::Import(Import { shape, gifts: gifts.clone() }.into()))
             }
             Gift::Function(snippet) => match Foreign::new(snippet) {
                 Some(foreign) => Value::new(What::Foreign(foreign.into())),
                 None => Value::kinds(FUNCTION),
             },
+            Gift::Gives(results) => {
+                let returns = self.given_back(results);
+                Value::new(What::Gives(Gives { returns, results: results.clone() }.into()))
+            }
+            Gift::New(gifts) => {
+                let field = |(name, field): &(Name, Field)| (Key::of(name), self.imported(&field.gift));
+                let rest = if gifts.is_open { Value::ALL } else { Value::kinds(NIL) };
+                let class = match &gifts.class {
+                    None => None,
+                    Some(Class::Table(class)) => {
+                        let fields = class.fields.iter().map(field).collect();
+                        let rest = if class.is_open { Value::ALL } else { Value::kinds(NIL) };
+                        Some(Shape { fields, rest, ..Shape::empty() }.into())
+                    }
+                    Some(Class::Own) => Some(Shape { rest: Value::ALL, ..Shape::empty() }.into()),
+                };
+                let fields = gifts.fields.iter().map(field).collect();
+                Value::new(What::Fresh(Shape { fields, rest, class, ..Shape::empty() }.into()))
+            }
             _ => Value::ALL,
         };
         self.help.imported.borrow_mut().insert(print, value.clone());
         value
     }
 
+    /// What a function of a module returns.
+    fn given_back(&self, results: &Results) -> Returns {
+        let case = |case: &[Gift; RESULTS]| case.each_ref().map(|gift| self.imported(gift));
+        let mut returns = Returns::one(case(&results.first), Value::ALL);
+        returns.cases = results.cases.iter().map(case).collect();
+        returns
+    }
+
     /// What a call returns, if that is known: the results of a function of this script, or what "pcall" and "assert"
     /// make of them.
     fn results(&self, call: &Call, state: &State) -> Option<Returns> {
+        if let Some(returns) = self.gave.borrow().get(&call.func.span.end) {
+            return Some(returns.clone());
+        }
         if call.method.is_some() {
             return None;
         }
         let ExprKind::Global(name) = &call.func.kind else {
-            return self.returns_of(&self.value(&call.func, state, &mut Vec::new()));
+            return self.returns_of(&self.own_function(&call.func, state));
         };
         if self.acts.replaced.contains(&**name) {
             return None;
@@ -2457,8 +3127,10 @@ impl<'t, 'p> Walk<'t, 'p> {
 
     /// What a function of this script returns.
     fn returns_of(&self, function: &Value) -> Option<Returns> {
-        if let What::Gives(kinds) = function.what {
-            return Some(Returns::one(kinds.map(Value::kinds), Value::ALL));
+        match &function.what {
+            What::Gives(gives) => return Some(gives.returns.clone()),
+            What::Foreign(foreign) => return foreign.snippet.gives.as_ref().map(|results| self.given_back(results)),
+            _ => {}
         }
         let What::Function(id) = function.what else { return None };
         let turns = self.turns.borrow();
@@ -2486,8 +3158,23 @@ impl<'t, 'p> Walk<'t, 'p> {
                 None => shape.some_field(lost),
             },
             _ if object.is_none() => Value::NONE,
-            _ => Value::ALL,
+            _ => match (&object.what, key) {
+                (What::Object(class, _), Some(Key::Text(name))) if object.is(OTHER) => {
+                    std::str::from_utf8(&name).map_or(Value::ALL, |name| member_of(class, name))
+                }
+                _ => Value::ALL,
+            },
         }
+    }
+
+    /// What a method of Roblox gives that is called like any other function: `local wait = part.WaitForChild`.
+    fn gets_from(&self, class: &str, name: &str, args: &[Expr], state: &State) -> Value {
+        if name == "GetService" {
+            let service = args.get(1).map(|name| self.value(name, state, &mut Vec::new()));
+            let service = service.as_ref().and_then(Value::single_text).and_then(|name| std::str::from_utf8(name).ok());
+            return service.map_or(Value::ALL, |name| Value::new(What::Object(name.into(), true)));
+        }
+        result_of(class, name)
     }
 
     /// Whether a global is what Luau and Roblox made it.
@@ -2496,7 +3183,14 @@ impl<'t, 'p> Walk<'t, 'p> {
     }
 
     fn call(&self, call: &Call, state: &State, lost: &mut Vec<u32>) -> Value {
-        if let Some(value) = self.worked_out(call, 0, state) {
+        // Looked at once: in "text:lower():upper():rep(2)" each call has another one in front.
+        let object = call.method.as_ref().map(|_| self.value(&call.func, state, lost));
+        let worked_out = match &object {
+            Some(object) if !object.is(TEXT) => None,
+            Some(object) => self.work_out(call, Some(object), state).and_then(|outcome| one_of(&outcome, 0)),
+            None => self.worked_out(call, 0, state),
+        };
+        if let Some(value) = worked_out {
             return value;
         }
         let named = |arg: Option<&Expr>| match arg.map(|arg| &arg.kind) {
@@ -2504,10 +3198,42 @@ impl<'t, 'p> Walk<'t, 'p> {
             _ => None,
         };
         match (&call.func.kind, &call.method) {
-            (ExprKind::Local(_), None) => self.first_result(call, state),
+            (ExprKind::Local(_), None) => match self.value(&call.func, state, lost).what {
+                What::Method(class, name) => self.gets_from(class, name, &call.args, state),
+                _ => self.first_result(call, state),
+            },
+            (ExprKind::Call(_), None) => self.first_result(call, state),
+            (_, Some(_)) if self.gave.borrow().contains_key(&call.func.span.end) => self.first_result(call, state),
+            (ExprKind::Global(name), None)
+                if &**name == "setmetatable"
+                    && !self.acts.replaced.contains("setmetatable")
+                    && call.args.len() == 2 =>
+            {
+                let table = &call.args[0];
+                if table.place().is_some() {
+                    return self.value(table, state, lost);
+                }
+                let ExprKind::Table(items) = &table.ungrouped().kind else { return Value::ALL };
+                let shape = self.shape_of(items, &mut state.clone(), &mut Vec::new());
+                match self.with_class(&alone(&shape.into()), &call.args[1]) {
+                    Some(shape) => Value::new(What::Fresh(shape.into())),
+                    None => Value::kinds(TABLE),
+                }
+            }
             (ExprKind::Global(_), Some((method, _))) if &**method == "GetService" => {
                 named(call.args.first()).filter(|_| self.is_builtin(&call.func, "game")).map_or(Value::ALL, Value::new)
             }
+            (_, Some((method, _))) => match object {
+                // The name says of which class it is. One that isn't on the list is newer than the list.
+                Some(Value { what: What::Object(..), kinds: OTHER, .. })
+                    if matches!(call.args.first().map(|arg| &arg.kind), Some(ExprKind::Str(name)) if !is_class(name))
+                        && NAMES_CLASS.contains(&&**method) =>
+                {
+                    Value::ALL
+                }
+                Some(Value { what: What::Object(class, _), kinds: OTHER, .. }) => result_of(&class, method),
+                _ => Value::ALL,
+            },
             (ExprKind::Global(name), None) if !self.acts.replaced.contains(&**name) => {
                 match (&**name, &call.args[..]) {
                     ("tostring", [value]) => self.value(value, state, lost).shown(&self.calc),
@@ -2662,9 +3388,78 @@ impl<'t, 'p> Walk<'t, 'p> {
             ExprKind::Global(name) if GLOBAL_FUNCTIONS.contains(&&**name) && !self.acts.replaced.contains(&**name) => {
                 Value::kinds(FUNCTION)
             }
-            ExprKind::Vararg | ExprKind::Global(_) | ExprKind::Error => Value::ALL,
+            ExprKind::Global(_) if self.is_builtin(expr, "game") => Value::new(What::Object("DataModel".into(), true)),
+            ExprKind::Global(_) if self.is_builtin(expr, "workspace") => {
+                Value::new(What::Object("Workspace".into(), true))
+            }
+            ExprKind::Vararg => self.further_argument(0),
+            ExprKind::Global(_) | ExprKind::Error => Value::ALL,
         }
     }
+}
+
+/// A value of a type as Roblox's lists name it.
+fn of_roblox(name: &str, is_optional: bool) -> Value {
+    let value = match name {
+        "number" => Value::kinds(NUMBER),
+        "string" => Value::kinds(TEXT),
+        "boolean" => Value::kinds(TRUE | FALSE),
+        _ if name.starts_with('{') => Value::kinds(TABLE),
+        // An object that isn't there is nil, whether the list says so or not.
+        _ => match api().types.get_key_value(name) {
+            Some((name, _)) => return Value { kinds: OTHER | NIL, what: What::Object((*name).into(), false) },
+            None => return Value::ALL,
+        },
+    };
+    if is_optional {
+        Value { kinds: value.kinds | NIL, ..value }
+    } else {
+        value
+    }
+}
+
+/// What a member of an object of Roblox is.
+fn member_of(class: &str, name: &str) -> Value {
+    let Some(member) = api().member(class, name) else { return Value::ALL };
+    if member.is_method() {
+        let class = api().types.get_key_value(class).map(|(class, _)| *class);
+        let name = api().methods.get_key_value(name).map(|(name, _)| *name);
+        return class.zip(name).map_or(Value::ALL, |(class, name)| Value::new(What::Method(class, name)));
+    }
+    member.result.map_or(Value::ALL, |result| of_roblox(result, member.is_optional))
+}
+
+/// One of the results that the closed room knows.
+fn one_of(outcome: &Outcome, number: usize) -> Option<Value> {
+    match outcome {
+        Outcome::Known(values) | Outcome::MayFail(values, _) => {
+            Some(values.get(number).cloned().unwrap_or(Value::kinds(NIL)))
+        }
+        // Nobody comes further than this. But what comes after it stays in the picture.
+        _ => None,
+    }
+}
+
+/// Methods whose first argument is the name of the class that they give.
+const NAMES_CLASS: [&str; 6] = [
+    "GetService",
+    "FindService",
+    "FindFirstChildOfClass",
+    "FindFirstChildWhichIsA",
+    "FindFirstAncestorOfClass",
+    "FindFirstAncestorWhichIsA",
+];
+
+/// Whether Roblox's list has a class with this name.
+fn is_class(name: &[u8]) -> bool {
+    std::str::from_utf8(name).is_ok_and(|name| api().types.contains_key(name))
+}
+
+/// What a method of an object of Roblox gives back.
+fn result_of(class: &str, name: &str) -> Value {
+    let member = api().member(class, name).filter(|member| member.is_method());
+    // Nobody wrote down what it gives, or it can give several values.
+    member.and_then(|member| Some(of_roblox(member.result?, member.is_optional))).unwrap_or(Value::ALL)
 }
 
 /// It is an object of this class or data type of Roblox.

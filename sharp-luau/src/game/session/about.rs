@@ -19,8 +19,9 @@ fn given_table(gifts: &Gifts, script: usize, depth: usize) -> Table {
             Gift::Some(kinds) => *kinds,
             Gift::Number(_) => NUMBER,
             Gift::Text(_) => TEXT,
-            Gift::Table(_) => TABLE,
+            Gift::Table(_) | Gift::New(_) => TABLE,
             Gift::Function(_) | Gift::Gives(_) => FUNCTION,
+            Gift::Or(kinds, _) => kinds | TABLE,
             Gift::Module(_) => ANY,
         };
         let inside = match &field.gift {

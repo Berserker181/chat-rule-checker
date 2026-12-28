@@ -170,6 +170,8 @@ bytenet	failing-line	src.data_types.string:15
 bytenet	failing-line	src.data_types.string:16
 bytenet	failing-line	src.data_types.unknown:8
 bytenet	failing-line	src.data_types.unknown:9
+bytenet	failing-line	src.data_types.vec2:13
+bytenet	failing-line	src.data_types.vec2:14
 bytenet	failing-line	src.process.client:40
 bytenet	failing-line	src.process.client:44
 calama-tycoon	failing-line	src.client:148
@@ -680,8 +682,11 @@ vesteria	blank-filter	src.ServerScriptService.ChatServiceRunner.ChatChannel:310
 vesteria	blank-filter	src.ServerScriptService.ChatServiceRunner.Speaker:276
 vesteria	blank-filter	src.ServerScriptService.contents.manager_chat:14
 vesteria	failing-line	src.ReplicatedStorage.itemData.item lore:25
+vesteria	failing-line	src.ReplicatedStorage.itemData.item lore:50
 vesteria	failing-line	src.ReplicatedStorage.itemData.item renamer:26
+vesteria	failing-line	src.ReplicatedStorage.itemData.item renamer:50
 vesteria	failing-line	src.ReplicatedStorage.itemData.megaphone:28
+vesteria	failing-line	src.ReplicatedStorage.itemData.megaphone:52
 vesteria	failing-line	src.ReplicatedStorage.modules.levels:60
 vesteria	failing-line	src.ServerScriptService.contents.manager_damage:602
 vesteria	failing-line	src.ServerScriptService.contents.manager_enchant:113

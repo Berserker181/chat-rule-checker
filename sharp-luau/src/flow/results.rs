@@ -14,11 +14,11 @@ use crate::possible::*;
 const CASES: usize = 6;
 
 /// The first results of one or more "return".
-pub(super) type Case = [Value; RESULTS];
+pub(crate) type Case = [Value; RESULTS];
 
 /// What a function returns: the first results, and all the others.
 #[derive(Clone, PartialEq, Debug)]
-pub(super) struct Returns {
+pub(crate) struct Returns {
     pub first: Case,
     pub rest: Value,
     /// Every run gives one of these. Nothing in it means that nobody knows what belongs together.
@@ -29,7 +29,7 @@ pub(super) struct Returns {
 
 /// What a function does to the variables and tables that somebody else has too.
 #[derive(Clone, PartialEq, Debug, Default)]
-pub(super) struct Leaves {
+pub(crate) struct Leaves {
     /// What each variable is that goes in and out, in the order of [`super::shared::Shared::of`]. Without one, it can be
     /// anything.
     pub variables: Vec<Value>,
@@ -38,11 +38,11 @@ pub(super) struct Leaves {
 }
 
 /// What is in a table afterwards, and what of it is different.
-pub(super) type Changed = (Rc<Shape>, Touched);
+pub(crate) type Changed = (Rc<Shape>, Touched);
 
 /// The fields of a table that get another value.
 #[derive(Clone, PartialEq, Debug)]
-pub(super) enum Touched {
+pub(crate) enum Touched {
     Some(BTreeSet<Key>),
     All,
 }
@@ -190,14 +190,6 @@ pub(super) fn both(a: &Value, b: &Value, wide: bool) -> Value {
         _ if wide => a.widen(b, &mut lost),
         _ => a.join(b, &mut lost),
     }
-}
-
-/// A value in another function, which doesn't know the tables of this one.
-pub(super) fn outside(mut value: Value) -> Value {
-    if value.can(TABLE) && matches!(value.what, What::Site(_) | What::Fresh(_) | What::Fixed(_)) {
-        value.what = What::Open;
-    }
-    value
 }
 
 /// All that one of the results can be, in the cases that are left.

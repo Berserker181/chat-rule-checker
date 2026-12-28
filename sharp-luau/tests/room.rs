@@ -334,7 +334,7 @@ fn code_after_an_error_stays_in_the_picture() {
 fn a_table_from_the_library_is_followed_like_any_other() {
     for make in ["table.create(2)", "table.pack()", "table.clone({})", "string.split('a', 'b')"] {
         let source = format!(
-            "local t = {make}\nlocal one = t[2]\ntable.insert(t, workspace)\nlocal two = t[2]\nprint(one.X, two.X)"
+            "local t = {make}\nlocal one = t[2]\ntable.insert(t, workspace)\ntable.insert(t, workspace)\nlocal two = t[2]\nprint(one.X, two.X)"
         );
         let all = found(&source, Mode::Balanced);
         assert!(all.len() == 1 && all[0].contains("'one' is always nil"), "{source}: {all:?}");

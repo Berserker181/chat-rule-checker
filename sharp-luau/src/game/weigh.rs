@@ -26,7 +26,7 @@ pub trait Weigh {
 macro_rules! weighs_nothing {
     ($($kind:ty),*) => { $(impl Weigh for $kind { fn inside(&self, _: &mut Seen) -> usize { 0 } })* };
 }
-weighs_nothing!(&str, usize, isize, u8, u32, u64, bool, Id, Target<'_>, Which, Reach);
+weighs_nothing!(&str, usize, isize, u8, u16, u32, u64, bool, Id, Target<'_>, Which, Reach);
 
 impl Weigh for String {
     fn inside(&self, _: &mut Seen) -> usize {
@@ -36,6 +36,11 @@ impl Weigh for String {
 impl<T: Weigh> Weigh for Option<T> {
     fn inside(&self, seen: &mut Seen) -> usize {
         self.as_ref().map_or(0, |thing| thing.inside(seen))
+    }
+}
+impl<T: Weigh, const N: usize> Weigh for [T; N] {
+    fn inside(&self, seen: &mut Seen) -> usize {
+        self.iter().map(|one| one.inside(seen)).sum()
     }
 }
 impl<T: Weigh> Weigh for Vec<T> {
