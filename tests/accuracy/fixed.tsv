@@ -2,3 +2,6 @@
 # correction is checked: does the rule show the mistake? Tabs between: rule, found, missed.
 # What counts was decided from the difference alone, before the checker saw it: README.md, "What is missed in real projects".
 # Each measurement starts with a line "== when", and only the last one counts.
+== 2026-12-28, version 0e568f0: 19 corrections in 17 public projects with an open licence
+broken-script	6	0
+failing-line	6	7

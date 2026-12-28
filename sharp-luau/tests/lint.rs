@@ -13,6 +13,9 @@ const FINDS: &[(&str, Severity, &str)] = &[
     ("TypeMismatch", Error, "for _, part in workspace do print(part) end"),
     ("TypeMismatch", Error, "for _, part in pairs(workspace) do print(part) end"),
     ("TypeMismatch", Error, "Instance.new('Part').Size = UDim2.new()"),
+    ("TypeMismatch", Error, "Instance.new('TextLabel').Font = Font.new('rbxasset://fonts/families/Nunito.json')"),
+    ("TypeMismatch", Error, "Instance.new('Part').Material = Color3.new()"),
+    ("TypeMismatch", Error, "Instance.new('Part').Material = true"),
     ("TypeMismatch", Error, "print(Vector3.new() + 1)"),
     ("TypeMismatch", Error, "print(1 < 'a')"),
     ("TypeMismatch", Error, "Instance.new('Part').Changed:Connect(function(name) print(name >= 3) end)"),
@@ -28,6 +31,7 @@ const FINDS: &[(&str, Severity, &str)] = &[
     ("UnknownGlobal", Warning, "print(speed)"),
     ("UnknownMember", Error, "print(math.flor(1.5))"),
     ("UnknownMember", Error, "print(Enum.Material.Wod)"),
+    ("UnknownMember", Error, "local States = Enum.PlaybackState return function(x) return x == States.Canceled end"),
     ("UnknownMember", Error, "Instance.new('Part').Colour = nil"),
     ("UnknownMember", Error, "workspace:GetChildern()"),
     ("UnknownMember", Warning, "return function(model) model:FindFirstChlid('x') end"),
@@ -39,6 +43,8 @@ const FINDS: &[(&str, Severity, &str)] = &[
     ("ReadOnlyMember", Error, "Instance.new('Part').Position.X = 5"),
     ("ReadOnlyMember", Error, "Instance.new('Part').ClassName = 'x'"),
     ("ArgumentCount", Error, "table.insert({})"),
+    ("ArgumentCount", Error, "table.insert({}, string.gsub(game.Name, 'a', ''))"),
+    ("ArgumentCount", Error, "table.insert({}, game.Name:gsub('a', ''))"),
     ("ArgumentCount", Warning, "local function f(a) return a end f(1, 2)"),
     (
         "FailingCall",
@@ -219,6 +225,10 @@ const CLEAN: &[&str] = &[
     "local list = { 1, 2 }\nwhile local item: number? = table.remove(list) do\n\tprint(item)\nend",
     "if const door = workspace:FindFirstChild('Door') then print(door) else print('none') end",
     "local name = if local x = workspace:FindFirstChild('x') then x.Name elseif const y = game.Name then y else 'none'\nprint(name)",
+    "local label = Instance.new('TextLabel')\nlabel.Font = Enum.Font.Arial\nlabel.Font = 'Arial'\nlabel.Font = 3\nlabel.FontFace = Font.fromName('Arial')",
+    "local States = Enum.PlaybackState\nprint(States.Playing, States:GetEnumItems(), States.FromName)",
+    "local States = Enum.PlaybackState\nif game.Name == 'x' then States = { Canceled = 1 } :: any end\nprint(States.Canceled)",
+    "local list = {}\ntable.insert(list, (string.gsub(game.Name, 'a', '')))\ntable.insert(list, 1, (game.Name:gsub('a', '')))\nprint(list)",
     "local const = 1\nif const then print(const) end\nwhile const == 2 do task.wait() end",
 ];
 

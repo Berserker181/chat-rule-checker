@@ -333,6 +333,8 @@ const THINGS: &[&str] = &[
     "asset",
     "model",
     "sound",
+    "key",
+    "function",
 ];
 
 pub fn getter_key(name: Option<&str>, method: Option<&str>) -> Key {

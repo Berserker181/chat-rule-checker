@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use super::infer::{same, Type};
+use super::infer::{same, with_article, Type};
 use super::roblox::{closest, MemberKind};
 use super::{arguments, deprecation, did_you_mean, Linter, Use};
 use crate::ast::*;
@@ -287,18 +287,17 @@ impl Linter<'_> {
                     return;
                 }
             }
-            ExprKind::Field(root, name_of_enum, _) if matches!(&root.kind, ExprKind::Global(g) if &**g == "Enum" && self.is_builtin(g)) =>
-            {
-                if let Some(items) = self.api.enums.get(&**name_of_enum) {
+            _ => {
+                if let Some(name_of_enum) = self.enum_of(object) {
                     // "Enum.KeyCode.FromName" is a function of the enum, and no item.
+                    let items = &self.api.enums[name_of_enum];
                     if !items.contains_key(&**name) && self.api.member("Enum", name).is_none() {
                         let hint = closest(name, items.keys().copied());
                         self.unknown_member(span, format!("'Enum.{name_of_enum}' has no item '{name}'"), hint, true);
                     }
+                    return;
                 }
-                return;
             }
-            _ => {}
         }
         let Type::Object(ty, exact) = self.indexed(object, Some(name)) else {
             return self.declared_field(object, name, span);
@@ -339,6 +338,20 @@ impl Linter<'_> {
         }
     }
 
+    /// Which of Roblox's enums this is: "Enum.KeyCode", or a variable that always holds it.
+    pub(super) fn enum_of(&self, expr: &Expr) -> Option<&'static str> {
+        match &expr.ungrouped().kind {
+            ExprKind::Local(id) => self.facts[*id].is_enum,
+            ExprKind::Field(root, name, _) => match &root.kind {
+                ExprKind::Global(library) if &**library == "Enum" && self.is_builtin(library) => {
+                    self.api.enums.get_key_value(&**name).map(|(name, _)| *name)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Something that Roblox's lists don't have. The reference alone leaves out some names that exist, but the API dump
     /// has all of them.
     fn unknown_member(&mut self, span: Span, message: String, hint: Option<&str>, is_listed: bool) {
@@ -359,14 +372,18 @@ impl Linter<'_> {
         self.declared_field_value(object, name, value);
         let Type::Object(owner, _) = self.infer(object) else { return };
         let (Some(member), given) = (self.api.member(owner, name), self.infer(value)) else { return };
-        let Some(wanted) = member.result.filter(|ty| FIXED.contains(ty)) else { return };
+        let is_fixed = |ty: &str| FIXED.contains(&ty) || ty == "Font";
+        let Some(wanted) = member.result.filter(|ty| FIXED.contains(ty) || ty.starts_with("Enum.")) else { return };
         let wrong = match given {
             Type::Unknown | Type::Nil => false,
+            // An item can also be given by its name or number.
+            Type::Str | Type::Number => !wanted.starts_with("Enum."),
+            Type::Object(ty, _) if wanted.starts_with("Enum.") => is_fixed(ty),
             Type::Object(ty, _) => ty != wanted,
             _ => true,
         };
         if wrong && member.kind == MemberKind::Property {
-            let message = format!("'{name}' takes a {wanted}, but this is {}", given.describe());
+            let message = format!("'{name}' takes {}, but this is {}", with_article(wanted), given.describe());
             self.error("TypeMismatch", value.span, message);
         }
     }
@@ -625,6 +642,17 @@ impl Linter<'_> {
         }
     }
 
+    /// Is this a call of "string.gsub", not in brackets?
+    fn is_gsub(&self, expr: &Expr) -> bool {
+        let ExprKind::Call(call) = &expr.kind else { return false };
+        match &call.method {
+            Some((name, _)) => &**name == "gsub" && matches!(self.infer(&call.func), Type::Str),
+            None => matches!(&call.func.kind, ExprKind::Field(library, name, _)
+                if &**name == "gsub"
+                    && matches!(&library.kind, ExprKind::Global(g) if &**g == "string" && self.is_builtin(g))),
+        }
+    }
+
     fn builtin_call(&mut self, path: &str, call: &Call, span: Span) {
         let args = &call.args;
         let count = args.len();
@@ -640,6 +668,12 @@ impl Linter<'_> {
             }
         }
         match path {
+            // "string.gsub" also gives the number of changes, so the text ends up where the place in the list belongs.
+            "table.insert" if count == 2 && self.is_gsub(&args[1]) => {
+                let message = "'gsub' gives two values, so 'table.insert' takes the text for a number and fails; \
+                               put the call into brackets: (...)";
+                self.error("ArgumentCount", args[1].span, message.to_owned());
+            }
             "Instance.new" => {
                 let Some(text) = literal(args.first()) else { return };
                 let text = String::from_utf8_lossy(text).into_owned();

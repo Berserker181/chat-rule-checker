@@ -34,12 +34,13 @@ impl Type {
             Type::Str => "a string".into(),
             Type::Table => "a table".into(),
             Type::Function => "a function".into(),
-            Type::Object(name, _) => {
-                let article = if name.starts_with(['A', 'E', 'I', 'O']) { "an" } else { "a" };
-                format!("{article} {name}")
-            }
+            Type::Object(name, _) => with_article(name),
         }
     }
+}
+
+pub(super) fn with_article(name: &str) -> String {
+    format!("{} {name}", if name.starts_with(['A', 'E', 'I', 'O']) { "an" } else { "a" })
 }
 
 /// The dotted name of an expression, if it has one.

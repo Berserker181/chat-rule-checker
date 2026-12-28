@@ -195,6 +195,11 @@ regressions/tenth-look	unprotected-save	ServerScriptService.Cart:9	self.store:Se
 regressions/tenth-look	missing-function	ServerScriptService.UsesShop:3	all.shop.close()
 regressions/tenth-look	unheard-remote	StarterPlayer.StarterPlayerScripts.Sends:9	all.sell:FireServer()
 regressions/third-look	missing-function	ReplicatedStorage.Screen.Lights:10	State.erase(part)
+regressions/thirteenth-look	unfiltered-text	ServerScriptService.Keys:6	remotes.Show:FireAllClients(functionName, message)
+regressions/thirteenth-look	unfiltered-text	ServerScriptService.Keys:12	remotes.Pet:FireAllClients(player, petName)
+regressions/thirteenth-look	failing-line	StarterPlayer.StarterPlayerScripts.Panel:5	label.Font = round
+regressions/thirteenth-look	failing-line	StarterPlayer.StarterPlayerScripts.Panel:8	table.insert(list, string.gsub(label.Text, " ", ""))
+regressions/thirteenth-look	failing-line	StarterPlayer.StarterPlayerScripts.Panel:11	if state == States.Canceled then
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:6	Signs:Say(words)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:9	Signs.Say(Signs, words)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:15	Signs.write(1, words)

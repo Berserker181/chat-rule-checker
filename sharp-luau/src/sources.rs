@@ -225,7 +225,7 @@ impl<'t> Reader<'t> {
     /// Where the way from this value ends. Nothing if there is more than one way, or it is too long.
     fn follow(&mut self, expr: &'t Expr, depth: usize) -> Option<End<'t>> {
         self.steps += 1;
-        if depth == DEEP || self.steps > MOST {
+        if depth >= DEEP || self.steps > MOST {
             return None;
         }
         match &expr.kind {

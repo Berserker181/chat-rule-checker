@@ -121,3 +121,26 @@ the test shows each line that is new or gone. If all of it is right:
 The same question for public projects, between two versions:
 
     node tests/compare.mjs OLD_COMMIT
+
+The seventh judged only the rules that say whether code works. Rules about security are measured with our own games alone, not with
+other people's. In 93 other games with an open licence, 13 of the 15 decided warnings that don't say "Maybe" were right (87%,
+likely 62 to 96%), 8 of 13 of the others, 21 of all 28 (75%, likely 57 to 87%). With up to three warnings for each rule and game it is 29 of 31,
+but warnings of one game belong together, so the first number counts. For comparison: the same rules, with today's
+"Maybe", had 156 of 172 (91%, likely 85 to 94%) in the fourth, fifth and sixth together. So nothing is proven to be better or worse.
+
+## What is missed in real projects
+
+`fixed.tsv` counts mistakes that people corrected in public projects. That shows what developers noticed themselves, not everything that
+is wrong in a game. How it is done:
+
+1. Take projects with an open licence that nobody here has looked at, and read their history: commits that speak of a fix, with
+   a small change.
+2. Decide from the difference alone whether the old version always fails there or can't start, and which rule should say so.
+   What only the running game knows (a missing part, an unlucky moment, another idea of the game) doesn't count. Write the list down.
+3. Only then run the checker on the version before the correction. Found means: it shows that mistake, not only another one close by.
+
+The first one went through 38,276 commits of 520 projects. 19 corrections counted, and 12 were found (63%, likely 41 to 81%): all 6
+scripts that couldn't start, and 6 of 13 lines that always fail. After the measurement three of the seven missed ones were
+corrected, so these projects are not new any more. The other four: a function of another module that is called at once
+instead of handed on, a buffer where a number belongs, a list of another module read by a wrong name, and a wrong name in a script
+that had a second mistake and couldn't start.

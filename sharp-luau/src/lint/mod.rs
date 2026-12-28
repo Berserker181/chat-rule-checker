@@ -311,6 +311,8 @@ struct LocalFacts {
     params: Option<usize>,
     /// A function that never returns a value.
     returns_nothing: bool,
+    /// The name of one of Roblox's enums, if it always holds that.
+    is_enum: Option<&'static str>,
 }
 
 impl LocalFacts {
@@ -320,6 +322,7 @@ impl LocalFacts {
             empty: false,
             params: (!func.is_vararg).then_some(func.params.len()),
             returns_nothing: !returns_value(&func.body),
+            is_enum: None,
         }
     }
 }
@@ -903,7 +906,7 @@ impl<'a> Linter<'a> {
                 // A table may get a metatable later on.
                 ExprKind::Table(_) => LocalFacts::default(),
                 ExprKind::Nil => LocalFacts { ty: Type::Nil, ..LocalFacts::default() },
-                _ => LocalFacts { ty: self.infer(value), ..LocalFacts::default() },
+                _ => LocalFacts { ty: self.infer(value), is_enum: self.enum_of(value), ..LocalFacts::default() },
             },
             None if values.last().is_none_or(|last| !last.is_multi()) => {
                 LocalFacts { ty: Type::Nil, empty: values.is_empty(), ..LocalFacts::default() }

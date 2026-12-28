@@ -38,6 +38,9 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Finds more:** a script with a dot in its name, such as `Shop.client.old` or `Shop.spec`, finds the modules next to it, and packages find each other over a folder such as `react@17.2.1`. In 396 public games about 2,000 more `require` lines lead to their module.
 - **Corrected:** a module that another script fills, as in `Config[name] = one`, can have any function, so nothing says any more that one is missing.
 - **Corrected:** `Set.forEach(self.waiting, tell)` is no longer reported as a "." that should be a ":", because the object is named in front.
+- **More mistakes are found**, all of them corrected by developers in public projects: an item that an enum doesn't have, also when the enum is in a variable; a `Font` in a property that takes an `Enum.Font`; and `table.insert(list, string.gsub(...))`, which always fails.
+- **Fewer wrong warnings:** names of keys and functions count as a choice, not as typed text.
+- **Corrected:** a value handed on by a function that calls itself was followed far too long, which cost time and memory.
 - **Corrected in our interpreter:** a zero byte in the first text of `string.pack` ends it, as in Luau. Also corrected: too many calls inside the handler of an earlier "stack overflow", and the message of `string.packsize` for a letter with more than one byte.
 
 ## 2.3.0 (December 2026)
