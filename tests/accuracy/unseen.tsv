@@ -173,3 +173,20 @@ unfiltered-text	1	3	1
 unheard-remote	2	1	2
 unprotected-save	1	0	1
 wrong-call	2	0	0
+== later, only the general rules (no rule about security) and what "sharp-luau game" checks, version 5ff7b93: 305 other games with an open licence, 114 of them with such warnings (195 warnings, one for each rule and game)
+blank-filter	3	0	0
+broken-script	11	0	0
+failing-line	48	11	2
+feb-2027	10	2	3
+freezing-loop	0	0	1
+ignored-load-error	5	2	0
+invoke-client	12	1	2
+may-2027	26	1	0
+missing-function	5	1	0
+no-minute-limit	0	0	2
+no-shutdown-save	10	0	0
+old-chat-call	6	0	0
+unfiltered-text	2	2	3
+unheard-remote	3	5	3
+unprotected-save	9	1	2
+wrong-call	1	0	0

@@ -8,3 +8,7 @@ failing-line	6	7
 == 2026-12-28, version 5ed4b32 and the work after it: 14 corrections in 11 other public projects with an open licence
 broken-script	6	1
 failing-line	0	7
+== 2026-12-29, version 5ff7b93: 54 corrections in other public projects with an open licence
+broken-script	11	1
+failing-line	13	28
+wrong-call	1	0
