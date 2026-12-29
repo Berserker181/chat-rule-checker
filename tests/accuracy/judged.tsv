@@ -144,7 +144,6 @@ amman-brt	feb-2027	src.client.BusInputRouter:166
 amman-brt	feb-2027	src.client.BusInputRouter:169
 amman-brt	feb-2027	src.client.ChassisDriveController:205
 amman-brt	feb-2027	src.client.ChassisDriveController:213
-block-party	feb-2027	src.client.NPCHeads:40
 bocchi-upgrade-tree	unheard-remote	src.Workspace.Bocchiria.Map.JToH Kit v5.5.ClientSidedObjects.Turret.Turret.ClientObjectScript:97
 bytenet	failing-line	src.data_types.buff:15
 bytenet	failing-line	src.data_types.buff:17
@@ -255,6 +254,7 @@ maze-world	unprotected-save	src.common.Leaderboards:141
 maze-world	unprotected-save	src.common.Leaderboards:148
 maze-world	wrong-call	src.common.GhostAbility:11
 maze-world	wrong-call	src.common.RoomManager:17
+minershaven	failing-line	src.ServerScriptService.Main.DedicatedCharacterHandler.SplashScreen.LocalScript:12
 minershaven	failing-line	src.ServerScriptService.PlayerDataGuardian.DataLib:163
 minershaven	failing-line	src.Workspace.Market.MarketScript:180
 minershaven	hidden-code	src.ServerStorage.InnovationRobotDog.Script:15
@@ -688,6 +688,8 @@ vesteria	failing-line	src.ReplicatedStorage.itemData.item renamer:50
 vesteria	failing-line	src.ReplicatedStorage.itemData.megaphone:28
 vesteria	failing-line	src.ReplicatedStorage.itemData.megaphone:52
 vesteria	failing-line	src.ReplicatedStorage.modules.levels:60
+vesteria	failing-line	src.ReplicatedStorage.modules.physics:39
+vesteria	failing-line	src.ReplicatedStorage.modules.terrainUtil:10
 vesteria	failing-line	src.ServerScriptService.contents.manager_damage:602
 vesteria	failing-line	src.ServerScriptService.contents.manager_enchant:113
 vesteria	failing-line	src.ServerScriptService.contents.manager_enchant:14

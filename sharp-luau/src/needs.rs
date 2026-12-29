@@ -44,8 +44,9 @@ pub(crate) const TAKES_TABLE: [&str; 15] = [
 ];
 
 /// What the arguments of built-in functions can be, one letter for each: `n` is a number, `s` a text, `f` a function or
-/// a thread, `b` a buffer, `o` a number that can be left out, and `?` anything.
+/// a thread, `b` a buffer, `o` a number that can be left out, `l` the level of an error, and `?` anything.
 const TAKES: &[(&str, &str)] = &[
+    ("error", "?l"),
     ("math.abs", "n"),
     ("math.ceil", "n"),
     ("math.clamp", "nnn"),
@@ -94,6 +95,19 @@ const TAKES: &[(&str, &str)] = &[
     ("CFrame.Angles", "ooo"),
 ];
 
+/// The letter for what a built-in function takes at this place, as in `TAKES`.
+fn letter(path: &str, at: usize) -> Option<u8> {
+    let letters = match TAKES.iter().find(|(name, _)| *name == path) {
+        Some((_, letters)) => *letters,
+        None => match path.strip_prefix("buffer.")? {
+            name if name.starts_with("read") => "bn",
+            name if name.starts_with("write") => "bnn",
+            _ => return None,
+        },
+    };
+    letters.as_bytes().get(at).copied()
+}
+
 /// What a built-in function takes at this place.
 pub(crate) fn taken(path: &str, at: usize) -> Kinds {
     if path == "UDim2.new" && at < 4 {
@@ -103,22 +117,22 @@ pub(crate) fn taken(path: &str, at: usize) -> Kinds {
     if at == 0 && TAKES_TABLE.contains(&path) {
         return TABLE;
     }
-    let letters = match TAKES.iter().find(|(name, _)| *name == path) {
-        Some((_, letters)) => *letters,
-        None => match path.strip_prefix("buffer.") {
-            Some(name) if name.starts_with("read") => "bn",
-            Some(name) if name.starts_with("write") => "bnn",
-            _ => return ANY,
-        },
-    };
-    match letters.as_bytes().get(at) {
+    match letter(path, at) {
         Some(b'n') => NUMBERS,
         Some(b's') => TEXTS,
         Some(b'f') => CALLED,
         Some(b'b') => OTHER,
         Some(b'o') => NUMBERS | NILS,
+        // A text is what somebody wants to join to the message.
+        Some(b'l') => NUMBER | NILS,
         _ => ANY,
     }
+}
+
+/// Whether it has to be a number, and a text only does if it is one of a number. For Roblox's own types, nobody promises
+/// what happens to texts.
+pub(crate) fn counts(path: &str, at: usize) -> bool {
+    path.starts_with(|first: char| first.is_ascii_lowercase()) && matches!(letter(path, at), Some(b'n' | b'o'))
 }
 
 /// What fits, in words.
@@ -126,7 +140,7 @@ pub(crate) fn wanted(kinds: Kinds) -> &'static str {
     match kinds & !NILS {
         COUNTED => "a value that isn't nil",
         FIELDS => "something with members",
-        some if some & NUMBERS == NUMBERS => "a number",
+        some if some & NUMBER != 0 => "a number",
         TABLE => "a table",
         FUNCTION | CALLED => "a function",
         OTHER => "a buffer",

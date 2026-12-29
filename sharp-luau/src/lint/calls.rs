@@ -82,8 +82,19 @@ pub(super) const ARGUMENTS: &[(&str, usize, usize)] = &[
 ];
 
 /// Data types that Roblox hardly ever changes, and that scripts can't put anything into.
-const FIXED: [&str; 8] = ["Vector3", "Vector2", "CFrame", "Color3", "BrickColor", "UDim2", "UDim", "Rect"];
+pub(super) const FIXED: [&str; 8] = ["Vector3", "Vector2", "CFrame", "Color3", "BrickColor", "UDim2", "UDim", "Rect"];
 const ANY: usize = usize::MAX;
+
+/// A type of Roblox's lists, in words.
+fn described(ty: &str) -> String {
+    match ty {
+        "string" => "text".into(),
+        "boolean" => "true or false".into(),
+        "table" => "a table".into(),
+        "function" => "a function".into(),
+        _ => with_article(ty),
+    }
+}
 
 /// Functions that do nothing but compute a result.
 const PURE_GLOBALS: [&str; 6] = ["tostring", "tonumber", "type", "typeof", "select", "rawlen"];
@@ -390,17 +401,25 @@ impl Linter<'_> {
         let Type::Object(owner, _) = self.infer(object) else { return };
         let (Some(member), given) = (self.api.member(owner, name), self.infer(value)) else { return };
         let is_fixed = |ty: &str| FIXED.contains(&ty) || ty == "Font";
-        let Some(wanted) = member.result.filter(|ty| FIXED.contains(ty) || ty.starts_with("Enum.")) else { return };
-        let wrong = match given {
-            Type::Unknown | Type::Nil => false,
+        let is_class = |ty: &str| self.api.types.get(ty).is_some_and(|ty| ty.is_class);
+        let Some(wanted) = member.result else { return };
+        let wrong = match (wanted, given) {
+            (_, Type::Unknown) => false,
+            // Roblox turns "0.5" into a number and a number into a text, but nothing else.
+            ("number", Type::Number) | ("string", Type::Str | Type::Number) | ("boolean", _) => false,
+            ("number", Type::Str) => self.is_no_number(value),
+            ("number" | "string", Type::Nil) => !member.is_optional,
+            ("number" | "string", _) => true,
+            (_, Type::Nil) => false,
             // An item can also be given by its name or number.
-            Type::Str | Type::Number => !wanted.starts_with("Enum."),
-            Type::Object(ty, _) if wanted.starts_with("Enum.") => is_fixed(ty),
-            Type::Object(ty, _) => ty != wanted,
-            _ => true,
+            (_, Type::Str | Type::Number) if wanted.starts_with("Enum.") => false,
+            (_, Type::Object(ty, _)) if wanted.starts_with("Enum.") => is_fixed(ty),
+            (_, Type::Object(ty, _)) if FIXED.contains(&wanted) => ty != wanted,
+            (_, Type::Object(ty, _)) if is_class(wanted) => is_fixed(ty),
+            _ => FIXED.contains(&wanted) || wanted.starts_with("Enum.") || is_class(wanted),
         };
         if wrong && member.kind == MemberKind::Property {
-            let message = format!("'{name}' takes {}, but this is {}", with_article(wanted), given.describe());
+            let message = format!("'{name}' takes {}, but this is {}", described(wanted), given.describe());
             self.error("TypeMismatch", value.span, message);
         }
     }
@@ -504,7 +523,10 @@ impl Linter<'_> {
             self.error("UnknownMember", span, format!("This object has no function '{name}', so calling it fails"));
         }
         match ty {
-            Type::Object(ty, exact) => self.object_method(ty, exact, name, span),
+            Type::Object(ty, exact) => {
+                self.object_method(ty, exact, name, span);
+                self.roblox_arguments(ty, name, call);
+            }
             Type::Str => {
                 let members = &self.api.libraries["string"];
                 if !members.contains_key(&**name) {
@@ -567,6 +589,42 @@ impl Linter<'_> {
             MemberKind::Callback => "a callback that Roblox calls; assign a function to it".into(),
         };
         self.error("MethodCall", span, format!("'{name}' is {hint}"));
+    }
+
+    /// Checks what a method of Roblox gets. Only what Roblox can't turn into the right type is wrong.
+    fn roblox_arguments(&mut self, ty: &str, name: &str, call: &Call) {
+        let Some(takes) = self.api.takes(ty, name) else { return };
+        for (at, (arg, wanted)) in call.args.iter().zip(takes.split(',')).enumerate() {
+            let is_optional = wanted.ends_with('?');
+            let wanted = wanted.trim_end_matches('?');
+            let given = self.infer(arg);
+            let is_class = |ty: &str| self.api.types.get(ty).is_some_and(|ty| ty.is_class);
+            let is_plain =
+                |ty: &str| FIXED.contains(&ty) || matches!(ty, "TweenInfo" | "RaycastParams" | "OverlapParams");
+            let wrong = match (wanted, given) {
+                ("", _) | (_, Type::Unknown) => false,
+                // Others can often be left out, whatever the list says.
+                (_, Type::Nil) => at == 0 && wanted == "string" && !is_optional,
+                ("string", Type::Table | Type::Function) => true,
+                ("number", Type::Table | Type::Function) => true,
+                ("number", Type::Str) => self.is_no_number(arg),
+                ("string" | "number", Type::Object(ty, _)) => is_class(ty) || is_plain(ty),
+                ("table", Type::Object(ty, _)) => is_class(ty) || is_plain(ty),
+                ("table", given) => given != Type::Table,
+                ("function", Type::Object(ty, _)) => is_plain(ty),
+                ("function", given) => matches!(given, Type::Number | Type::Str | Type::Bool),
+                (_, Type::Object(ty, _)) if is_plain(wanted) => ty != wanted,
+                (_, Type::Object(ty, _)) if is_class(wanted) => is_plain(ty),
+                _ => is_plain(wanted) || is_class(wanted),
+            };
+            if wrong {
+                let which = ["first", "second", "third"].get(at).map_or("next", |which| which);
+                let wanted = described(wanted);
+                let message = format!("'{name}' takes {wanted} as its {which} value, but this is {}", given.describe());
+                self.error("TypeMismatch", arg.span, message);
+                return;
+            }
+        }
     }
 
     /// Checks a method call on something of unknown type.

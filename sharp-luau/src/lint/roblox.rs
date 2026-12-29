@@ -65,6 +65,18 @@ pub fn api() -> &'static Api {
     API.get_or_init(|| parse(include_str!("../../data/roblox.txt")))
 }
 
+/// What a method of a class takes, one type for each value and nothing for one that isn't known.
+type Taken = HashMap<(&'static str, &'static str), &'static str>;
+
+fn taken() -> &'static Taken {
+    static TAKEN: OnceLock<Taken> = OnceLock::new();
+    let line = |line: &'static str| {
+        let (method, types) = line.split_once(' ')?;
+        Some((method.split_once('.')?, types))
+    };
+    TAKEN.get_or_init(|| include_str!("../../data/parameters.txt").lines().filter_map(line).collect())
+}
+
 fn split_deprecated(text: &'static str) -> (&'static str, Deprecated) {
     text.split_once('!').map_or((text, None), |(name, replacement)| (name, Some(replacement)))
 }
@@ -137,6 +149,18 @@ fn parse_member(text: &'static str) -> Option<(&'static str, Member)> {
 }
 
 impl Api {
+    /// The types that a method takes, with commas between them.
+    pub fn takes(&self, ty: &str, method: &str) -> Option<&'static str> {
+        let mut next = self.types.get_key_value(ty);
+        while let Some((name, ty)) = next {
+            if let Some((method, _)) = ty.members.get_key_value(method) {
+                return taken().get(&(*name, *method)).copied();
+            }
+            next = ty.parent.and_then(|parent| self.types.get_key_value(parent));
+        }
+        None
+    }
+
     /// A member of a type or of what it inherits from.
     pub fn member(&self, ty: &str, name: &str) -> Option<Member> {
         let mut next = self.types.get(ty);

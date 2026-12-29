@@ -143,3 +143,23 @@ fn the_data_is_whole() {
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert!(DATA.starts_with("# The names of Roblox's API, version 0."), "the version is in the first line");
 }
+
+/// Scripts between lines with "---". Those with "--!" have an error, and no other line has one.
+const VALUES: &str = include_str!("api-values.txt");
+
+#[test]
+fn a_property_or_method_that_gets_something_else() {
+    let mut wrong = String::new();
+    for code in VALUES.split("\n---\n") {
+        let line = |at: u32| code[..at as usize].matches('\n').count() + 1;
+        let errors = errors_in(code.as_bytes(), &parse(code.as_bytes()));
+        let mut found: Vec<usize> = errors.iter().map(|one| line(one.span.start)).collect();
+        found.dedup();
+        let marked = code.lines().zip(1usize..).filter(|(line, _)| line.contains("--!")).map(|(_, number)| number);
+        let wanted: Vec<usize> = marked.collect();
+        if found != wanted {
+            wrong += &format!("{}: wanted {wanted:?}, found {found:?}\n", code.lines().next().unwrap_or_default());
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}

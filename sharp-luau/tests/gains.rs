@@ -57,9 +57,9 @@ const CASES: &[Case] = &[
     (
         "Loops in functions",
         "",
-        "local function key(count: number)\n\tlocal all = ''\n\tfor index = 1, count do\n\t\tall ..= index\n\tend\n\treturn all\nend\nlocal rows = { ['123'] = { Coins = 5 } }\nHERE",
-        "print(rows[key(4)].Coins)",
-        "print(rows[key(3)].Coins)",
+        "local function key(count: number)\n\tlocal all = ''\n\tfor index = 1, count do\n\t\tall ..= index\n\tend\n\treturn #all\nend\nlocal rows = { [151] = { Coins = 5 } }\nHERE",
+        "print(rows[key(81)].Coins)",
+        "print(rows[key(80)].Coins)",
         Some(Balanced),
     ),
     (

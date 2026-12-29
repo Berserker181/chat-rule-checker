@@ -3,10 +3,12 @@
 
 use std::rc::Rc;
 
+use super::calls::FIXED;
 use super::Linter;
 use crate::ast::*;
 use crate::because::Reason;
 use crate::diag::Span;
+use crate::flow::{is_library_function, GLOBAL_FUNCTIONS};
 use crate::possible::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -163,6 +165,7 @@ impl Linter<'_> {
                 "script" => Type::Object("LuaSourceContainer", false),
                 "plugin" => Type::Object("Plugin", true),
                 "Enum" => Type::Object("Enums", true),
+                name if GLOBAL_FUNCTIONS.contains(&name) => Type::Function,
                 _ => Type::Unknown,
             },
             ExprKind::Field(object, name, _) => match self.infer_field(object, name) {
@@ -225,7 +228,9 @@ impl Linter<'_> {
                 {
                     return self.object(library);
                 }
-                _ if self.api.libraries.contains_key(&**library) => return Type::Unknown,
+                _ if self.api.libraries.contains_key(&**library) => {
+                    return if is_library_function(library, name) { Type::Function } else { Type::Unknown };
+                }
                 _ => {}
             },
             ExprKind::Field(root, ..) if matches!(&root.kind, ExprKind::Global(name) if &**name == "Enum") => {
@@ -354,9 +359,10 @@ impl Linter<'_> {
                 Some(kind) if !matches!(kind, ExprKind::Str(_)) => Type::Object("Instance", false),
                 _ => class().map_or(Type::Unknown, |class| Type::Object(class, true)),
             },
-            Some("tostring" | "type" | "typeof" | "string.format" | "string.rep" | "string.sub" | "table.concat") => {
-                Type::Str
-            }
+            Some(
+                "tostring" | "debug.traceback" | "type" | "typeof" | "string.format" | "string.rep" | "string.sub"
+                | "table.concat",
+            ) => Type::Str,
             Some("math.floor" | "math.random" | "math.abs" | "math.sqrt" | "os.clock" | "os.time" | "tick") => {
                 Type::Number
             }
@@ -528,6 +534,7 @@ impl Linter<'_> {
                 let unordered = sides.iter().find(|(ty, side)| {
                     matches!(ty, Type::Nil | Type::Bool | Type::Function)
                         || self.is_class(*ty)
+                        || matches!(ty, Type::Object(name, _) if FIXED.contains(name))
                         || self.is_plain_table(side)
                 });
                 if let Some((ty, side)) = unordered {

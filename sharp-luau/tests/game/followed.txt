@@ -1881,3 +1881,1092 @@ function Screen:clear()
 	self.draw()
 end
 return Screen
+=== for with index
+Main:5
+--- Main
+local a = {}
+for i = 1, 5 do
+	a[i] = i * 2
+end
+print(a[6] + 1)
+=== while with a counter
+Main:6
+--- Main
+local b, n = {}, 0
+while n < 5 do
+	n += 1
+	b[n] = n
+end
+print(b[6] + 1)
+=== repeat with insert
+Main:7
+--- Main
+local c, m = {}, 1
+repeat
+	table.insert(c, m)
+	m += 1
+until m > 5
+print(c[5] + 1)
+print(c[6] + 1)
+=== filled and one removed
+Main:7
+--- Main
+local d = {}
+for i = 1, 10 do
+	d[i] = i * 3
+end
+table.remove(d, 5)
+print(d[5] + d[9])
+print(d[10] + 1)
+=== for with insert
+Main:6
+--- Main
+local e = {}
+for i = 1, 5 do
+	table.insert(e, i)
+end
+print(e[5] + 1)
+print(e[6] + 1)
+=== for with #
+Main:5
+--- Main
+local e = {}
+for i = 1, 5 do
+	e[#e + 1] = i
+end
+print(e[6] + 1)
+=== long for
+Main:6
+--- Main
+local f = {}
+for i = 1, 100 do
+	f[i] = i
+end
+print(f[100] + 1)
+print(f[101] + 1)
+=== break
+Main:9
+--- Main
+local g = {}
+for i = 1, 10 do
+	if i == 4 then
+		break
+	end
+	g[i] = i
+end
+print(g[3] + 1)
+print(g[4] + 1)
+=== continue
+Main:9
+--- Main
+local g = {}
+for i = 1, 6 do
+	if i % 2 == 0 then
+		continue
+	end
+	g[i] = i
+end
+print(g[3] + 1)
+print(g[4] + 1)
+=== no round at all
+Main:5
+--- Main
+local g = {}
+for i = 1, 0 do
+	g[i] = i
+end
+print(g[1] + 1)
+=== unknown count
+nothing
+--- Main
+local g = {}
+for i = 1, os.time() % 3 do
+	g[i] = i
+end
+print(g[1])
+print(#g + 1)
+=== cleared
+Main:6
+--- Main
+local g = {}
+for i = 1, 6 do
+	g[i] = i
+end
+table.clear(g)
+print(g[1] + 1)
+=== nested
+Main:9
+--- Main
+local grid = {}
+for x = 1, 3 do
+	grid[x] = {}
+	for y = 1, 3 do
+		grid[x][y] = x * y
+	end
+end
+print(grid[2][3] + 1)
+print(grid[2][4] + 1)
+=== nested, row
+Main:10
+--- Main
+local grid = {}
+for x = 1, 3 do
+	local row = {}
+	for y = 1, 3 do
+		row[y] = x * y
+	end
+	grid[x] = row
+end
+print(grid[2][3] + 1)
+print(grid[4][1])
+=== downwards
+Main:8
+--- Main
+local list = { 1, 2, 3, 4 }
+for i = #list, 1, -1 do
+	if list[i] % 2 == 0 then
+		table.remove(list, i)
+	end
+end
+print(list[2] + 1)
+print(list[3] + 1)
+=== keys
+Main:6
+--- Main
+local set = {}
+for _, name in { "a", "b" } do
+	set[name] = { size = 1 }
+end
+print(set.a.size)
+print(set.c.size)
+=== copied
+Main:7
+--- Main
+local from = { a = 1, b = 2 }
+local to = {}
+for key, value in pairs(from) do
+	to[key] = value * 2
+end
+print(to.a + to.b)
+print(to.c + 1)
+=== sum
+Main:7
+--- Main
+local sum = 0
+for _, n in { 1, 2, 3 } do
+	sum += n
+end
+local names = { [6] = "six" }
+print(#names[sum])
+print(#names[sum + 1])
+=== in a function that others call
+nothing
+--- Main
+local list = {}
+local function add(n)
+	table.insert(list, n)
+end
+for i = 1, 3 do
+	add(i)
+end
+print(list[1])
+print(list[9])
+=== a callback changes it
+nothing
+--- Main
+local list = {}
+for i = 1, 3 do
+	list[i] = i
+end
+task.spawn(function()
+	list[4] = 4
+end)
+print(list[4])
+=== a search
+Main:11
+--- Main
+local items = { { name = "a", size = 1 }, { name = "b", size = 2 } }
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then
+			return one
+		end
+	end
+	return nil
+end
+print(find("a").size)
+print(find("moon").size)
+=== table.find
+Main:4
+--- Main
+local list = { "Sword", "Shield" }
+print(table.find(list, "Sword") + 1)
+local index = table.find(list, "Potion")
+print(index + 1)
+=== list and name
+Main:11
+--- Main
+local items = { { Name = "a", size = 1 }, { Name = "b", size = 2 } }
+local function findItem(list, name)
+	for _, item in ipairs(list) do
+		if item.Name == name then
+			return item
+		end
+	end
+	return nil
+end
+print(findItem(items, "b").size)
+print(findItem(items, "moon").size)
+=== index of
+Main:10
+--- Main
+local function indexOf(all, what)
+	for at, item in ipairs(all) do
+		if item == what then
+			return at
+		end
+	end
+	return nil
+end
+print(indexOf({ "x", "y" }, "y") + 1)
+print(indexOf({ "x", "y" }, "z") + 1)
+=== index of with a counter
+Main:10
+--- Main
+local function indexOf(all, what)
+	for at = 1, #all do
+		if all[at] == what then
+			return at
+		end
+	end
+	return nil
+end
+print(indexOf({ "x", "y" }, "y") + 1)
+print(indexOf({ "x", "y" }, "z") + 1)
+=== a dictionary
+Main:6
+--- Main
+local prices = { sword = 5, shield = 7 }
+local function price(name)
+	return prices[name]
+end
+print(price("sword") + 1)
+print(price("potion") + 1)
+=== found in a variable
+Main:9
+--- Main
+local items = { { name = "a", size = 1 }, { name = "b", size = 2 } }
+local found
+for _, one in items do
+	if one.name == "c" then
+		found = one
+		break
+	end
+end
+print(found.size)
+=== found in a variable, there
+nothing
+--- Main
+local items = { { name = "a", size = 1 }, { name = "b", size = 2 } }
+local found
+for _, one in items do
+	if one.name == "b" then
+		found = one
+		break
+	end
+end
+print(found.size)
+=== the list grows somewhere
+nothing
+--- Main
+local items = { { name = "a", size = 1 } }
+local function add(name)
+	table.insert(items, { name = name, size = 1 })
+end
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then
+			return one
+		end
+	end
+	return nil
+end
+add("moon")
+print(find("moon").size)
+=== string.find
+Main:2
+--- Main
+local at = string.find("hello", "x", 1, true)
+print(at + 1)
+=== string.match
+Main:2
+--- Main
+local word = string.match("hello", "%d+")
+print(#word)
+=== pairs over names
+Main:11
+--- Main
+local prices = { sword = 5, shield = 7 }
+local function byPrice(wanted)
+	for name, price in pairs(prices) do
+		if price == wanted then
+			return name
+		end
+	end
+	return nil
+end
+print(#byPrice(5))
+print(#byPrice(9))
+=== dispatch
+Main:12
+--- Main
+local handlers = {
+	Add = function(a, b)
+		return a + b
+	end,
+	Empty = function()
+		return nil
+	end,
+}
+print(handlers.Add(1, 2) + 5)
+local action = "Empty"
+local result = handlers[action]()
+print(result + 5)
+=== a factory
+Main:12
+--- Main
+local function createCallback(valid)
+	if valid then
+		return function()
+			return 10
+		end
+	end
+	return nil
+end
+local callback = createCallback(true)
+callback()
+local other = createCallback(false)
+other()
+=== without self
+Main:6
+--- Main
+local PlayerData = { Coins = 1 }
+function PlayerData:GetCoins()
+	return self.Coins
+end
+PlayerData.GetCoins(PlayerData)
+PlayerData.GetCoins()
+=== without self, not needed
+nothing
+--- Main
+local PlayerData = {}
+function PlayerData:GetCoins()
+	return 5
+end
+PlayerData.GetCoins()
+=== error level
+Main:1
+--- Main
+error("A problem", "invalid level")
+=== error level through a variable
+Main:3
+--- Main
+local level = "text"
+if os.time() > 0 then
+	error("A problem", level)
+end
+=== a table called
+Main:2
+--- Main
+local kit = { hammer = {} }
+kit.hammer()
+=== a table with __call
+nothing
+--- Main
+local kit = setmetatable({}, { __call = function() return 1 end })
+print(kit())
+=== a function joined
+Main:1
+--- Main
+print("It is " .. print)
+=== a function joined, library
+Main:2
+--- Main
+local f = math.floor
+print("It is " .. f)
+=== field nil
+Main:4
+--- Main
+local inv = { coins = 5 }
+print(inv.coins + 1)
+inv.coins = nil
+print(inv.coins + 1)
+=== optional callback
+Main:5
+--- Main
+local function run(done)
+	done()
+end
+run(print)
+run(nil)
+=== optional callback checked
+nothing
+--- Main
+local function run(done)
+	if done then
+		done()
+	end
+end
+run()
+=== multiple returns
+Main:6
+--- Main
+local function two()
+	return 1
+end
+local a, b = two()
+print(a + 1)
+print(b + 1)
+=== reassigned function
+Main:6
+--- Main
+local run = function()
+	return 1
+end
+run()
+run = nil
+run()
+=== one no break
+Main:8
+--- Main
+local items = { { name = "a", size = 1 }, { name = "b", size = 2 } }
+local found
+for _, one in items do
+	if one.name == "c" then
+		found = one
+	end
+end
+print(found.size)
+=== 1 with break
+Main:9
+--- Main
+local items = { { name = "a", size = 1 }, { name = "b", size = 2 } }
+local found
+for _, one in items do
+	if one.name == "c" then
+		found = 1
+		break
+	end
+end
+print(found.size)
+=== function, one
+Main:10
+--- Main
+local items = { { name = "a", size = 1 }, { name = "b", size = 2 } }
+local function f()
+for _, one in items do
+	if one.name == "c" then
+		return 1
+	end
+end
+return nil
+end
+print(f().size)
+=== nested number
+Main:9
+--- Main
+local s = 0
+for x = 1, 3 do
+	for y = 1, 3 do
+		s += 1
+	end
+end
+local t = { [9] = 1 }
+print(t[s] + 1)
+print(t[s + 1] + 1)
+=== nested table
+Main:5
+--- Main
+local grid = {}
+for x = 1, 3 do
+	grid[x] = {}
+end
+print(grid[4].x)
+=== nested table again
+Main:7
+--- Main
+local grid = {}
+for x = 1, 3 do
+	grid[x] = {}
+	grid[x][1] = 5
+end
+print(grid[2][1] + 1)
+print(grid[2][2] + 1)
+=== changed by the caller
+nothing
+--- Main
+local items = { { name = "a", size = 1 }, { name = "b", size = 2 } }
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+find("a").name = "moon"
+print(find("moon").size)
+=== changed through a variable
+nothing
+--- Main
+local items = { { name = "a", size = 1 }, { name = "b", size = 2 } }
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+local got = find("a")
+got.name = "moon"
+print(find("moon").size)
+=== changed in a function
+nothing
+--- Main
+local items = { { name = "a", size = 1 }, { name = "b", size = 2 } }
+local function rename(item) item.name = "moon" end
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+rename(find("a"))
+print(find("moon").size)
+=== changed through a copy
+nothing
+--- Main
+local items = { { name = "a", size = 1 }, { name = "b", size = 2 } }
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+local copy = table.clone(items)
+copy[1].name = "moon"
+print(find("moon").size)
+=== changed in another loop
+nothing
+--- Main
+local items = { { name = "a", size = 1 }, { name = "b", size = 2 } }
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+for _, item in pairs(items) do item.name ..= "x" end
+print(find("ax").size)
+=== through a method
+nothing
+--- Main
+local items = { { name = "a", size = 1, turn = function(self) self.name = "moon" end } }
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+items[1]:turn()
+print(find("moon").size)
+=== table in a table
+nothing
+--- Main
+local items = { { name = "a", size = 1 } }
+local box = { items = items }
+box.items[1].name = "moon"
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+print(find("moon").size)
+=== kept by a field
+nothing
+--- Main
+local items = { { name = "a", size = 1 } }
+local box = {}
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+box.it = find("a")
+box.it.name = "moon"
+print(find("moon").size)
+=== through and-or
+nothing
+--- Main
+local items = { { name = "a", size = 1 } }
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+local x = math.random() < 2 and find("a") or nil
+x.name = "moon"
+print(find("moon").size)
+=== through unpack
+nothing
+--- Main
+local items = { { name = "a", size = 1 } }
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+local x = unpack(items)
+x.name = "moon"
+print(find("moon").size)
+=== through two results
+nothing
+--- Main
+local items = { { name = "a", size = 1 } }
+local function first() return 1, items[1] end
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+local _, x = first()
+x.name = "moon"
+print(find("moon").size)
+=== through a callback
+nothing
+--- Main
+local items = { { name = "a", size = 1 } }
+local function each(does) for _, one in items do does(one) end end
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+each(function(one) one.name = "moon" end)
+print(find("moon").size)
+=== through pcall
+nothing
+--- Main
+local items = { { name = "a", size = 1 } }
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+local _, x = pcall(find, "a")
+x.name = "moon"
+print(find("moon").size)
+=== through next
+nothing
+--- Main
+local items = { { name = "a", size = 1 } }
+local function find(wanted)
+	for _, one in next, items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+local _, x = next(items)
+x.name = "moon"
+print(find("moon").size)
+=== rawset
+nothing
+--- Main
+local items = { { name = "a", size = 1 } }
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+rawset(items[1], "name", "moon")
+print(find("moon").size)
+=== if let and repeat
+nothing
+--- Main
+local items = { { name = "a", size = 1 } }
+local function find(wanted)
+	for _, one in items do
+		if one.name == wanted then return one end
+	end
+	return nil
+end
+local a, b = 1, find("a")
+b.name = "moon"
+print(find("moon").size)
+=== dict 5 then 9 index
+Main:11
+--- Main
+local prices = { sword = 5, shield = 7 }
+local function byPrice(wanted)
+	for name, price in pairs(prices) do
+		if price == wanted then
+			return name
+		end
+	end
+	return nil
+end
+print(byPrice(5))
+print(byPrice(9).x)
+=== only # 9
+Main:10
+--- Main
+local prices = { sword = 5, shield = 7 }
+local function byPrice(wanted)
+	for name, price in pairs(prices) do
+		if price == wanted then
+			return name
+		end
+	end
+	return nil
+end
+print(#byPrice(9))
+=== upper 9
+Main:10
+--- Main
+local prices = { sword = 5, shield = 7 }
+local function byPrice(wanted)
+	for name, price in pairs(prices) do
+		if price == wanted then
+			return name
+		end
+	end
+	return nil
+end
+print("a" .. byPrice(9))
+=== changed by the owner after a search
+nothing
+--- Main
+local items = { { Name = "a", size = 1 }, { Name = "b", size = 2 } }
+local function findItem(list, name)
+	for _, item in ipairs(list) do
+		if item.Name == name then return item end
+	end
+	return nil
+end
+print(findItem(items, "a").size)
+local it = findItem(items, "b")
+items[2].size = nil
+items[2].other = 5
+print(it.other + 1)
+items[2].Name = "moon"
+print(findItem(items, "moon").size)
+=== changed through the result
+nothing
+--- Main
+local items = { { Name = "a", size = 1 }, { Name = "b", size = 2 } }
+local function findItem(list, name)
+	for _, item in ipairs(list) do
+		if item.Name == name then return item end
+	end
+	return nil
+end
+findItem(items, "b").Name = "moon"
+print(findItem(items, "moon").size)
+=== the same one twice
+nothing
+--- Main
+local one = { Name = "a" }
+local items = { one, one }
+local function same(list) return if list[1] == list[2] then 1 else nil end
+print(same(items) + 1)
+=== taken out
+Main:6
+--- Main
+local items = { { Name = "a", size = 1 }, { Name = "b", size = 2 } }
+local function take(list) return table.remove(list) end
+local got = take(items)
+got.Name = "z"
+print(#items + 1)
+print(items[2].Name)
+=== sorted inside
+nothing
+--- Main
+local items = { { Name = "b", size = 1 }, { Name = "a", size = 2 } }
+local function order(list) table.sort(list, function(a, b) return a.Name < b.Name end) end
+order(items)
+print(items[1].size + 1)
+=== stored inside
+nothing
+--- Main
+local store = {}
+local items = { { Name = "b", size = 1 } }
+local function keep(list) store.it = list[1] end
+keep(items)
+store.it.Name = "moon"
+print((items[1].Name == "moon" and 1 or nil) + 1)
+=== two rounds of calls with shared state
+Main:9
+--- Main
+local count = { n = 0 }
+local names = { "a", "b" }
+local function index(name)
+	for i, one in names do if one == name then return i end end
+	return nil
+end
+print(index("a") + 1)
+print(index("b") + 1)
+print(index("c") + 1)
+=== shared changes
+nothing
+--- Main
+local names = { "a", "b" }
+local function index(name)
+	for i, one in names do if one == name then return i end end
+	return nil
+end
+local function add(name) table.insert(names, name) end
+add("c")
+print(index("c") + 1)
+=== through varargs
+nothing
+--- Main
+local names = { "a", "b" }
+local function index(...)
+	local name = ...
+	for i, one in names do if one == name then return i end end
+	return nil
+end
+print(index("b") + 1)
+print(index("b", "c") + 1)
+=== cleanups
+nothing
+--- Main
+local function makeScope()
+	local cleanups = {}
+	local scope = {}
+	function scope:Add(callback) table.insert(cleanups, callback) end
+	return scope, cleanups
+end
+local function run(cleanups)
+	for index = #cleanups, 1, -1 do
+		local ok = xpcall(cleanups[index], debug.traceback)
+	end
+end
+local function runOne(body)
+	local scope, cleanups = makeScope()
+	pcall(body, scope)
+	run(cleanups)
+end
+runOne(function(scope) scope:Add(function() end) end)
+=== warned
+nothing
+--- Main
+local function Logger(options) return { warn = function(text) options.writer(text) end } end
+local warned = {}
+local log = Logger({ writer = function(text) table.insert(warned, text) end })
+log.warn("x\ny")
+print(string.find(warned[1], "x", 1, true) + 1)
+=== zero rounds
+nothing
+--- Main
+local lists = table.create(0)
+for pass = 1, 0 do lists[pass] = {} end
+for index = 1, 3 do
+	for pass = 1, 0 do lists[pass][index] = 5 end
+end
+=== a loop in the head of a loop
+Main:13
+--- Main
+for _, one in (function()
+	local all = {}
+	while #all < 2 do table.insert(all, "x") end
+	for i = 1, 2 do all[i] ..= i end
+	return all
+end)() do
+	print(one)
+	for i = 1, 2 do print(i) end
+end
+local list = { 1 }
+for i = 1, 3 do list[i] = i end
+print(list[3] + 1)
+print(list[4] + 1)
+=== sink
+nothing
+--- Main
+local function makeSink()
+	local printed = {}
+	local warned = {}
+	local sink = {
+		print = function(m) table.insert(printed, m) end,
+		warn = function(m) table.insert(warned, m) end,
+	}
+	return sink, printed, warned
+end
+local function test(name, body) body() end
+test("a", function()
+	local sink, _printed, warned = makeSink()
+	sink.warn("x")
+	print(string.find(warned[1], "x"))
+end)
+=== sink, plain
+nothing
+--- Main
+local function makeSink()
+	local warned = {}
+	return function(m) table.insert(warned, m) end, warned
+end
+local sink, warned = makeSink()
+sink("x")
+print(warned[1] .. "x")
+=== through another one
+nothing
+--- Main
+local function makeSink()
+	local warned = {}
+	local function sink(m) table.insert(warned, m) end
+	return { warn = sink }, warned
+end
+local function Logger(sink) return { Warn = function(self, m) sink.warn(m) end } end
+local sink, warned = makeSink()
+Logger(sink):Warn("x")
+print(warned[1] .. "x")
+=== numbers as text
+nothing
+--- Main
+print(string.rep("a", "3"))
+print(math.floor("3.5"))
+error("x", "2")
+=== error text level
+Main:1
+--- Main
+local ok = pcall(function() error("Failed: ", "x") end)
+=== table fine
+nothing
+--- Main
+if print then print(1) end
+local log = print or warn
+log("x")
+print(math.floor == math.ceil)
+print(type(math.pi) .. math.pi)
+print(tostring(print) ~= nil)
+=== clock
+Main:1
+--- Main
+print("t" .. os.clock)
+=== a class called
+Main:4
+--- Main
+local Item = {}
+Item.__index = Item
+function Item.new() return setmetatable({}, Item) end
+Item()
+=== compare
+Main:1
+--- Main
+print(math.floor > 5)
+=== calculate
+Main:1
+--- Main
+print(math.floor + 5)
+=== a switch in the other script that is off
+Main:6
+--- Config
+local Config = {}
+Config.Debug = false
+Config.Sizes = { 1 }
+return Config
+--- Main
+local Config = require(game.ServerScriptService.Config)
+local sizes
+if Config.Debug then
+	sizes = Config.Sizes
+end
+print(sizes[1])
+=== a switch in the other script that is on
+nothing
+--- Config
+local Config = {}
+Config.Debug = true
+Config.Sizes = { 1 }
+return Config
+--- Main
+local Config = require(game.ServerScriptService.Config)
+local sizes
+if Config.Debug then
+	sizes = Config.Sizes
+end
+print(sizes[1])
+=== a mistake behind a switch that is off is still one
+Main:4
+--- Config
+return { Debug = false }
+--- Main
+local Config = require(game.ServerScriptService.Config)
+local sizes
+if Config.Debug then
+	print(sizes[1])
+end
+=== a switch that somebody changes while the game runs
+nothing
+--- Config
+local Config = { Debug = false }
+function Config.turnOn()
+	Config.Debug = true
+end
+return Config
+--- Main
+local Config = require(game.ServerScriptService.Config)
+Config.turnOn()
+local sizes
+if Config.Debug then
+	sizes = { 1 }
+end
+print(sizes[1])
+=== a switch that another script changes
+nothing
+--- Config
+local Config = { Debug = false }
+return Config
+--- Main
+local Config = require(game.ServerScriptService.Config)
+local sizes
+if Config.Debug then
+	sizes = { 1 }
+end
+print(sizes[1])
+--- Other
+local Config = require(game.ServerScriptService.Config)
+Config.Debug = true
+=== a function out of another script that is joined to a text
+Main:2 Main:3
+--- Tools
+local Tools = {}
+Tools.say = print
+Tools.round = math.floor
+Tools.name = "Tools"
+return Tools
+--- Main
+local Tools = require(game.ServerScriptService.Tools)
+if game.PlaceId == 1 then print("It is " .. Tools.say) end
+if game.PlaceId == 2 then print("It is " .. Tools.round) end
+print("It is " .. Tools.name)
+Tools.say(Tools.round(1.5))
+=== a function out of another script that is joined to a text in a function
+Main:4
+--- First
+local Shop = {}
+Shop.jar = 5
+Shop.tower = print
+return Shop
+--- Main
+local Depot = require(game.ServerScriptService.First)
+local rope = 79
+local function readPearl()
+	print("It is " .. Depot.tower)
+end
+readPearl()

@@ -38,7 +38,7 @@ runs plain Luau scripts.
 Usage:
   sharp-luau check [--json] [--strict] [--errors] [--tidy] [--interpreter MODE] PATH...
   sharp-luau game [--settings FILE] [--format FORM] [--output FILE] [--fail-on LABEL]
-                  [--older REPORT] [--tidy] [--interpreter MODE] PROJECT
+                  [--older REPORT] [--tidy] [--interpreter MODE] [--timings] PROJECT
   sharp-luau uses [--rename NAME | --remove | --move PLACE | --parameters NAMES] PROJECT WHAT
   sharp-luau tidy PROJECT
   sharp-luau describe PROJECT PLACE
@@ -78,6 +78,7 @@ game    Checks a whole game without Roblox Studio, as the plugin does it. PROJEC
           --tidy     also show what can be written in a simpler way
           --interpreter
                      as for check
+          --timings  show where the time and the memory went
 uses    Says where something is used in a whole game, and how sure that is. It only
         reads. WHAT is a place such as ReplicatedStorage.Shop, what a module gives
         such as ReplicatedStorage.Shop:buy, an attribute such as @Open, a tag such
@@ -313,6 +314,7 @@ fn check_project(args: &[String]) -> Outcome {
                 wishes.mode = Mode::named(value()?).ok_or("--interpreter needs off, fast, balanced or deep")?;
             }
             "--tidy" => wishes.hints = true,
+            "--timings" => timings::turn_on(),
             option if option.starts_with("--") => return Err(format!("unknown option '{option}'")),
             path => paths.push(path),
         }

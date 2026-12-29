@@ -3,7 +3,9 @@
 //! Nothing of this is kept while a script is looked at. Only once there is something to report, this goes back from the
 //! place to wherever the value comes from. So it costs nothing for all the scripts that are fine.
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::acts::Edit;
 use crate::ast::*;
@@ -44,6 +46,10 @@ pub struct Because<'t> {
     writes: Vec<(&'t Expr, u32)>,
     /// The lists that Luau's own functions change, with the places after the calls.
     edits: Vec<(&'t Expr, u32)>,
+    /// The numbers of [`Paths::changes`], for each variable.
+    changes_of: Vec<Vec<usize>>,
+    /// See [`Self::ways_from`].
+    ways_from: RefCell<HashMap<u32, Rc<[Vec<usize>]>>>,
 }
 
 /// The reasons for what a variable, a field or something that is made of them can be.
@@ -100,7 +106,12 @@ impl<'t> Because<'t> {
             },
         );
         writes.retain(|(target, _)| matches!(target.kind, ExprKind::Field(..) | ExprKind::Index(..)));
-        Self { ast, flow, paths: &flow.paths, details: flow.details(ast), functions, calls, writes, edits }
+        let mut changes_of = vec![Vec::new(); ast.locals.len()];
+        for (number, change) in flow.paths.changes.iter().enumerate() {
+            changes_of[change.variable as usize].push(number);
+        }
+        let (paths, details, ways_from) = (&*flow.paths, flow.details(ast), RefCell::default());
+        Self { ast, flow, paths, details, functions, calls, writes, edits, changes_of, ways_from }
     }
 
     /// Whether it is so whatever the calls of this function give to it and whatever it checked before.
@@ -190,15 +201,16 @@ impl<'t> Because<'t> {
     /// The changes after which the variable can be read here, and whether it can also be read before any of them.
     fn changes(&self, id: LocalId, at: u32) -> (Vec<usize>, bool) {
         let function = self.paths.function_at(at);
-        let is_it = |number: &usize| self.paths.changes[*number].variable as usize == id;
-        let all: Vec<usize> = (0..self.paths.changes.len()).filter(is_it).collect();
+        let all = &self.changes_of[id];
         if all.iter().any(|number| self.paths.changes[*number].function != function) {
-            return (all, false);
+            return (all.clone(), false);
         }
         let route = &self.paths.functions[function as usize];
         let spot_of = |number: usize| self.paths.spot_at(self.paths.changes[number].end, function);
         let last_in = |spot: u32, before: u32| {
-            all.iter().rev().find(|one| spot_of(**one) == spot && self.paths.changes[**one].end <= before).copied()
+            // They are in the order of where they end, and so are the spots.
+            let is_early = |one: &usize| self.paths.changes[*one].end <= before && spot_of(*one) <= spot;
+            all[..all.partition_point(is_early)].last().copied().filter(|one| spot_of(*one) == spot)
         };
         let start = self.paths.spot_at(at, function);
         if let Some(change) = last_in(start, at) {
@@ -210,8 +222,10 @@ impl<'t> Because<'t> {
         let mut is_first = false;
         while let Some(spot) = left.pop() {
             is_first |= spot == route.first;
-            for (number, way) in self.paths.numbered_ways(function) {
-                if way.to == spot && self.paths.open[number] && seen.insert(way.from) {
+            // The ways are in the order of where they lead to.
+            let first = self.paths.ways_of(function).partition_point(|way| way.to < spot);
+            for (number, way) in self.paths.numbered_ways(function).skip(first).take_while(|(_, way)| way.to == spot) {
+                if self.paths.open[number] && seen.insert(way.from) {
                     match last_in(way.from, u32::MAX) {
                         Some(change) => found.push(change),
                         None => left.push(way.from),
@@ -373,15 +387,31 @@ impl<'t> Because<'t> {
         found.add(last, format!("'{}' is {} after this check", self.name(id), value.describe()));
     }
 
+    /// The numbers of the ways that begin at each spot of a function.
+    fn ways_from(&self, function: u32) -> Rc<[Vec<usize>]> {
+        let mut all = self.ways_from.borrow_mut();
+        let make = || {
+            let route = &self.paths.functions[function as usize];
+            let mut from = vec![Vec::new(); (route.last - route.first) as usize];
+            for (number, way) in self.paths.numbered_ways(function) {
+                from[(way.from - route.first) as usize].push(number);
+            }
+            from.into()
+        };
+        all.entry(function).or_insert_with(make).clone()
+    }
+
     /// Whether a run can come to a spot without this answer.
     fn comes_without(&self, function: u32, spot: u32, test: usize, answer: bool) -> bool {
         let route = &self.paths.functions[function as usize];
         let mut comes = vec![false; (route.last - route.first) as usize];
         let mut left = vec![route.first];
         comes[0] = true;
+        let ways = self.ways_from(function);
         while let Some(from) = left.pop() {
-            for (number, way) in self.paths.numbered_ways(function) {
-                let is_free = way.from == from && self.paths.open[number] && way.when() != Some((test, answer));
+            for number in ways[(from - route.first) as usize].iter().copied() {
+                let way = &self.paths.ways[number];
+                let is_free = self.paths.open[number] && way.when() != Some((test, answer));
                 if is_free
                     && way.to < route.last
                     && !std::mem::replace(&mut comes[(way.to - route.first) as usize], true)
@@ -434,8 +464,8 @@ impl<'t> Because<'t> {
     /// The function that a variable always stands for.
     fn function_of(&self, id: LocalId) -> Option<&'t Function> {
         let mut only = None;
-        for (change, given) in self.paths.changes.iter().zip(&self.details.given) {
-            if change.variable as usize != id || matches!(given, Given::Nothing) {
+        for given in self.changes_of[id].iter().map(|number| &self.details.given[*number]) {
+            if matches!(given, Given::Nothing) {
                 continue;
             }
             let function = match given {

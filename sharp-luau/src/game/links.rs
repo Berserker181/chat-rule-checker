@@ -2,8 +2,8 @@
 //! other, and remotes that nobody listens to. It stays quiet whenever a module is too clever to be sure.
 
 use std::cell::LazyCell;
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, LazyLock};
 
 use super::checker::{Checking, Edit, Problem};
 use super::facts::{At, Call, File, FileId, Step, Target, Which};
@@ -1305,10 +1305,13 @@ fn asks_for_class(p: &Parsed, object: At) -> bool {
 /// Something of Roblox with this name. A module can stand in for an object, or for a library:
 /// local table = require(script.Table)
 fn is_of_roblox(name: &str) -> bool {
-    let has = |members: &HashMap<_, _>| members.contains_key(name);
-    api().hidden.contains_key(name)
-        || api().types.values().any(|class| class.members.contains_key(name))
-        || api().libraries.values().any(has)
+    // Hundreds of classes have members, and every call in a game asks for its name.
+    static NAMES: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+        let members = api().types.values().flat_map(|class| class.members.keys());
+        let own = members.copied().chain(api().hidden.keys().copied());
+        own.chain(api().libraries.values().flat_map(|members| members.keys().copied())).collect()
+    });
+    NAMES.contains(name)
 }
 
 /// "BuildClient" can make "FailAsync" out of "Fail" and "Async".

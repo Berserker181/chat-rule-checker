@@ -1,6 +1,7 @@
 //! What each function of a script does with tables and with the functions of the script, in the order in which it
 //! happens. [`crate::flow`] goes along this list to know what is in a table, and what a function gets.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -9,6 +10,8 @@ use crate::diag::Span;
 use crate::gives::Imports;
 use crate::possible::{Key, Shape, Value, NIL, TABLE};
 
+/// How many uses of a table are looked at, with those by others who get it.
+const USES: usize = 2000;
 /// What is in larger tables isn't looked at.
 const MANY: usize = 250;
 
@@ -91,6 +94,8 @@ enum Use {
     /// Only looked at.
     Looked,
     Spread,
+    /// A loop goes through it. The rounds decide who has what is in it.
+    Rounds,
     Leaks,
     /// It becomes the value of something that is followed.
     Kept,
@@ -122,19 +127,39 @@ pub struct Base<'t> {
 }
 
 /// A use of something in a table: the variable, and the fields on the way. No name means that it isn't known.
-type Path = (LocalId, Vec<Option<Key>>, Use);
+type Path = (LocalId, Vec<Option<Key>>, Use, Goes);
+
+/// Who has the same table from there on, if that is certain.
+#[derive(Clone, Copy, Debug, Default)]
+enum Goes {
+    /// Anybody.
+    #[default]
+    Anywhere,
+    Variable(LocalId),
+    /// Whoever calls this function.
+    Result(FunctionId),
+    /// The parameter with this number, of the function that this variable stands for.
+    Argument(LocalId, usize),
+    /// This variable of a loop has each part of it in turn. Without one, nobody has any.
+    Rounds(Option<LocalId>),
+    /// Somebody has a copy, with the same tables in it.
+    Copy,
+}
 
 pub struct Acts<'t> {
     /// For each function of the tree, with the places.
     pub of: Vec<Vec<(u32, Act<'t>)>>,
     /// The function that each variable always stands for, if it is only ever called. So all calls of it are known.
     pub callee: Vec<Option<FunctionId>>,
+    /// The variable that [always stands](Self::callee) for each of these functions.
+    names: HashMap<FunctionId, LocalId>,
     /// The functions of which every call is known: they are such a variable, or are handed to one that only calls them.
     pub direct: Vec<bool>,
     /// The functions that are handed to each parameter that is only called, or handed on. There can be others.
     pub handed: Vec<Vec<FunctionId>>,
     /// The parameters of each function.
     pub params: Vec<&'t [LocalId]>,
+    pub is_vararg: Vec<bool>,
     /// The globals that the script gives a new meaning.
     pub replaced: HashSet<&'t str>,
     /// Variables that can have a table which somebody here makes.
@@ -144,6 +169,15 @@ pub struct Acts<'t> {
     is_strange: bool,
     /// How often each variable is called.
     called: Vec<u32>,
+    /// The same as `paths`, for what comes out of the calls of the function that a variable stands for.
+    results: Vec<Path>,
+    /// See [`Self::leaves_inside_alone`].
+    alone: RefCell<HashMap<LocalId, bool>>,
+    /// What inner functions do to the tables of variables around them: the variable, and the field, if somebody knows
+    /// which one it is. Nothing at all stands for everything.
+    pub later: Vec<(LocalId, Option<Option<Key>>)>,
+    /// Who gets the value that is looked at next.
+    goes: Goes,
     /// The functions that each variable gets as a value.
     bound: Vec<(LocalId, FunctionId)>,
     ast: &'t Ast,
@@ -203,13 +237,19 @@ impl<'t> Acts<'t> {
             of: vec![Vec::new(); count],
             callee: vec![None; ast.locals.len()],
             direct: vec![false; count],
+            names: HashMap::new(),
             handed: vec![Vec::new(); ast.locals.len()],
             params: vec![&[]; count],
+            is_vararg: vec![false; count],
             replaced: HashSet::new(),
             holds: vec![false; ast.locals.len()],
             paths: Vec::new(),
             is_strange: false,
             called: vec![0; ast.locals.len()],
+            results: Vec::new(),
+            later: Vec::new(),
+            alone: RefCell::default(),
+            goes: Goes::default(),
             bound: Vec::new(),
             ast,
             has_calls,
@@ -268,6 +308,7 @@ impl<'t> Acts<'t> {
             if is_only_one && !local.is_exported && reads == acts.called[*variable] as usize {
                 acts.direct[*function] = true;
                 acts.callee[*variable] = Some(*function);
+                acts.names.insert(*function, *variable);
             }
         }
         acts.hand_over(&calls);
@@ -289,9 +330,10 @@ impl<'t> Acts<'t> {
             list.sort_by_key(|(at, _)| *at);
         }
         acts.paths.sort_by_key(|(id, ..)| *id);
+        acts.results.sort_by_key(|(id, ..)| *id);
         for (id, base) in &mut acts.bases {
             let first = acts.paths.partition_point(|(other, ..)| other < id);
-            for (_, names, how) in acts.paths[first..].iter().take_while(|(other, ..)| other == id) {
+            for (_, names, how, _) in acts.paths[first..].iter().take_while(|(other, ..)| other == id) {
                 match &names[..] {
                     [] if !matches!(how, Use::Looked) => base.is_shared = true,
                     // Any field can be a different one.
@@ -432,6 +474,7 @@ impl<'t> Acts<'t> {
 
     fn function(&mut self, func: &'t Function) {
         self.params[func.id] = &func.params;
+        self.is_vararg[func.id] = func.is_vararg;
         let around = (self.around, self.is_among_changes, self.loose_end);
         self.block(&func.body, func.id);
         (self.around, self.is_among_changes, self.loose_end) = around;
@@ -581,6 +624,7 @@ impl<'t> Acts<'t> {
         if let ExprKind::Function(func) = &value.ungrouped().kind {
             self.bound.push((id, func.id));
         }
+        self.goes = Goes::Variable(id);
         self.value(value, if self.can_follow(id) { Use::Kept } else { Use::Leaks }, f, end);
     }
 
@@ -682,18 +726,27 @@ impl<'t> Acts<'t> {
                 self.block(body, f);
                 self.fills(stat, f);
             }
-            StatKind::GenericFor { values, body, .. } => {
+            StatKind::GenericFor { vars, values, body } => {
                 if let [first, ..] = &values[..] {
                     self.around = Span { start: first.span.start, end: values[values.len() - 1].span.end };
                 }
-                values.iter().for_each(|value| self.value(value, Use::Spread, f, value.span.end.saturating_sub(1)));
+                let how = if values.len() == 1 { Use::Rounds } else { Use::Spread };
+                for value in values {
+                    self.goes = if values.len() == 1 { Goes::Rounds(vars.get(1).copied()) } else { Goes::Anywhere };
+                    self.value(value, how, f, value.span.end.saturating_sub(1));
+                }
                 if let Some(Expr { kind: ExprKind::Local(_) | ExprKind::Field(..), span }) = values.first() {
                     // It can be a function.
                     self.others(f, span.end);
                 }
                 self.block(body, f);
             }
-            StatKind::Return(values) => self.values(values, Use::Leaks, f, u32::MAX),
+            StatKind::Return(values) => {
+                if let [_] = &values[..] {
+                    self.goes = Goes::Result(f);
+                }
+                self.values(values, Use::Leaks, f, u32::MAX);
+            }
             StatKind::Break | StatKind::Continue | StatKind::Type(_) | StatKind::Error => {}
         }
     }
@@ -754,17 +807,22 @@ impl<'t> Acts<'t> {
     fn target(&mut self, target: &'t Expr, f: FunctionId, end: u32) {
         match &target.kind {
             ExprKind::Global(name) => _ = self.replaced.insert(name),
-            ExprKind::Field(..) | ExprKind::Index(..) => self.chain(target, Use::Written, f, end),
+            ExprKind::Field(..) | ExprKind::Index(..) => self.chain(target, Use::Written, Goes::Anywhere, f, end),
             _ => {}
         }
     }
 
     /// `at` is where the value gets to whoever uses it.
     fn value(&mut self, expr: &'t Expr, how: Use, f: FunctionId, at: u32) {
+        let goes = std::mem::take(&mut self.goes);
         match &expr.kind {
-            ExprKind::Local(_) | ExprKind::Field(..) | ExprKind::Index(..) => self.chain(expr, how, f, at),
-            ExprKind::Group(inner) => self.value(inner, how, f, at),
+            ExprKind::Local(_) | ExprKind::Field(..) | ExprKind::Index(..) => self.chain(expr, how, goes, f, at),
+            ExprKind::Group(inner) => {
+                self.goes = goes;
+                self.value(inner, how, f, at);
+            }
             ExprKind::Let(id, inner) => {
+                self.goes = Goes::Variable(*id);
                 let is_followed = self.can_follow(*id);
                 self.value(inner, if is_followed { Use::Kept } else { Use::Leaks }, f, inner.span.end - 1);
             }
@@ -786,15 +844,19 @@ impl<'t> Acts<'t> {
                 let how = if matches!(op, BinOp::And | BinOp::Or) { how } else { Use::Looked };
                 // A table that is written down here can't be followed, because it may not be the one that comes out.
                 let how = if how == Use::Kept && self.has_table(expr) { Use::Leaks } else { how };
-                self.value(a, how, f, at);
-                self.value(b, how, f, at);
+                for one in [a, b] {
+                    self.goes = goes;
+                    self.value(one, how, f, at);
+                }
             }
             ExprKind::IfElse(parts) => {
                 let [cond, yes, no] = &**parts;
                 let how = if how == Use::Kept && self.has_table(expr) { Use::Leaks } else { how };
                 self.value(cond, Use::Looked, f, at);
-                self.value(yes, how, f, at);
-                self.value(no, how, f, at);
+                for one in [yes, no] {
+                    self.goes = goes;
+                    self.value(one, how, f, at);
+                }
             }
             ExprKind::Unary(_, inner) => self.value(inner, Use::Looked, f, at),
             ExprKind::Interp(_, values) => self.values(values, Use::Looked, f, at),
@@ -808,7 +870,11 @@ impl<'t> Acts<'t> {
                 if self.has_calls && !is_method && (is_own || is_library(call) || self.is_foreign(call)) {
                     self.of[f].push((at, Act::Look(expr)));
                 }
+                if let (None, ExprKind::Local(id)) = (&call.method, &call.func.kind) {
+                    self.results.push((*id, Vec::new(), how, goes));
+                }
                 if let (true, Use::Kept, [table]) = (is_clone(call), how, &call.args[..]) {
+                    self.goes = Goes::Copy;
                     // Whoever gets the copy follows what is in both.
                     if self.has_calls {
                         self.of[f].push((at, Act::Look(expr)));
@@ -819,6 +885,7 @@ impl<'t> Acts<'t> {
                     // It gives back the table itself.
                     if self.can_hold(table) {
                         let how = if table.place().is_some() { how } else { Use::Leaks };
+                        self.goes = goes;
                         self.value(table, how, f, outer);
                         if table.place().is_some() {
                             self.value(table, Use::Edited, f, at);
@@ -831,7 +898,7 @@ impl<'t> Acts<'t> {
                 let around = std::mem::replace(&mut self.lends_to, (self.has_calls && is_own).then_some(expr));
                 // Whoever comes to the call comes to its end.
                 let loose_end = self.loose_end.take();
-                self.call(call, expr.span, how == Use::Spread, f, at);
+                self.call(call, expr.span, (how, goes), f, at);
                 (self.lends_to, self.loose_end) = (around, loose_end);
                 if is_method {
                     self.of[f].push((at, Act::Look(expr)));
@@ -887,7 +954,7 @@ impl<'t> Acts<'t> {
         }
     }
 
-    fn call(&mut self, call: &'t Call, span: Span, is_loop: bool, f: FunctionId, at: u32) {
+    fn call(&mut self, call: &'t Call, span: Span, given: (Use, Goes), f: FunctionId, at: u32) {
         let calling =
             Calling { call, span, around: self.around, is_alone: false, is_among_changes: self.is_among_changes };
         if let (Some(edit), Some(ExprKind::Local(_) | ExprKind::Field(..) | ExprKind::Index(..))) =
@@ -915,7 +982,7 @@ impl<'t> Acts<'t> {
                 "type" | "typeof" | "tostring" | "tonumber" | "print" | "warn" | "rawlen" => Use::Looked,
                 "next" | "unpack" => Use::Spread,
                 // They give back the table itself. In front of a loop, only the loop gets that.
-                "pairs" | "ipairs" if is_loop => Use::Spread,
+                "pairs" | "ipairs" if matches!(given.0, Use::Spread | Use::Rounds) => given.0,
                 _ => Use::Leaks,
             },
             ExprKind::Field(library, name, _) => match &library.kind {
@@ -946,11 +1013,18 @@ impl<'t> Acts<'t> {
                 }
             }
         }
-        self.values(&call.args, how, f, at);
+        for (place, arg) in call.args.iter().enumerate() {
+            self.goes = match call.func.kind {
+                ExprKind::Local(id) if call.method.is_none() => Goes::Argument(id, place),
+                ExprKind::Global(_) if how == Use::Rounds => given.1,
+                _ => Goes::Anywhere,
+            };
+            self.value(arg, how, f, at);
+        }
     }
 
     /// A variable, or a field of a field of one.
-    fn chain(&mut self, expr: &'t Expr, how: Use, f: FunctionId, at: u32) {
+    fn chain(&mut self, expr: &'t Expr, how: Use, goes: Goes, f: FunctionId, at: u32) {
         let mut names = Vec::new();
         let mut object = expr;
         let root = loop {
@@ -974,7 +1048,15 @@ impl<'t> Acts<'t> {
                     if matches!(&object.kind, ExprKind::Call(call) if self.is_foreign(call)) {
                         self.look_at(expr, how, f);
                     }
-                    return self.value(object, Use::Looked, f, at);
+                    self.value(object, Use::Looked, f, at);
+                    // "find(name).size = 5"
+                    if let ExprKind::Call(call) = &object.kind {
+                        if let (None, ExprKind::Local(id)) = (&call.method, &call.func.kind) {
+                            names.reverse();
+                            self.results.push((*id, names, how, goes));
+                        }
+                    }
+                    return;
                 }
             }
         };
@@ -982,6 +1064,15 @@ impl<'t> Acts<'t> {
             return;
         }
         self.mentions.push(object.span.start);
+        if f != self.ast.locals[root].home {
+            // From the outside to the inside, the last one is the first name.
+            match (how, names.last()) {
+                (Use::Edited, None) => self.later.push((root, Some(None))),
+                (Use::Written, Some(name)) => self.later.push((root, Some(name.clone()))),
+                (Use::Leaks, None) => self.later.push((root, None)),
+                _ => {}
+            }
+        }
         // Where it is used, if some runs don't come to the end.
         let at = if self.loose_end == Some(at) { expr.span.end.saturating_sub(1) } else { at };
         self.look_at(expr, how, f);
@@ -999,10 +1090,10 @@ impl<'t> Acts<'t> {
         if how == Use::Edited {
             names.reverse();
             names.push(None);
-            self.paths.push((root, names, Use::Written));
+            self.paths.push((root, names, Use::Written, Goes::Anywhere));
         } else if how != Use::Looked || names.is_empty() {
             names.reverse();
-            self.paths.push((root, names, how));
+            self.paths.push((root, names, how, goes));
         }
     }
 
@@ -1035,11 +1126,125 @@ impl<'t> Acts<'t> {
             return None;
         }
         let mut tree = Tree::new(table);
-        let first = self.paths.partition_point(|(other, ..)| *other < id);
-        for (_, names, how) in self.paths[first..].iter().take_while(|(other, ..)| *other == id) {
-            tree.use_it(names, *how);
+        let mut left = USES;
+        for (_, names, how, goes) in of_variable(&self.paths, id) {
+            self.use_it(&mut tree, names, *how, *goes, &mut left);
         }
         tree.shape(value)
+    }
+
+    /// Follows who else gets this table, or a part of it. `left` is how many uses may still be looked at.
+    fn use_it(&self, tree: &mut Tree<'t>, names: &[Option<Key>], how: Use, goes: Goes, left: &mut usize) {
+        let Tree::Table(fields, is_whole) = tree else { return };
+        if *left == 0 {
+            *tree = Tree::Open(true);
+            return;
+        }
+        *left -= 1;
+        match (names, how) {
+            ([], Use::Looked) if matches!(goes, Goes::Copy) => {
+                fields.iter_mut().for_each(|(_, one)| self.use_it(one, &[], Use::Leaks, Goes::Anywhere, left));
+            }
+            (_, Use::Looked) => {}
+            ([], Use::Spread | Use::Rounds) => {
+                for (_, one) in fields {
+                    match goes {
+                        Goes::Rounds(None) => {}
+                        Goes::Rounds(Some(id)) => self.give_to(one, id, left),
+                        _ => self.use_it(one, &[], Use::Leaks, Goes::Anywhere, left),
+                    }
+                }
+            }
+            ([], Use::Kept | Use::Leaks) => match goes {
+                Goes::Variable(id) => self.give_to(tree, id, left),
+                Goes::Argument(id, place) => {
+                    match self.callee[id].and_then(|function| self.params[function].get(place)) {
+                        Some(param) => self.give_to(tree, *param, left),
+                        None => *tree = Tree::Open(true),
+                    }
+                }
+                Goes::Result(function) => match self.names.get(&function) {
+                    Some(id) => {
+                        for (_, names, how, goes) in of_variable(&self.results, *id) {
+                            self.use_it(tree, names, *how, *goes, left);
+                        }
+                    }
+                    None => *tree = Tree::Open(true),
+                },
+                _ => *tree = Tree::Open(true),
+            },
+            ([], _) => *tree = Tree::Open(true),
+            ([name], Use::Written) => match name {
+                Some(name) => {
+                    fields.retain(|(key, _)| key != name);
+                    fields.push((name.clone(), Tree::Open(false)));
+                }
+                None => {
+                    fields.clear();
+                    *is_whole = false;
+                }
+            },
+            ([name, rest @ ..], _) => {
+                let is_it = |key: &Key| name.as_ref().is_none_or(|name| name == key);
+                let parts = fields.iter_mut().filter(|(key, _)| is_it(key));
+                parts.for_each(|(_, one)| self.use_it(one, rest, how, goes, left));
+            }
+        }
+    }
+
+    /// Whether nobody who gets a table through this parameter changes something in the tables that are in it, or gives
+    /// one of these to somebody else. The table itself can change.
+    pub fn leaves_inside_alone(&self, param: LocalId) -> bool {
+        if let Some(is) = self.alone.borrow().get(&param) {
+            return *is;
+        }
+        let is = !self.is_strange && !self.can_get_inside(param, 0, &mut USES.clone());
+        self.alone.borrow_mut().insert(param, is);
+        is
+    }
+
+    /// `depth` says how far inside of the table the values of this variable are: 0 is the table itself.
+    fn can_get_inside(&self, id: LocalId, depth: usize, left: &mut usize) -> bool {
+        if !self.holds[id] || self.ast.locals[id].is_exported {
+            return true;
+        }
+        of_variable(&self.paths, id).any(|path| self.is_inside(path, depth, left))
+    }
+
+    fn is_inside(&self, (_, names, how, goes): &Path, depth: usize, left: &mut usize) -> bool {
+        if *left == 0 {
+            return true;
+        }
+        *left -= 1;
+        let depth = depth + names.len();
+        match (how, goes) {
+            (Use::Looked, Goes::Copy) => true,
+            (Use::Looked, _) | (Use::Rounds, Goes::Rounds(None)) => false,
+            (Use::Written, _) => depth > 1,
+            (Use::Rounds, Goes::Rounds(Some(id))) => self.can_get_inside(*id, depth + 1, left),
+            (Use::Kept | Use::Leaks, Goes::Variable(id)) => self.can_get_inside(*id, depth, left),
+            (Use::Kept | Use::Leaks, Goes::Argument(id, place)) => {
+                let param = self.callee[*id].and_then(|function| self.params[function].get(*place));
+                param.is_none_or(|param| self.can_get_inside(*param, depth, left))
+            }
+            (Use::Kept | Use::Leaks, Goes::Result(function)) => self
+                .names
+                .get(function)
+                .is_none_or(|id| of_variable(&self.results, *id).any(|path| self.is_inside(path, depth, left))),
+            _ => true,
+        }
+    }
+
+    /// Another variable has this table too.
+    fn give_to(&self, tree: &mut Tree<'t>, id: LocalId, left: &mut usize) {
+        if !self.holds[id] || self.ast.locals[id].is_exported {
+            // Nobody wrote down what happens to it.
+            *tree = Tree::Open(true);
+            return;
+        }
+        for (_, names, how, goes) in of_variable(&self.paths, id) {
+            self.use_it(tree, names, *how, *goes, left);
+        }
     }
 }
 
@@ -1053,6 +1258,12 @@ impl<'t> Base<'t> {
     pub fn get(&self, name: &str) -> Option<&[Put<'t>]> {
         self.fields.iter().find(|(other, _)| &**other == name).map(|(_, all)| &all[..])
     }
+}
+
+/// Those of one variable. They are sorted.
+fn of_variable(paths: &[Path], id: LocalId) -> impl Iterator<Item = &Path> {
+    let first = paths.partition_point(|(other, ..)| *other < id);
+    paths[first..].iter().take_while(move |(other, ..)| *other == id)
 }
 
 /// `name.field`, where the name is a variable.
@@ -1234,29 +1445,6 @@ impl<'t> Tree<'t> {
             fields.clear();
         }
         Self::Table(fields, is_whole)
-    }
-
-    fn use_it(&mut self, names: &[Option<Key>], how: Use) {
-        let Self::Table(fields, is_whole) = self else { return };
-        match (names, how) {
-            (_, Use::Looked) => {}
-            ([], Use::Spread) => fields.iter_mut().for_each(|(_, one)| one.use_it(&[], Use::Leaks)),
-            ([], _) => *self = Self::Open(true),
-            ([name], Use::Written) => match name {
-                Some(name) => {
-                    fields.retain(|(key, _)| key != name);
-                    fields.push((name.clone(), Self::Open(false)));
-                }
-                None => {
-                    fields.clear();
-                    *is_whole = false;
-                }
-            },
-            ([name, rest @ ..], _) => {
-                let is_it = |key: &Key| name.as_ref().is_none_or(|name| name == key);
-                fields.iter_mut().filter(|(key, _)| is_it(key)).for_each(|(_, one)| one.use_it(rest, how));
-            }
-        }
     }
 
     fn shape(&self, value: &dyn Fn(&'t Expr) -> Value) -> Option<Shape> {

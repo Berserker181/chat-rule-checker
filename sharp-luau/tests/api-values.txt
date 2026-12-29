@@ -1,0 +1,202 @@
+-- color into brickcolor
+local part = Instance.new("Part")
+part.BrickColor = Color3.new(1, 0, 0) --!
+---
+-- brickcolor into color
+local part = Instance.new("Part")
+part.Color = BrickColor.new("Bright red") --!
+---
+-- number into vector
+local part = Instance.new("Part")
+part.Size = 5 --!
+---
+-- text into number
+local part = Instance.new("Part")
+part.Transparency = "abc" --!
+---
+-- text of a number into number
+local part = Instance.new("Part")
+part.Transparency = "0.5"
+part.Anchored = true
+part.Name = 5
+part.Material = "Wood"
+part.Material = Enum.Material.Wood
+part.Parent = nil
+part.Color = Color3.new(1, 1, 1)
+part.BrickColor = BrickColor.new("Bright red")
+part.CFrame = CFrame.new(1, 2, 3)
+part.Size = Vector3.new(1, 2, 3)
+---
+-- vector into cframe
+local part = Instance.new("Part")
+part.CFrame = Vector3.new(1, 2, 3) --!
+---
+-- cframe into position
+local part = Instance.new("Part")
+part.Position = CFrame.new(1, 2, 3) --!
+---
+-- instance into cframe
+local part = Instance.new("Part")
+part.CFrame = Instance.new("Part") --!
+---
+-- text into parent
+local part = Instance.new("Part")
+part.Parent = "workspace" --!
+---
+-- vector2 into udim2
+local frame = Instance.new("Frame")
+frame.Size = Vector2.new(1, 2) --!
+---
+-- nil into number
+local frame = Instance.new("Frame")
+frame.Transparency = nil --!
+---
+-- bool into number
+local frame = Instance.new("Frame")
+frame.Transparency = true --!
+---
+-- a switch takes any value
+local frame = Instance.new("Frame")
+frame.Visible = 1
+---
+-- table into vector
+local part = Instance.new("Part")
+part.Size = { 1, 2, 3 } --!
+---
+-- connection destroy
+local c = workspace.ChildAdded:Connect(print)
+c:Destroy() --!
+---
+-- connection disconnect
+local c = workspace.ChildAdded:Connect(print)
+c:Disconnect()
+c:disconnect()
+---
+-- set property
+local part = Instance.new("Part")
+part:SetProperty("Size", 5) --!
+---
+-- read only
+local p = game:GetService("Players")
+p.LocalPlayer = nil --!
+---
+-- event fire
+workspace.ChildAdded:Fire() --!
+---
+-- wrong class
+local v = Vector3.new(1, 2, 3)
+print(v.Foo) --!
+---
+-- vector to number
+local part = Instance.new("Part")
+local x = part.Position + 5 --!
+---
+-- vector compare
+local part = Instance.new("Part")
+if part.Position > 5 then print(1) end --!
+---
+-- udim2 with number
+local f = Instance.new("Frame")
+f.Position = f.Position + 0.1 --!
+---
+-- tween info
+local f = Instance.new("Frame")
+game:GetService("TweenService"):Create(f, 5, { Transparency = 1 }) --!
+---
+-- wait for child number
+workspace:WaitForChild(nil) --!
+---
+-- raycast
+workspace:Raycast(Vector3.new(), 5) --!
+---
+-- error level
+error("a", "b") --!
+---
+-- magnitude call
+print(Vector3.new(1, 2, 3):Magnitude()) --!
+---
+-- string method on number
+local n = 5
+print(n:upper()) --!
+---
+-- service typo
+game:GetService("Player") --!
+---
+-- fine ones
+local f = Instance.new("TextLabel")
+f.Text = 5
+f.Text = "a" .. 5
+f.TextSize = "12"
+f.Visible = f.TextSize > 5
+f.LayoutOrder = 5
+f.Parent = workspace
+f.ZIndex = tonumber("5") or 1
+f.Visible = not f.Visible
+f.Name = f.Text
+local v: ObjectValue = Instance.new("ObjectValue")
+v.Value = nil
+v.Value = f
+v.Value = workspace.CurrentCamera
+local s = Instance.new("Sound")
+s.SoundId = "rbxassetid://1"
+s.Volume = 1
+local t = Instance.new("StringValue")
+t.Value = "x"
+local g = Instance.new("SurfaceGui")
+g.Adornee = nil
+local w = Instance.new("WeldConstraint")
+w.Part0 = nil
+---
+-- nil into text
+local f = Instance.new("TextLabel")
+f.Text = nil --!
+---
+-- table into text
+local f = Instance.new("TextLabel")
+f.Text = {} --!
+---
+-- vector into parent
+local f = Instance.new("TextLabel")
+f.Parent = Vector3.new() --!
+---
+-- vectors compared
+local a, b = Vector3.new(), Vector3.new()
+print(a == b, a.X > b.X)
+print(a < b) --!
+---
+-- level text
+local function f(name: string)
+	error("No such setting:", name) --!
+end
+f("x")
+---
+-- level traceback
+error("No such setting:", debug.traceback()) --!
+---
+-- fireclient
+local e = Instance.new("RemoteEvent")
+game:GetService("Players").PlayerAdded:Connect(function(player)
+	e:FireClient(player.Name, 1) --!
+	e:FireClient(player, 1)
+end)
+---
+-- fine methods
+local part = Instance.new("Part")
+part:SetAttribute("a", nil)
+part:SetAttribute("a", { 1 } and 5)
+print(part:FindFirstChild("5"), workspace:WaitForChild("x", 5), workspace:WaitForChild("x", nil))
+print(part:IsDescendantOf(workspace), part:IsDescendantOf(nil))
+workspace:Raycast(part.Position, Vector3.new(0, -5, 0), RaycastParams.new())
+workspace:Raycast(part.Position, part.CFrame.LookVector * 5)
+game:GetService("TweenService"):Create(part, TweenInfo.new(1), { Transparency = 1 }):Play()
+game:GetService("Debris"):AddItem(part, 5)
+game:GetService("RunService"):BindToRenderStep("x", Enum.RenderPriority.Camera.Value + 1, function() end)
+game:GetService("UserService"):GetUserInfosByUserIdsAsync({ 1 })
+part:PivotTo(CFrame.new())
+error("x", 2)
+---
+-- a list of users
+game:GetService("UserService"):GetUserInfosByUserIdsAsync(5) --!
+---
+-- pivot
+workspace:PivotTo(Vector3.new()) --!

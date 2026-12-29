@@ -194,6 +194,8 @@ impl Paths {
         let mut order: Vec<(Change, Given)> = all.changes.into_iter().zip(code.given).collect();
         order.sort_by_key(|(change, _)| change.end);
         (all.changes, code.given) = order.into_iter().unzip();
+        // A function in the head of a loop has its loops first.
+        all.loops.sort_by_key(|one| one.start);
         all.lasts = vec![0; ast.locals.len()];
         for change in &all.changes {
             all.lasts[change.variable as usize] = change.end;
@@ -213,6 +215,16 @@ impl Paths {
     pub fn ways_of(&self, function: u32) -> &[Way] {
         let (first, last) = self.functions[function as usize].ways;
         &self.ways[(first as usize).min(self.ways.len())..(last as usize).min(self.ways.len())]
+    }
+
+    /// The number of the first one of them.
+    pub fn first_way_of(&self, function: u32) -> usize {
+        self.functions[function as usize].ways.0 as usize
+    }
+
+    /// The loop of a function whose rounds begin with this spot.
+    pub fn loop_from(&self, spot: u32, function: u32) -> Option<&Loop> {
+        self.loops_of(function).find(|one| one.first == spot)
     }
 
     /// The ways of a function with their numbers.

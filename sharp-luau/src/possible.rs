@@ -453,7 +453,12 @@ impl Shape {
         let mut there = self.fields.iter().filter(|(_, value)| value.can(!NILS)).map(|(key, _)| key.value());
         let places = self.list.as_ref().map(|list| Value::range(Range { lo: list.lo, hi: list.hi, nan: false }));
         let first = places.or_else(|| there.next()).unwrap_or(Value::NONE);
-        Some(there.fold(first, |all, key| all.join(&key, &mut Vec::new())))
+        let mut all = first;
+        for key in there {
+            // Once there are too many of a kind, one more name says nothing new.
+            all = if all.what == What::Open && all.can(key.kinds) { all } else { all.join(&key, &mut Vec::new()) };
+        }
+        Some(all)
     }
 }
 

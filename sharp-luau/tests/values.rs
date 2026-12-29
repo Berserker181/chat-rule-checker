@@ -132,7 +132,7 @@ fn is_a_tells_the_class() {
 fn loops_come_to_an_end() {
     holds(&[
         "local n = 0\nwhile f() do\n\tn += 1\nend\nprint(n) --> at least 0",
-        "local n = 0\nwhile n < 10 do\n\tprint(n) --> at least 0 and below 10\n\tn += 1\nend\nprint(n) --> at least 10 and below 11",
+        "local n = 0\nwhile n < 10 do\n\tprint(n) --> at least 0 and below 10\n\tn += 1\nend\nprint(n) --> 10",
         "local n = 0\nwhile f() do\n\tif g() then n += 1 else n -= 1 end\nend\nprint(n) --> a number",
         "local t = 'x'\nwhile f() do\n\tt = t .. 'x'\nend\nprint(t) --> text",
         "for i = 1, 5 do\n\tprint(i) --> between 1 and 5\nend",

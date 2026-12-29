@@ -29,20 +29,24 @@ use crate::room::{
 use crate::told::{tells, Fact};
 
 mod results;
+mod rounds;
 mod shared;
+mod sorted;
 
 pub(crate) use results::Returns;
 use results::{both, follow_links, join_links, unlink, Case, Leaves, Link, Touched};
+use rounds::{Copies, Effort, Ends, Head, ALL_ROUNDS};
 use shared::Shared;
+use sorted::Sorted;
 
 /// What is known at one place.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Known {
     /// The variables that can't be anything, in the order of their numbers.
-    variables: Vec<(u32, Value)>,
+    variables: Sorted<Value, 4>,
     /// The last table that was made at each place, if everybody who has it is known. Every other table that comes from
     /// the same place is [`What::Open`].
-    tables: Vec<(u32, Rc<Shape>)>,
+    tables: Sorted<Kept, 9>,
     /// Which variables got their values together.
     links: Vec<Link>,
     /// One bit for each parameter whose table others may have by now.
@@ -55,34 +59,39 @@ struct Known {
 
 type State = Rc<Known>;
 
+/// A table that is quick to compare, because most of the time it is the very same one.
+#[derive(Clone, Debug)]
+struct Kept(Rc<Shape>);
+
+impl PartialEq for Kept {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+
 impl Known {
     fn get(&self, variable: u32) -> Option<&Value> {
-        self.variables.binary_search_by_key(&variable, |(id, _)| *id).ok().map(|at| &self.variables[at].1)
+        self.variables.get(variable)
     }
     fn table(&self, site: u32) -> Option<&Rc<Shape>> {
-        self.tables.binary_search_by_key(&site, |(id, _)| *id).ok().map(|at| &self.tables[at].1)
+        self.tables.get(site).map(|kept| &kept.0)
     }
     fn put(&mut self, site: u32, shape: Rc<Shape>) {
-        match self.tables.binary_search_by_key(&site, |(id, _)| *id) {
-            Ok(at) => self.tables[at].1 = shape,
-            Err(at) => self.tables.insert(at, (site, shape)),
-        }
+        self.tables.put(site, Kept(shape));
     }
-    /// From here on, nobody knows what is in this table, nor in those that it leads to.
-    fn leak(&mut self, site: u32) {
-        let mut sites = vec![site];
+    /// From here on, nobody knows what is in these tables, nor in those that they lead to.
+    fn leak(&mut self, mut sites: Vec<u32>) {
+        let mut gone = HashSet::new();
         while let Some(site) = sites.pop() {
             if let Some(param) = param_of(site) {
                 self.gone |= 1 << param;
             }
-            let Ok(at) = self.tables.binary_search_by_key(&site, |(id, _)| *id) else { continue };
-            let (_, shape) = self.tables.remove(at);
+            let Some(Kept(shape)) = self.tables.remove(site) else { continue };
             sites.extend(shape.values().filter_map(Value::site));
-            self.each(&mut |value| {
-                if value.site() == Some(site) {
-                    value.what = What::Open;
-                }
-            });
+            gone.insert(site);
+        }
+        if !gone.is_empty() {
+            self.forget(&gone);
         }
     }
     fn leads_to(&self, site: u32) -> bool {
@@ -91,23 +100,58 @@ impl Known {
     }
     fn is_in_table(&self, site: u32) -> bool {
         let is_it = |value: &Value| value.site() == Some(site);
-        self.tables.iter().any(|(_, shape)| shape.values().any(is_it))
+        self.tables.iter().any(|(_, Kept(shape))| shape.values().any(is_it))
     }
     /// Whether it is in a table, but not twice.
     fn is_in_one_table(&self, site: u32) -> bool {
-        let places = self.tables.iter().flat_map(|(_, shape)| shape.values());
+        let places = self.tables.iter().flat_map(|(_, Kept(shape))| shape.values());
         places.filter(|value| value.site() == Some(site)).take(2).count() == 1
     }
-    fn each(&mut self, change: &mut dyn FnMut(&mut Value)) {
-        self.variables.iter_mut().for_each(|(_, value)| change(value));
-        for (_, shape) in &mut self.tables {
-            let has_site = shape.fields.iter().any(|(_, value)| value.site().is_some()) || shape.rest.site().is_some();
-            if has_site {
+    /// A table gets another number.
+    fn rename(&mut self, site: u32, new: u32) {
+        let Some(kept) = self.tables.remove(site) else { return };
+        self.tables.put(new, kept);
+        let is_it = |value: &Value| value.site() == Some(site);
+        let change = |value: &mut Value| {
+            if is_it(value) {
+                value.what = What::Site(new);
+            }
+        };
+        self.variables.change(is_it, change);
+        self.tables.change(
+            |Kept(shape)| shape.values().any(is_it),
+            |Kept(shape)| {
                 let shape = Rc::make_mut(shape);
                 shape.fields.iter_mut().for_each(|(_, value)| change(value));
                 change(&mut shape.rest);
+            },
+        );
+    }
+    /// Whoever has one of these tables has any table now.
+    fn forget(&mut self, sites: &HashSet<u32>) {
+        let is_it = |value: &Value| value.site().is_some_and(|site| sites.contains(&site));
+        let change = |value: &mut Value| {
+            if is_it(value) {
+                value.what = What::Open;
             }
-        }
+        };
+        self.variables.change(is_it, change);
+        self.tables.change(
+            |Kept(shape)| shape.fields.iter().any(|(_, value)| is_it(value)) || is_it(&shape.rest),
+            |Kept(shape)| {
+                let shape = Rc::make_mut(shape);
+                shape.fields.iter_mut().for_each(|(_, value)| change(value));
+                change(&mut shape.rest);
+            },
+        );
+    }
+}
+
+/// What a loop goes through: `list` in "for _, item in pairs(list) do".
+fn looped_list(expr: &Expr) -> &Expr {
+    match &expr.kind {
+        ExprKind::Call(call) if call.method.is_none() && call.args.len() == 1 => &call.args[0],
+        _ => expr,
     }
 }
 
@@ -127,6 +171,25 @@ fn alone(shape: &Rc<Shape>) -> Rc<Shape> {
     }
     let fields = shape.fields.iter().map(|(key, value)| (key.clone(), outside(value.clone())));
     Shape { fields: fields.collect(), rest: outside(shape.rest.clone()), ..(**shape).clone() }.into()
+}
+
+/// A table as a function sees it that never changes what is in the tables in it.
+fn frozen(shape: &Rc<Shape>, state: &State, seen: &mut Vec<u32>) -> Rc<Shape> {
+    if !shape.values().any(|value| value.can(TABLE)) {
+        return shape.clone();
+    }
+    let mut one = |value: &Value| {
+        let inner = value.site().filter(|site| seen.len() < FIELDS && !seen.contains(site));
+        match inner.and_then(|site| Some((site, state.table(site)?))) {
+            Some((site, inner)) => {
+                seen.push(site);
+                Value { what: What::Fresh(frozen(inner, state, seen)), ..value.clone() }
+            }
+            None => outside(value.clone()),
+        }
+    };
+    let fields = shape.fields.iter().map(|(key, value)| (key.clone(), one(value))).collect();
+    Shape { fields, rest: outside(shape.rest.clone()), ..(**shape).clone() }.into()
 }
 
 /// The same as [`alone`], but a table in it that nothing else in this state leads to comes along, down to this depth.
@@ -155,19 +218,18 @@ fn param_of(site: u32) -> Option<u32> {
 }
 
 fn set(state: &mut State, variable: u32, value: Value) {
-    match (state.variables.binary_search_by_key(&variable, |(id, _)| *id), value.is_any()) {
-        (Ok(at), true) => _ = Rc::make_mut(state).variables.remove(at),
-        (Ok(at), false) if state.variables[at].1 != value => Rc::make_mut(state).variables[at].1 = value,
-        (Err(at), false) => Rc::make_mut(state).variables.insert(at, (variable, value)),
-        _ => {}
+    match (state.get(variable), value.is_any()) {
+        (Some(_), true) => _ = Rc::make_mut(state).variables.remove(variable),
+        (Some(before), false) if *before == value => {}
+        (_, false) => Rc::make_mut(state).variables.put(variable, value),
+        (None, true) => {}
     }
 }
 
 fn leak(state: &mut State, sites: &mut Vec<u32>) {
-    for site in sites.drain(..) {
-        if state.table(site).is_some() {
-            Rc::make_mut(state).leak(site);
-        }
+    sites.retain(|site| state.table(*site).is_some());
+    if !sites.is_empty() {
+        Rc::make_mut(state).leak(std::mem::take(sites));
     }
 }
 
@@ -181,43 +243,35 @@ fn join(one: &State, other: &State, wide: bool) -> State {
         (false, true) => return one.clone(),
         _ => {}
     }
+    // The way that isn't taken as the switches of the other scripts are now says nothing about what comes after it.
+    match (one.is_doubtful, other.is_doubtful) {
+        (true, false) => return other.clone(),
+        (false, true) => return one.clone(),
+        _ => {}
+    }
     let mut lost = Vec::new();
     let mut both = Known {
-        is_doubtful: one.is_doubtful && other.is_doubtful,
+        is_doubtful: one.is_doubtful,
         gone: one.gone | other.gone,
         is_waiting: one.is_waiting,
         ..Known::default()
     };
-    both.variables.reserve(one.variables.len().min(other.variables.len()));
-    let mut others = other.variables.iter().peekable();
-    let forgotten = |value: &Value, lost: &mut Vec<u32>| lost.extend(value.site());
-    for (id, value) in &one.variables {
-        while let Some((_, value)) = others.next_if(|(other, _)| other < id) {
-            forgotten(value, &mut lost);
-        }
-        let Some((_, next)) = others.next_if(|(other, _)| other == id) else {
-            forgotten(value, &mut lost);
-            continue;
+    both.variables = one.variables.join(&other.variables, |a, b| {
+        let (Some(a), Some(b)) = (a, b) else {
+            lost.extend(a.or(b).and_then(Value::site));
+            return None;
         };
-        let value = if wide { value.widen(next, &mut lost) } else { value.join(next, &mut lost) };
-        if !value.is_any() {
-            both.variables.push((*id, value));
-        }
-    }
-    others.for_each(|(_, value)| forgotten(value, &mut lost));
+        Some(if wide { a.widen(b, &mut lost) } else { a.join(b, &mut lost) }).filter(|value| !value.is_any())
+    });
     // Where a table wasn't made yet, nothing leads to it.
-    for (site, shape) in &one.tables {
-        let shape = match other.table(*site) {
-            Some(next) if Rc::ptr_eq(shape, next) => shape.clone(),
-            Some(next) if wide => shape.widen(next, &mut lost).into(),
-            Some(next) => shape.join(next, &mut lost).into(),
-            None => shape.clone(),
-        };
-        both.tables.push((*site, shape));
-    }
-    for (site, shape) in other.tables.iter().filter(|(site, _)| one.table(*site).is_none()) {
-        both.put(*site, shape.clone());
-    }
+    both.tables = one.tables.join(&other.tables, |a, b| {
+        Some(match (a, b) {
+            (Some(Kept(a)), Some(Kept(b))) if !Rc::ptr_eq(a, b) => {
+                Kept(if wide { a.widen(b, &mut lost) } else { a.join(b, &mut lost) }.into())
+            }
+            (a, b) => a.or(b)?.clone(),
+        })
+    });
     both.links = join_links(&one.links, &other.links);
     let mut both = Rc::new(both);
     leak(&mut both, &mut lost);
@@ -275,6 +329,10 @@ pub struct Flow {
     always: Vec<Value>,
     /// The variables that can have something from another script.
     borrowed: Vec<bool>,
+    /// The built-in names that the script gives something else.
+    replaced: HashSet<Box<str>>,
+    /// What a variable is after each of [`Paths::changes`], if it can't be anything.
+    changes: Vec<(u32, Value)>,
     /// Which kinds the results of each function have.
     results: Vec<[Kinds; RESULTS]>,
     /// All that they are.
@@ -349,6 +407,7 @@ impl Flow {
         let (mut failures, mut worked_out) = (Vec::new(), HashSet::new());
         let mut reached = vec![false; paths.spots.len()];
         let mut open = vec![false; paths.ways.len()];
+        let mut changes = Vec::new();
         let (mut reads, mut fields, mut gives) = (HashMap::new(), HashMap::new(), HashMap::new());
         for (function, found) in (0..).zip(done) {
             let Some(found) = found else { continue };
@@ -360,6 +419,7 @@ impl Flow {
             reads.extend(found.reads);
             fields.extend(found.fields);
             gives.extend(found.gives);
+            changes.extend(found.changes);
             failures.extend(found.failures);
             worked_out.extend(found.worked_out);
         }
@@ -375,6 +435,7 @@ impl Flow {
         let reached_by_form = paths.reached.clone();
         let (fixed, callee, help) = (walk.written.clone(), walk.acts.callee.as_slice().into(), walk.help.clone());
         let borrowed = walk.borrowed.clone();
+        let replaced = walk.acts.replaced.iter().map(|name| (*name).into()).collect();
         let always = if help.imports.is_some() { walk.fixed.clone() } else { Vec::new() };
         // A function that never comes back gives nothing, and what comes after it stays in the picture.
         let kinds = |value: &Value| if value.is_none() { ANY } else { value.clone().given().kinds };
@@ -394,6 +455,8 @@ impl Flow {
             gives,
             always,
             borrowed,
+            replaced,
+            changes,
             results,
             returns,
             help,
@@ -403,9 +466,8 @@ impl Flow {
     /// The same with everything that is only needed to explain a value. Nobody needs that for most scripts.
     pub(crate) fn details<'t>(&self, ast: &'t Ast) -> Details<'t> {
         let (paths, code) = Paths::with_code(ast);
-        let mut walk = Walk::new(ast, &paths, code, Calc::default(), self.help.clone());
-        walk.is_detailed = true;
-        let changes = walk.all().into_iter().flatten().flat_map(|found| found.changes).collect();
+        let walk = Walk::new(ast, &paths, code, Calc::default(), self.help.clone());
+        let changes = self.changes.iter().cloned().collect();
         let Walk { code: Code { given, said, returns, .. }, acts, .. } = walk;
         Details { changes, given, said, returns, callee: acts.callee, handed: acts.handed, direct: acts.direct }
     }
@@ -433,6 +495,18 @@ impl Flow {
     /// What a module gives here.
     pub(crate) fn gives(&self, expr: &Expr) -> Option<&Value> {
         self.gives.get(&expr.span)
+    }
+
+    /// Whether this is one of Luau's own functions, such as `print` or `math.floor`.
+    pub(crate) fn is_builtin_function(&self, expr: &Expr) -> bool {
+        match &expr.ungrouped().kind {
+            ExprKind::Global(name) => GLOBAL_FUNCTIONS.contains(&&**name) && !self.replaced.contains(&**name),
+            ExprKind::Field(object, name, _) => match &object.kind {
+                ExprKind::Global(library) => !self.replaced.contains(&**library) && is_library_function(library, name),
+                _ => false,
+            },
+            _ => false,
+        }
     }
 
     /// What a variable can be at any time, if it can't be anything.
@@ -545,10 +619,21 @@ impl Flow {
 }
 
 /// They are there in every script.
-const GLOBAL_FUNCTIONS: [&str; 16] = [
+pub(crate) const GLOBAL_FUNCTIONS: [&str; 16] = [
     "print", "warn", "error", "assert", "pcall", "xpcall", "type", "typeof", "tostring", "tonumber", "pairs", "ipairs",
     "next", "select", "unpack", "require",
 ];
+
+/// Whether Luau has a function in one of its libraries with this name.
+pub(crate) fn is_library_function(library: &str, name: &str) -> bool {
+    // The other ones are Roblox's own types.
+    library.starts_with(|first: char| first.is_ascii_lowercase())
+        && !matches!(name, "pi" | "huge" | "e" | "tau" | "phi" | "sqrt2" | "nan" | "charpattern" | "zero" | "one")
+        && api().libraries.get(library).is_some_and(|members| members.contains_key(name))
+}
+
+/// The fields that a function reads, or nothing if it can read any.
+type Names<'t> = Option<Rc<[&'t str]>>;
 
 /// What explains the values.
 pub(crate) struct Details<'t> {
@@ -633,6 +718,8 @@ struct Walk<'t, 'p> {
     /// The functions of the script. Only made when one of them may run.
     functions: OnceCell<Functions<'t>>,
     pieces: RefCell<HashMap<FunctionId, Option<Rc<Piece<'t>>>>>,
+    /// What each of them reads of a table around it. A big one that is called often takes long to look at.
+    fields_of: RefCell<HashMap<(FunctionId, LocalId), Names<'t>>>,
     /// A function could run, if somebody knew what it does.
     wants_functions: Cell<bool>,
     /// The variables that can have something from another script.
@@ -660,6 +747,14 @@ struct Walk<'t, 'p> {
     known: RefCell<HashMap<FunctionId, Vec<Within>>>,
     /// How many more spots may be looked at this way.
     patience: Cell<usize>,
+    /// What the variables of a loop have in the round that is looked at now, by the numbers of the changes.
+    rounds: RefCell<HashMap<usize, Value>>,
+    /// A loop is looked at round by round.
+    is_in_round: Cell<bool>,
+    /// How much more may be done for that, in all functions together.
+    effort: Cell<usize>,
+    /// The tables of earlier rounds: see [`Self::make_room`].
+    copies: RefCell<Copies>,
 }
 
 /// A function that was looked at with certain arguments.
@@ -708,6 +803,7 @@ impl<'t, 'p> Walk<'t, 'p> {
             help,
             functions: OnceCell::new(),
             pieces: RefCell::default(),
+            fields_of: RefCell::default(),
             wants_functions: Cell::new(false),
             asks: RefCell::default(),
             borrowed: Vec::new(),
@@ -721,6 +817,10 @@ impl<'t, 'p> Walk<'t, 'p> {
             gave: RefCell::default(),
             within: RefCell::default(),
             known: RefCell::default(),
+            rounds: RefCell::default(),
+            is_in_round: Cell::default(),
+            effort: Cell::new(ALL_ROUNDS),
+            copies: RefCell::default(),
             patience: Cell::new(ast.parents.len() * PATIENT + 500),
         };
         let mut in_place = vec![false; ast.parents.len()];
@@ -743,6 +843,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         self.gave.take();
         self.known.take();
         self.patience.set(self.ast.parents.len() * PATIENT + 500);
+        self.effort.set(ALL_ROUNDS);
         self.look();
     }
 
@@ -785,9 +886,31 @@ impl<'t, 'p> Walk<'t, 'p> {
                 given.extend(self.acts.params[*function].iter().copied().zip(&call.args));
             }
         });
+        // What a condition decides about: "if Config.Debug then mode = 'slow' end" makes "mode" depend on the switch too.
+        let mut decides: Vec<(&Expr, Vec<&Block>)> = Vec::new();
+        self.ast.main.body.each_stat(&mut |stat| match &stat.kind {
+            StatKind::If { arms, otherwise } => {
+                let blocks: Vec<&Block> = arms.iter().map(|(_, body)| body).chain(otherwise).collect();
+                decides.extend(arms.iter().map(|(cond, _)| (cond, blocks.clone())));
+            }
+            StatKind::While { cond, body } | StatKind::Repeat { cond, body } => decides.push((cond, vec![body])),
+            _ => {}
+        });
+        let mut is_seen = vec![false; functions.len()];
         let mut is_new = true;
         while is_new {
             is_new = false;
+            decides.retain(|(cond, blocks)| {
+                let is_open = !self.is_borrowed(cond, &returns);
+                if !is_open {
+                    let mut changed = HashSet::new();
+                    blocks.iter().for_each(|block| self.changed_in(block, &functions, &mut changed, &mut is_seen));
+                    for id in changed {
+                        is_new |= !std::mem::replace(&mut self.borrowed[id], true);
+                    }
+                }
+                is_open
+            });
             for (id, value) in &given {
                 if !self.borrowed[*id] && self.is_borrowed(value, &returns) {
                     self.borrowed[*id] = true;
@@ -801,6 +924,39 @@ impl<'t, 'p> Walk<'t, 'p> {
             }
         }
         self.borrowed_tests = self.code.said.iter().map(|cond| self.is_borrowed(cond, &returns)).collect();
+    }
+
+    /// The variables that this code gives something else, or whose tables it can change. The functions that were seen
+    /// aren't looked at again.
+    fn changed_in(
+        &self,
+        body: &Block,
+        functions: &[Option<&Function>],
+        changed: &mut HashSet<LocalId>,
+        is_seen: &mut [bool],
+    ) {
+        body.each_stat(&mut |stat| match &stat.kind {
+            StatKind::Assign { targets, .. } => changed.extend(targets.iter().filter_map(root_of)),
+            StatKind::Compound { target, .. } => changed.extend(root_of(target)),
+            _ => {}
+        });
+        let mut next = Vec::new();
+        body.each_expr(&mut |expr| {
+            let ExprKind::Call(call) = &expr.kind else { return };
+            // "print" changes nothing.
+            if !matches!(&call.func.kind, ExprKind::Global(name) if GLOBAL_FUNCTIONS.contains(&&**name)) {
+                changed.extend(call.args.iter().filter_map(root_of));
+            }
+            changed.extend(call.method.as_ref().and_then(|_| root_of(&call.func)));
+            next.extend(self.acts.callees(call).iter().copied());
+        });
+        for function in next {
+            if !std::mem::replace(&mut is_seen[function], true) {
+                if let Some(function) = functions[function] {
+                    self.changed_in(&function.body, functions, changed, is_seen);
+                }
+            }
+        }
     }
 
     fn is_borrowed_name(&self, expr: &Expr) -> bool {
@@ -1064,17 +1220,15 @@ impl<'t, 'p> Walk<'t, 'p> {
         let route = &self.paths.functions[number as usize];
         let id = route.id as usize;
         self.current.set(id);
+        self.is_in_round.set(false);
         self.touched.replace(vec![Touched::default(); self.acts.params[id].len().min(PARAMS)]);
         // The loops that never end, by the spot after them.
         let mut endless = HashSet::new();
         let mut ends = self.ends_of(number, &endless);
         for _ in 0..ROUNDS {
             let Some(known) = &ends else { break };
-            let end_at = |spot: u32| known[(spot - route.first) as usize].as_ref();
-            let is_open = |way: usize| {
-                let way = &self.paths.ways[way];
-                end_at(way.from).is_some_and(|end| self.answer(end, way.when(), id).is_some())
-            };
+            let end_at = |spot: u32| known.at[(spot - route.first) as usize].as_ref();
+            let is_open = |way: usize| self.after(way, known, route.first, id).is_some();
             let loops = self.paths.loops_of(number).filter(|one| {
                 end_at(one.first).is_some() && end_at(one.last).is_none() && !self.paths.ways_out(one).any(is_open)
             });
@@ -1117,53 +1271,93 @@ impl<'t, 'p> Walk<'t, 'p> {
     }
 
     /// For each spot of a function, what is known at its end, if a run comes to it.
-    fn ends_of(&self, number: u32, endless: &HashSet<u32>) -> Option<Vec<Option<State>>> {
+    fn ends_of(&self, number: u32, endless: &HashSet<u32>) -> Option<Ends> {
         let route = &self.paths.functions[number as usize];
-        let mut ends: Vec<Option<State>> = vec![None; (route.last - route.first) as usize];
+        let mut ends = Ends { at: vec![None; (route.last - route.first) as usize], ..Ends::default() };
         let variables = self.owned[route.id as usize] as usize + self.shared.of(route.id as usize).len();
-        if variables * ends.len() > MOST {
+        if variables * ends.at.len() > MOST {
             return None;
         }
-        let mut heads: HashMap<u32, State> = HashMap::new();
+        let mut heads: HashMap<u32, Head> = HashMap::new();
         for way in self.paths.ways_of(number).iter().filter(|way| way.is_back()) {
-            heads.insert(way.to, State::default());
+            heads.insert(way.to, Head::default());
         }
         for round in 0..ROUNDS {
-            let mut is_done = true;
-            let mut next = 0;
-            for spot in route.first..route.last {
-                let mut state = self.begin(number, spot, &mut next, &ends, endless);
-                if let (Some(state), Some(before)) = (&mut state, heads.get_mut(&spot)) {
-                    if round > PATIENCE {
-                        *state = join(before, state, true);
-                    }
-                    *before = state.clone();
-                }
-                if let Some(state) = &mut state {
-                    self.go(number, spot, state, &mut None);
-                }
-                let end = &mut ends[(spot - route.first) as usize];
-                is_done = is_done && *end == state;
-                *end = state;
-            }
-            if heads.is_empty() || is_done && round <= PATIENCE {
+            let is_done = self.go_through(number, &mut ends, endless, &mut heads, Some(round));
+            // Those that were looked at round by round are done.
+            if heads.values().all(|head| head.is_done) || is_done && round <= PATIENCE {
                 return Some(ends);
             }
             if is_done {
                 // The limits may have gone too far. Whatever follows from something that is certain is certain too, so
                 // one more round brings back those that the loop has itself.
-                let mut next = 0;
-                for spot in route.first..route.last {
-                    let mut state = self.begin(number, spot, &mut next, &ends, endless);
-                    if let Some(state) = &mut state {
-                        self.go(number, spot, state, &mut None);
-                    }
-                    ends[(spot - route.first) as usize] = state;
-                }
+                self.go_through(number, &mut ends, endless, &mut heads, None);
                 return Some(ends);
             }
         }
         None
+    }
+
+    /// Goes through all spots of a function once. Tells whether nothing is different from the time before.
+    fn go_through(
+        &self,
+        number: u32,
+        ends: &mut Ends,
+        endless: &HashSet<u32>,
+        heads: &mut HashMap<u32, Head>,
+        round: Option<usize>,
+    ) -> bool {
+        let route = &self.paths.functions[number as usize];
+        let mut is_done = true;
+        let mut next = 0;
+        let mut effort = Effort::default();
+        let mut spot = route.first;
+        while spot < route.last {
+            let since = next;
+            let one = heads.get(&spot).filter(|head| !head.is_open).and_then(|_| self.paths.loop_from(spot, number));
+            if let Some(one) = one {
+                let entry = self.begin(number, spot, &mut next, ends, endless, false);
+                let inside = (one.first - route.first) as usize..(one.last - route.first) as usize;
+                let before = ends.at[inside.clone()].to_vec();
+                let is_done_here = match entry {
+                    // No run comes here so far.
+                    None => true,
+                    Some(entry) => self.try_unroll(number, one, entry, ends, &mut effort),
+                };
+                if is_done_here {
+                    heads.iter_mut().filter(|(at, _)| (one.first..one.last).contains(at)).for_each(|(_, head)| {
+                        head.is_done = true;
+                    });
+                    is_done = is_done && before == ends.at[inside];
+                    spot = one.last;
+                    next = self.paths.ways_of(number).partition_point(|way| way.to < spot);
+                    continue;
+                }
+                for way in self.paths.ways_out(one) {
+                    ends.exits.remove(&way);
+                }
+                heads.iter_mut().filter(|(at, _)| (one.first..one.last).contains(at)).for_each(|(_, head)| {
+                    head.is_done = false;
+                });
+                heads.get_mut(&spot).expect("it is there").is_open = true;
+                next = since;
+            }
+            let mut state = self.begin(number, spot, &mut next, ends, endless, true);
+            if let (Some(state), Some(head), Some(round)) = (&mut state, heads.get_mut(&spot), round) {
+                if round > PATIENCE {
+                    *state = join(&head.before, state, true);
+                }
+                head.before = state.clone();
+            }
+            if let Some(state) = &mut state {
+                self.go(number, spot, state, &mut None);
+            }
+            let end = &mut ends.at[(spot - route.first) as usize];
+            is_done = is_done && *end == state;
+            *end = state;
+            spot += 1;
+        }
+        is_done
     }
 
     /// What a function knows when it begins.
@@ -1186,7 +1380,8 @@ impl<'t, 'p> Walk<'t, 'p> {
                 let mut value = value.clone();
                 if let What::Fresh(shape) = &value.what {
                     let site = GIVEN | at as u32;
-                    Rc::make_mut(&mut state).put(site, alone(shape));
+                    let shape = self.land_param(shape, site, &mut 0, &mut state);
+                    Rc::make_mut(&mut state).put(site, shape);
                     value.what = What::Site(site);
                 }
                 set(&mut state, *param as u32, value);
@@ -1198,24 +1393,26 @@ impl<'t, 'p> Walk<'t, 'p> {
         state
     }
 
-    /// What is known where a spot begins, from all that leads to it. `next` is the first way that wasn't looked at yet.
+    /// What is known where a spot begins, from all that leads to it, or only from what comes before a loop. `next` is
+    /// the first way that wasn't looked at yet.
     fn begin(
         &self,
         number: u32,
         spot: u32,
         next: &mut usize,
-        ends: &[Option<State>],
+        ends: &Ends,
         endless: &HashSet<u32>,
+        with_back: bool,
     ) -> Option<State> {
         let route = &self.paths.functions[number as usize];
         let mut state = (spot == route.first).then(|| self.start(number));
         while let Some(way) = self.paths.ways_of(number).get(*next).filter(|way| way.to == spot) {
+            let one = self.paths.first_way_of(number) + *next;
             *next += 1;
-            if way.is_past() && !endless.contains(&spot) {
+            if way.is_past() && !endless.contains(&spot) || way.is_back() && !with_back {
                 continue;
             }
-            let end = ends[(way.from - route.first) as usize].as_ref();
-            let after = end.and_then(|end| self.answer(end, way.when(), route.id as usize));
+            let after = self.after(one, ends, route.first, route.id as usize);
             state = match (state, after) {
                 (Some(before), Some(after)) => Some(join(&before, &after, false)),
                 (state, after) => state.or(after),
@@ -1225,7 +1422,8 @@ impl<'t, 'p> Walk<'t, 'p> {
     }
 
     /// Once nothing changes any more, notes what is certain.
-    fn write_down(&self, number: u32, ends: &[Option<State>], endless: &HashSet<u32>) -> Found {
+    fn write_down(&self, number: u32, known: &Ends, endless: &HashSet<u32>) -> Found {
+        let ends = &known.at;
         let route = &self.paths.functions[number as usize];
         let id = route.id as usize;
         let mut found = Found { reached: ends.iter().map(Option::is_some).collect(), ..Found::default() };
@@ -1239,9 +1437,8 @@ impl<'t, 'p> Walk<'t, 'p> {
             let more = self.leaves(id, values, state);
             leaves = Some(leaves.as_ref().map_or_else(|| more.clone(), |leaves| leaves.with(&more, false)));
         };
-        for way in self.paths.ways_of(number) {
-            let end = ends[(way.from - route.first) as usize].as_ref();
-            let is_open = end.is_some_and(|end| self.answer(end, way.when(), id).is_some());
+        for (one, way) in self.paths.numbered_ways(number) {
+            let is_open = self.after(one, known, route.first, id).is_some();
             found.open.push(is_open && (!way.is_past() || endless.contains(&way.to)));
         }
         let first = self.code.returns.partition_point(|(spot, _)| *spot < route.first);
@@ -1266,7 +1463,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         }
         let mut next = 0;
         for spot in route.first..route.last {
-            if let Some(mut state) = self.begin(number, spot, &mut next, ends, endless) {
+            if let Some(mut state) = self.begin(number, spot, &mut next, known, endless, true) {
                 self.go(number, spot, &mut state, &mut Some(&mut found));
             }
         }
@@ -1275,6 +1472,7 @@ impl<'t, 'p> Walk<'t, 'p> {
 
     fn returned(&self, values: &[Expr], state: &State) -> Returns {
         let mut lost = Vec::new();
+        let state = &self.with_later(values.last().map_or(0, |value| value.span.end), state);
         // "return load()" gives everything on.
         if let [Expr { kind: ExprKind::Call(call), .. }] = values {
             if self.worked_out(call, 0, state).is_none() {
@@ -1318,6 +1516,35 @@ impl<'t, 'p> Walk<'t, 'p> {
         Returns::one(first, rest)
     }
 
+    /// A function that comes back can leave others behind that change its tables later.
+    fn with_later(&self, at: u32, state: &State) -> State {
+        let mut state = state.clone();
+        let current = self.current.get();
+        for (id, change) in &self.acts.later {
+            if self.ast.locals[*id].home != current || self.acts.late.get(id).is_none_or(|first| *first > at) {
+                continue;
+            }
+            let Some(site) = state.get(*id as u32).and_then(Value::site) else { continue };
+            let Some(shape) = state.table(site) else { continue };
+            let mut shape = shape.clone();
+            let mut lost = Vec::new();
+            match change {
+                Some(Some(key)) if shape.fields.len() < FIELDS => {
+                    lost.extend(shape.field(key).site());
+                    Rc::make_mut(&mut shape).set(key.clone(), Value::ALL);
+                }
+                Some(None) => Rc::make_mut(&mut shape).weaken(ANY, &Value::ALL, &mut lost),
+                _ => {
+                    leak(&mut state, &mut vec![site]);
+                    continue;
+                }
+            }
+            Rc::make_mut(&mut state).put(site, shape);
+            leak(&mut state, &mut lost);
+        }
+        state
+    }
+
     /// What a function leaves behind when it returns these values.
     fn leaves(&self, function: FunctionId, values: &[Expr], state: &State) -> Leaves {
         let shared = self.shared.of(function);
@@ -1328,7 +1555,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         if !touched.is_empty() {
             let mut sites = HashSet::new();
             values.iter().for_each(|value| self.reach(value, state, &mut sites));
-            for (_, shape) in &state.tables {
+            for (_, Kept(shape)) in state.tables.iter() {
                 sites.extend(shape.values().filter_map(Value::site));
             }
             sites.into_iter().filter_map(param_of).for_each(|param| gone |= 1 << param);
@@ -1359,6 +1586,10 @@ impl<'t, 'p> Walk<'t, 'p> {
         if let What::Fresh(shape) = &value.what {
             // A function that puts what it gives itself into a table would never come to an end.
             value.what = What::Fresh(with_inner(shape, state, INNER));
+            return value;
+        }
+        if let What::Fixed(_) = &value.what {
+            // Nobody ever changes this one.
             return value;
         }
         outside(value)
@@ -1641,7 +1872,7 @@ impl<'t, 'p> Walk<'t, 'p> {
                     }
                 }
             }
-            if let Some(found) = found.as_mut().filter(|_| self.is_detailed) {
+            if let Some(found) = found {
                 for (number, one) in changes.iter().enumerate().skip(change).take(together) {
                     let value = self.get(state, one.variable);
                     if !value.is_any() {
@@ -1667,8 +1898,23 @@ impl<'t, 'p> Walk<'t, 'p> {
         for (at, number) in numbers.clone().enumerate() {
             self.steps.tick();
             let (change, given) = (&self.paths.changes[number], self.code.given[number]);
+            let now = self.rounds.borrow_mut().remove(&number);
+            if let (None, 0, Given::Looped(Some(list), _)) = (&now, at, given) {
+                // Nobody knows which part of the list the variables have.
+                let list = self.value(looped_list(list), state, &mut lost);
+                if let Some(shape) = list.site().and_then(|site| state.table(site)) {
+                    lost.extend(shape.values().filter_map(Value::site));
+                }
+            }
             let value = if !self.shared.is_tracked(self.ast, change.variable, function) {
                 Value::ALL
+            } else if let Some(now) = now {
+                if self.acts.is_followed(change.variable as usize) {
+                    now
+                } else {
+                    lost.extend(now.site());
+                    outside(now)
+                }
             } else if self.acts.is_followed(change.variable as usize) {
                 match given {
                     Given::Value(value) => self.make(value, state, &mut lost),
@@ -2070,7 +2316,10 @@ impl<'t, 'p> Walk<'t, 'p> {
                 (_, Some(site)) if is_followed && !sites.contains(&site) => match state.table(site) {
                     Some(shape) => {
                         sites.push(site);
-                        Value { what: What::Fresh(alone(shape)), ..value }.given()
+                        let param = self.acts.params[id].get(args.len());
+                        let is_alone = param.is_some_and(|param| self.acts.leaves_inside_alone(*param));
+                        let shape = if is_alone { frozen(shape, state, &mut vec![site]) } else { alone(shape) };
+                        Value { what: What::Fresh(shape), ..value }.given()
                     }
                     None => outside(value).given(),
                 },
@@ -2084,7 +2333,14 @@ impl<'t, 'p> Walk<'t, 'p> {
         if args.len() < self.acts.params[id].len() {
             args.resize(self.acts.params[id].len(), Value::kinds(NIL));
         }
-        let returns = self.within(id, &args, object.is_some());
+        let shared = self.shared.of(id);
+        if !shared.is_empty() {
+            args.truncate(self.acts.params[id].len());
+            args.extend(shared.iter().map(|(variable, _)| self.seen_by(*variable, calling, state)));
+        }
+        // Its further arguments would be where the variables are.
+        let is_clear = shared.is_empty() || !self.acts.is_vararg[id];
+        let returns = if is_clear { self.within(id, &args, object.is_some()) } else { None };
         if let Some(site) = object {
             let after = returns.as_ref().and_then(|returns| returns.leaves.as_ref());
             let after = after.and_then(|leaves| leaves.tables.first().cloned().flatten());
@@ -2117,7 +2373,10 @@ impl<'t, 'p> Walk<'t, 'p> {
     /// What a function returns if it gets exactly this. Nothing if that would take too long, or if it is no better than
     /// what is known anyway.
     fn within(&self, id: FunctionId, args: &[Value], has_object: bool) -> Option<Returns> {
-        if self.help.mode < Mode::Balanced || args.iter().all(Value::is_any) || !self.shared.of(id).is_empty() {
+        if self.help.mode < Mode::Balanced
+            || args.iter().all(Value::is_any)
+            || self.shared.of(id).iter().any(|(_, changes)| *changes)
+        {
             return None;
         }
         let number = self.paths.functions.iter().position(|route| route.id as usize == id)?;
@@ -2407,10 +2666,18 @@ impl<'t, 'p> Walk<'t, 'p> {
             args.push(if let Some((site, shape)) = table {
                 given.push((site, at));
                 let inside: Vec<u32> = shape.values().filter_map(Value::site).collect();
-                // Nobody follows these on the way.
-                lost.extend(&inside);
+                let is_alone = |function: &FunctionId| {
+                    self.acts.params[*function].get(at).is_some_and(|param| self.acts.leaves_inside_alone(*param))
+                };
+                let shape = if callees.iter().all(is_alone) {
+                    frozen(shape, state, &mut vec![site])
+                } else {
+                    // Nobody follows these on the way.
+                    lost.extend(&inside);
+                    alone(shape)
+                };
                 reach_from(inside, state, &mut others);
-                Value { what: What::Fresh(alone(shape)), ..value }.given()
+                Value { what: What::Fresh(shape), ..value }.given()
             } else {
                 if let Some(arg) = arg.filter(|_| certain.is_some()) {
                     self.reach(arg, state, &mut others);
@@ -2501,16 +2768,7 @@ impl<'t, 'p> Walk<'t, 'p> {
 
     /// Before a table is made again at the same place: whoever has the one from before has another table.
     fn prepare(&self, expr: &Expr, state: &mut State) {
-        let mut forget = |site: u32| {
-            if state.table(site).is_some() {
-                let state = Rc::make_mut(state);
-                if state.leads_to(site) {
-                    state.leak(site);
-                } else {
-                    state.tables.retain(|(other, _)| *other != site);
-                }
-            }
-        };
+        let mut forget = |site: u32| self.make_room(site, expr.span.start, state);
         match &expr.kind {
             ExprKind::Group(inner) => self.prepare(inner, state),
             ExprKind::Table(items) => {
@@ -2576,15 +2834,25 @@ impl<'t, 'p> Walk<'t, 'p> {
             *count += 1;
             let site = outer | *count << WITHIN;
             // There can be one from the last round of a loop.
-            if state.table(site).is_some() {
-                let state = Rc::make_mut(state);
-                if state.leads_to(site) {
-                    state.leak(site);
-                } else {
-                    state.tables.retain(|(other, _)| *other != site);
-                }
-            }
+            self.make_room(site, outer & ((1 << WITHIN) - 1), state);
             let inner = self.land_inner(inner, outer, count, state);
+            Rc::make_mut(state).put(site, inner);
+            Value { what: What::Site(site), ..value.clone() }
+        };
+        let fields = shape.fields.iter().map(|(key, value)| (key.clone(), one(value))).collect();
+        Shape { fields, rest: outside(shape.rest.clone()), ..(**shape).clone() }.into()
+    }
+
+    /// The tables in a table that a parameter got get numbers too.
+    fn land_param(&self, shape: &Rc<Shape>, param: u32, count: &mut usize, state: &mut State) -> Rc<Shape> {
+        if !shape.values().any(|value| matches!(value.what, What::Fresh(_))) {
+            return alone(shape);
+        }
+        let mut one = |value: &Value| {
+            let What::Fresh(inner) = &value.what else { return outside(value.clone()) };
+            *count += 1;
+            let site = self.copies.borrow_mut().number(param, *count, u32::MAX);
+            let inner = self.land_param(inner, param, count, state);
             Rc::make_mut(state).put(site, inner);
             Value { what: What::Site(site), ..value.clone() }
         };
@@ -2875,6 +3143,12 @@ impl<'t, 'p> Walk<'t, 'p> {
         }
     }
 
+    /// See [`Piece::fields_of`].
+    fn fields_of(&self, piece: &Piece<'t>, table: LocalId) -> Option<Rc<[&'t str]>> {
+        let mut all = self.fields_of.borrow_mut();
+        all.entry((piece.id, table)).or_insert_with(|| piece.fields_of(table).map(Into::into)).clone()
+    }
+
     /// The same for a function of the script.
     fn call_piece(&self, call: &Call, state: &State) -> Option<Rc<Outcome>> {
         // The variables aren't known before the functions had their turns.
@@ -2895,7 +3169,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         let input = |id: &LocalId| {
             let value = &self.fixed[*id];
             // The rest of a table doesn't matter for a function that only reads some of it.
-            self.input(value, state, 0).or_else(|| self.part(value, &piece.fields_of(*id)?, state))
+            self.input(value, state, 0).or_else(|| self.part(value, self.fields_of(&piece, *id).as_deref()?, state))
         };
         let known: Option<Vec<Input>> = piece.known.iter().map(input).collect();
         if known.is_none() && !self.is_detailed {
@@ -3292,6 +3566,12 @@ impl<'t, 'p> Walk<'t, 'p> {
             ExprKind::Local(id) => self.get(state, *id as u32).given(),
             ExprKind::Field(object, name, _) if &**name == "huge" && self.is_builtin(object, "math") => {
                 Value::number(f64::INFINITY)
+            }
+            ExprKind::Field(object, name, _)
+                if matches!(&object.kind, ExprKind::Global(library)
+                    if !self.acts.replaced.contains(&**library) && is_library_function(library, name)) =>
+            {
+                Value::kinds(FUNCTION)
             }
             ExprKind::Field(object, name, _) => {
                 self.field(object, Some(Key::Text(name.as_bytes().into())), state, lost)

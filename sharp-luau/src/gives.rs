@@ -578,7 +578,8 @@ pub fn offer(source: &[u8], parsed: &Parsed, script: usize) -> Offer {
         };
         let lines = LineMap::new(source);
         let make = Make {
-            source,
+            source: std::str::from_utf8(source).unwrap_or_default(),
+            hashed: RefCell::default(),
             ast,
             flow: parsed.flow(),
             lines,
@@ -1454,7 +1455,10 @@ impl<'t> Methods<'t> {
 
 /// Makes what other scripts can have out of the tree.
 struct Make<'t> {
-    source: &'t [u8],
+    /// Nothing if it isn't text.
+    source: &'t str,
+    /// What the text of each line comes to, once somebody asked.
+    hashed: RefCell<HashMap<u32, u64>>,
     ast: &'t Ast,
     flow: &'t Flow,
     lines: LineMap,
@@ -1475,9 +1479,13 @@ impl<'t> Make<'t> {
 
     fn place(&self, at: u32) -> Place {
         let line = self.lines.line(at);
-        let mut hasher = DefaultHasher::new();
-        self.lines.text(std::str::from_utf8(self.source).unwrap_or_default(), line).trim().hash(&mut hasher);
-        Place { script: self.script, line, text: hasher.finish() }
+        // A line can have a whole game in it, and thousands of fields.
+        let text = *self.hashed.borrow_mut().entry(line).or_insert_with(|| {
+            let mut hasher = DefaultHasher::new();
+            self.lines.text(self.source, line).trim().hash(&mut hasher);
+            hasher.finish()
+        });
+        Place { script: self.script, line, text }
     }
 
     fn gift(&mut self, node: &Node<'t>) -> Gift {
@@ -1502,6 +1510,7 @@ impl<'t> Make<'t> {
             ExprKind::Bool(is) => Value::bool(*is),
             ExprKind::Number(number) => Value::number(*number),
             ExprKind::Str(text) => Value::text(text.clone()),
+            ExprKind::Global(_) | ExprKind::Field(..) if self.flow.is_builtin_function(expr) => Value::kinds(FUNCTION),
             _ => self.flow.gives(expr).cloned().unwrap_or(Value::ALL),
         };
         self.known(&value.given())
@@ -1708,8 +1717,7 @@ impl<'t> Make<'t> {
         }
         let mut lines = Vec::new();
         for (local, function) in &piece.functions {
-            let text =
-                std::str::from_utf8(self.source.get(function.span.start as usize..function.span.end as usize)?).ok()?;
+            let text = self.source.get(function.span.start as usize..function.span.end as usize)?;
             let rest = &text[text.find('(')? + 1..];
             let name = match local {
                 Some(local) => &*self.ast.locals[*local].name,

@@ -8,6 +8,11 @@
 
     python3 tools/roblox-data.py ../creator-docs VERSION-API-Dump.json data/roblox.txt
 
+Next to it, it writes parameters.txt: what the methods take. Only the API dump is asked about that, so it can also be
+written alone:
+
+    python3 tools/roblox-data.py VERSION-API-Dump.json data/parameters.txt
+
 The two have to say the same, or tools/roblox-corrections.txt says which one is right, and why. In the end it shows what
 is new, gone or outdated since the file that was there before. The same two lists always give the same file.
 
@@ -355,6 +360,41 @@ def make(docs, dump, corrections):
     return "\n".join(lines) + "\n"
 
 
+# What a parameter takes, if not a type of the lists.
+TAKEN = {"Array": "table", "Dictionary": "table", "Map": "table", "Instances": "table", "Function": "function",
+         "bool": "boolean", "string": "string", "CoordinateFrame": "CFrame", **dict.fromkeys(("int", "int64", "float", "double"), "number")}
+PARAMETERS = """\
+# What the methods of Roblox's classes take, from the API dump of {version}.
+# Written by tools/roblox-data.py, do not edit.
+#
+# Class.Method type,type...
+# Types: string, number, boolean, table, function, Enum.Name, or a name. ? if it can be left out, nothing if it isn't known
+"""
+
+
+def parameters(dump, version):
+    """The text of data/parameters.txt."""
+    def taken(one):
+        name = one["Type"]["Name"]
+        optional = "?" if "Default" in one or name.endswith("?") else ""
+        name, category = name.rstrip("?"), one["Type"]["Category"]
+        if name in TAKEN:
+            return TAKEN[name] + optional
+        if category == "Group" or name in ("User", "Content", "ContentId"):
+            return ""
+        return ("Enum." if category == "Enum" else "") + name + optional
+
+    lines = [PARAMETERS.format(version=version).rstrip()]
+    for entry in dump["Classes"]:
+        for item in entry["Members"]:
+            if item["MemberType"] != "Function" or not is_open(item):
+                continue
+            text = ",".join(taken(one) for one in item["Parameters"]).rstrip(",")
+            if text and " " not in item["Name"]:
+                lines.append(f"{entry['Name']}.{item['Name']} {text}")
+    return "\n".join(lines) + "\n"
+
+
 def names_in(text):
     """Everything in the file with its name, and whether it is outdated."""
     found = {}
@@ -384,6 +424,10 @@ def changes(old, new):
 
 
 def main():
+    if len(sys.argv) == 3:
+        path = Path(sys.argv[1])
+        text = parameters(json.loads(path.read_text(encoding="utf-8")), path.name.removesuffix("-API-Dump.json"))
+        return Path(sys.argv[2]).write_text(text, encoding="utf-8", newline="\n")
     if len(sys.argv) != 4:
         raise SystemExit(__doc__)
     docs = read_docs(sys.argv[1])
@@ -392,12 +436,14 @@ def main():
     if not path.name.startswith(version):
         raise SystemExit(f"the documentation is about {version}, so this needs {version}-API-Dump.json")
     corrections = Corrections((Path(__file__).parent / "roblox-corrections.txt").read_text(encoding="utf-8"))
-    text = make(docs, json.loads(path.read_text(encoding="utf-8")), corrections)
+    dump = json.loads(path.read_text(encoding="utf-8"))
+    text = make(docs, dump, corrections)
     if problems := corrections.problems():
         raise SystemExit("\n".join([*problems, f"{len(problems)} problems, so nothing is written"]))
     target = Path(sys.argv[3])
     old = target.read_text(encoding="utf-8") if target.exists() else ""
     target.write_text(text, encoding="utf-8", newline="\n")
+    target.with_name("parameters.txt").write_text(parameters(dump, version), encoding="utf-8", newline="\n")
     print("\n".join(changes(old, text)) or "nothing is new, gone or outdated")
 
 

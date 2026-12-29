@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{Thing, Tree};
+use crate::game::timings;
 use crate::json::Json;
 use crate::own::settings::Settings;
 use crate::room::Mode;
@@ -127,9 +128,14 @@ impl Asked {
     }
 
     pub(super) fn ask(&self, path: &str, body: Vec<(&str, Json)>) -> Result<Json, String> {
+        let tell = |line: &str| {
+            if timings::is_on() {
+                eprintln!("{line}");
+            }
+        };
         let body = std::iter::once(("check", self.check.clone())).chain(body);
         let body = Json::Map(body.map(|(name, value)| (name.to_owned(), value)).collect());
-        self.server.answer(path, &body.to_string(), |_| ()).map_err(|(_, why)| why)
+        self.server.answer(path, &body.to_string(), tell).map_err(|(_, why)| why)
     }
 }
 

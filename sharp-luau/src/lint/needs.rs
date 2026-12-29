@@ -7,7 +7,7 @@ use super::{Linter, Use};
 use crate::ast::*;
 use crate::diag::Span;
 use crate::flow::Flow;
-use crate::needs::{described, of_module, taken, wanted, Around, Look};
+use crate::needs::{counts, described, of_module, taken, wanted, Around, Look};
 use crate::possible::{Kinds, What, ANY, FALSE, FUNCTION, NILS, NUMBER, OTHER, TABLE, TEXT, TRUE};
 
 impl<'a> Around<'a> for Linter<'a> {
@@ -72,8 +72,14 @@ impl<'a> Linter<'a> {
                 continue;
             }
             let kinds = self.kinds_of(arg);
+            // Luau turns "5" into a number by itself, but not "five".
+            let is_no_number = counts(path, at) && self.is_no_number(arg);
+            // error("...", "2")
+            if takes & NUMBER != 0 && matches!(arg.kind, ExprKind::Str(_)) && !self.is_no_number(arg) {
+                continue;
+            }
             // The interpreter says more, if it can run the call.
-            if kinds & takes != 0 || self.flow.failures().iter().any(|(failing, _)| *failing == span) {
+            if kinds & takes != 0 && !is_no_number || self.flow.failures().iter().any(|(failing, _)| *failing == span) {
                 continue;
             }
             let message = format!("'{path}' needs {} here, but this is {}", wanted(takes), described(kinds));

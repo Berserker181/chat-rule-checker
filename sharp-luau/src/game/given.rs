@@ -469,7 +469,11 @@ impl<'g> All<'g> {
                     }
                     field.gift.write(&mut hasher);
                     match &field.gift {
-                        Gift::Some(ANY | FUNCTION) => false,
+                        Gift::Some(ANY) => false,
+                        // Whoever joins one to a text has to know, whoever calls it doesn't.
+                        Gift::Some(FUNCTION) => {
+                            !giver.offer.calls.iter().any(|(other, same, _)| other == need && same == path)
+                        }
                         Gift::Gives(results) => {
                             let mut calls = giver.offer.calls.iter();
                             let mut is_refused = || {
