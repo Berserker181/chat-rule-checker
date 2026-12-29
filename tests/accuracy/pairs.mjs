@@ -255,6 +255,68 @@ const KINDS = {
 			bad: d.pick([`print(${object}:${shut}())`, `print(${object}.${name(NOUNS)}.${key})`, `print(${object}.${key}:${open}())`]),
 		};
 	},
+	"a loop in a loop": (d, name) => {
+		const [grid, x, y, w, h] = [name(NOUNS), "x", "y", 1 + d.below(4), 1 + d.below(4)];
+		const [cx, cy] = [1 + d.below(w), 1 + d.below(h)];
+		const wrong = d.pick([`${grid}[${w + 1}][${cy}]`, `${grid}[${cx}][${h + 1}] + 1`]);
+		return {
+			module: [],
+			before: [`local ${grid} = {}`, `for ${x} = 1, ${w} do`, `\t${grid}[${x}] = {}`, `\tfor ${y} = 1, ${h} do`, `\t\t${grid}[${x}][${y}] = ${x} * ${y}`, "\tend", "end"],
+			good: `print(${grid}[${cx}][${cy}] + 1)`,
+			bad: `print(${wrong})`,
+		};
+	},
+	"a loop that ends early": (d, name) => {
+		const [list, at, count] = [name(NOUNS), "at", 4 + d.below(5)];
+		const stop = 2 + d.below(count - 2);
+		const [step, last, skipped] = d.pick([
+			[[`\tif ${at} == ${stop} then break end`], stop - 1, stop],
+			[[`\tif ${at} == ${stop} then continue end`], stop - 1, stop],
+			[[`\tif ${at} > ${stop} then break end`], stop, stop + 1],
+		]);
+		return { module: [], before: [`local ${list} = {}`, `for ${at} = 1, ${count} do`, ...step, `\t${list}[${at}] = "${d.pick(NOUNS)}"`, "end"], good: `print(#${list}[${last}])`, bad: `print(#${list}[${skipped}])` };
+	},
+	"a list that moves up": (d, name) => {
+		const [list, count] = [name(NOUNS), 3 + d.below(5)];
+		const numbers = Array.from({ length: count }, () => 1 + d.below(50));
+		const [change, after] = d.pick([
+			[[`table.remove(${list}, ${1 + d.below(count)})`], count - 1],
+			[[`table.remove(${list}, 1)`, `table.remove(${list})`], count - 2],
+			[[`table.insert(${list}, 1, 5)`], count + 1],
+			[[`table.clear(${list})`, `${list}[1] = 5`], 1],
+		]);
+		return { module: [], before: [`local ${list} = { ${numbers.join(", ")} }`, ...change], good: `print(${list}[${1 + d.below(after)}] + 1)`, bad: `print(${list}[${after + 1}] + 1)` };
+	},
+	"a register of things": (d, name) => {
+		const [all, add, get, key, thing] = [name(NOUNS), name(["add"], NOUNS), name(["get"], NOUNS), name(NOUNS), name(NOUNS)];
+		const [one, other] = [d.pick(NOUNS), d.pick(NOUNS)];
+		return {
+			module: [`local ${all} = {}`, `function S.${add}(id, ${thing})`, `\t${all}[id] = ${thing}`, "end", `function S.${get}(id)`, `\treturn ${all}[id]`, "end", `S.${add}("${one}", { ${key} = 1 })`, `S.${add}("${other}", { ${key} = 2 })`],
+			good: `print(M.${get}("${one}").${key})`,
+			bad: `print(M.${get}("moon").${key})`,
+		};
+	},
+	"functions one after another": (d, name) => {
+		const [run, value, all] = [name(VERBS, NOUNS), "value", name(NOUNS)];
+		const steps = Array.from({ length: 1 + d.below(3) }, () => d.pick(["function(v) return v + 1 end", "function(v) return v * 2 end", "math.floor"]));
+		const make = (last) => [`local ${all} = { ${[...steps, last].join(", ")} }`, `local function ${run}(${value})`, `\tfor _, step in ${all} do`, `\t\t${value} = step(${value})`, "\tend", `\treturn ${value}`, "end"];
+		return { module: [], before: make("function(v) return v end"), beforeBad: make(d.pick(["function(v) end", "function(v) return nil end", "function(v) if v < 0 then return v end end"])), good: `print(${run}(${d.below(20)}) + 1)`, bad: `print(${run}(${d.below(20)}) + 1)` };
+	},
+	"an object that builds itself": (d, name) => {
+		const [Class, one, two, key] = [name(["Builder", "Maker"]), name(["with"], NOUNS), name(["as"], NOUNS), name(NOUNS)];
+		const make = (last) => [`local ${Class} = {}`, `${Class}.__index = ${Class}`, `function ${Class}.new()`, `\treturn setmetatable({}, ${Class})`, "end", `function ${Class}:${one}(v)`, `\tself.${key} = v`, "\treturn self", "end", `function ${Class}:${two}()`, ...last, "end"];
+		const use = `print(${Class}.new():${one}(${d.below(9)}):${two}().${key} + 1)`;
+		if (d.chance(0.5)) return { module: [], before: make(["\treturn self"]), beforeBad: make(["\tself.done = true"]), good: use, bad: use };
+		return { module: [], before: make(["\treturn self"]), good: use, bad: `print(${Class}.new():${two}().${key} + 1)` };
+	},
+	"steps of a game": (d, name) => {
+		const [steps, now, key] = [name(NOUNS), name(NOUNS), name(NOUNS)];
+		const count = 2 + d.below(3);
+		const names = Array.from({ length: count }, (_, at) => `step${at + 1}`);
+		const lines = names.map((one, at) => `\t${one} = { ${key} = ${at}${at + 1 < count ? `, next = "${names[at + 1]}"` : ""} },`);
+		const go = (times) => [`local ${steps} = {`, ...lines, "}", `local ${now} = ${steps}.step1`, `for _ = 1, ${times} do`, `\t${now} = ${steps}[${now}.next or "none"]`, "end"];
+		return { module: [], before: go(d.below(count - 1) + 1), beforeBad: go(count), good: `print(${now}.${key})`, bad: `print(${now}.${key})` };
+	},
 	"a choice in one line": (d, name) => {
 		const [value, number] = [name(NOUNS), d.below(9)];
 		const choose = (is) => d.pick([`if ${number} > 4 == ${number > 4} then ${is} else "a"`, `if ${number} < ${number} then "a" else ${is}`]);

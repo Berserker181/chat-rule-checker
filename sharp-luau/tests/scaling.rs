@@ -1,5 +1,5 @@
-//! Scripts that once took far longer than their length, in growing sizes. Each shape comes from a slow game:
-//! a script twice as long may take about twice as long, and not four times.
+//! Scripts of the shapes that slow games have, in growing sizes: a script twice as long may take about twice as long,
+//! and not four times. By themselves they were never as slow as those games, so this only guards against new trouble.
 
 use std::fmt::Write;
 use std::time::Instant;
@@ -52,7 +52,7 @@ fn seconds(make: fn(usize) -> String, size: usize) -> f64 {
     start.elapsed().as_secs_f64()
 }
 
-/// Far from what they need, and far below what they once took.
+/// Far from what they need.
 #[test]
 fn none_of_them_takes_long() {
     for (name, make) in SHAPES {

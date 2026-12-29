@@ -6,7 +6,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 
 - **Four checks now only say "Maybe":** player text without a filter, scrambled code, functions that don't exist, and "." mixed up with ":". In public projects they were wrong more often than right. They are counted apart: "3 problems, 2 maybe".
 - **Finds more:** fields and functions that nothing in the whole game ever gives, as in `self._changed:Disconnect()` and `graph:GetNodes()`, a module that calls a function it doesn't have itself, and `self.draw()` where `draw` needs the object.
-- **Much faster in some games:** scripts with thousands of fields on one line, very many `if`s or very many tables took far longer than their length. Of the slowest games, one now takes 1.5 seconds instead of 28, and one 1.1 instead of 9.
+- **Much faster in some games:** scripts with thousands of fields on one line, very many `if`s or very many tables took far longer than their length. Of the slowest games, one now takes 1.2 seconds instead of 29, and one 1.8 instead of 13.
 - **Finds more in lists:** the checker goes through a loop with up to 64 rounds one by one. So it knows what a list has after `for i = 1, 10 do list[i] = i end`, what `table.remove` leaves, and that a search such as `find(items, "moon")` gives nothing.
 - **Finds more across scripts:** what is missing because a switch in another script is off, as in `if Config.Extra then sizes = Config.Sizes end` and then `sizes[1]`.
 - **Finds more:** wrong values for Roblox's own properties and methods, such as a camera where `Raycast` needs RaycastParams, `event:FireClient(player.Name)`, or a text as the parent. This comes from Roblox's own list of 1,360 methods.
