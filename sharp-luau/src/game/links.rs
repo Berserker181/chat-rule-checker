@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::checker::{Checking, Edit, Problem};
 use super::facts::{At, Call, File, FileId, Step, Target, Which};
-use super::parse::{Name, Parsed, Range};
+use super::parse::{Func, Name, Parsed, Range};
 use super::timings::{self, Part};
 use super::token::Kind;
 use super::util::{has_any, Map, Set};
@@ -17,6 +17,22 @@ use crate::lint::roblox::{self, api};
 use crate::picture::Sort;
 use crate::remotes::Reach;
 use crate::sources::{makes_store, Given, Kind as Thing};
+
+/// What the places where a word stands say about whether the game has something with this name.
+pub mod mention {
+    /// There can be such a thing: "routes = {}", "if self.routes then", "routes" in a text.
+    pub const GIVEN: u8 = 1;
+    /// The line fails if there is none: "self.routes[name]".
+    pub const NEEDED: u8 = 2;
+    /// It's called as a part of something: "door:Open()".
+    pub const PART: u8 = 4;
+    /// It's called by itself: "open()".
+    pub const RUN: u8 = 8;
+    /// This script sends messages through a remote with this name, which says nothing about who listens.
+    pub const FIRED: u8 = 16;
+    /// A type says that something has it.
+    pub const TYPED: u8 = 32;
+}
 
 /// A function that a module gives to other scripts. We can't always see its parameters.
 #[derive(Clone, Default, PartialEq, Hash, Debug)]
@@ -74,11 +90,12 @@ pub struct Learned<'a> {
     pub heard: Vec<(&'a str, Heard<'a>)>,
     /// What it can hear without saying the name.
     pub hears: Vec<Reach>,
-    /// All words and texts of the script, and whether one only stands there where it is called as a part of something:
-    /// "door:Open()" says nothing about whether there is an "Open".
-    pub mentioned: Map<&'a str, bool>,
+    /// All words and texts of the script, and what the places where one stands say about whether there is such a thing.
+    pub mentioned: Map<&'a str, u8>,
     /// It loads something that isn't in the game, or that nobody knows.
     pub needs_more: bool,
+    /// The same, apart from functions that answer for each name.
+    pub loads_unknown: bool,
     /// A function answers for each name in one of its tables.
     pub answers_all: bool,
 }
@@ -372,6 +389,26 @@ fn is_called_as_part(p: &Parsed, index: At) -> bool {
         && p.code(p.path_start(index).wrapping_sub(1)) != "function"
 }
 
+fn mention_at(p: &Parsed, index: At) -> u8 {
+    if is_called_as_part(p, index) {
+        mention::PART
+    } else if is_needed_part(p, index) {
+        mention::NEEDED
+    } else if p.is_name(index) && !p.is_part(index) && p.code(index + 1) == "(" && p.code(index - 1) != "function" {
+        mention::RUN
+    } else {
+        mention::GIVEN
+    }
+}
+
+/// Does a line use what is in this part of something, so that it fails if nothing is there? "self.routes[name]"
+fn is_needed_part(p: &Parsed, index: At) -> bool {
+    p.is_name(index)
+        && p.code(index - 1) == "."
+        && matches!(p.code(index + 1), "." | ":" | "[")
+        && p.code(p.path_start(index).wrapping_sub(1)) != "function"
+}
+
 /// "__index = function(_, name) ... end"
 fn answers_all(p: &Parsed, index: At) -> bool {
     p.code(index) == "__index" && p.code(index + 1) == "=" && p.code(index + 2) == "function"
@@ -411,8 +448,7 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
         let (kind, value) = (p.kind(index), p.code(index));
         let word = p.value(index);
         if kind != Some(Kind::Symbol) && word.len() > 2 && !(only_makes && kind == Some(Kind::Text)) {
-            let is_only_called = is_called_as_part(p, index);
-            all.mentioned.entry(word).and_modify(|only| *only &= is_only_called).or_insert(is_only_called);
+            *all.mentioned.entry(word).or_default() |= mention_at(p, index);
         }
         if let Some(name) = fires_at(p, index) {
             fired.insert(name);
@@ -443,8 +479,14 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
         }
     }
     all.needs_more = (1..=p.size()).any(|index| loads_unknown(p, index));
+    all.loads_unknown = (1..=p.size()).any(|index| loads_unknown(p, index) && !answers_all(p, index));
     all.answers_all = (1..=p.size()).any(|index| answers_all(p, index));
-    all.mentioned.retain(|name, _| !fired.contains(name));
+    for name in p.type_fields.iter().filter(|name| name.len() > 2) {
+        *all.mentioned.entry(name).or_default() |= mention::TYPED;
+    }
+    for name in fired {
+        all.mentioned.entry(name).and_modify(|all| *all |= mention::FIRED);
+    }
     all
 }
 
@@ -639,17 +681,24 @@ impl<'a> Checking<'_, 'a> {
             if is_method && !classes.is_empty() && !defined.contains_key(p.code(index + 2)) {
                 self.check_own_object(index, &classes);
             }
+            if p.is_part(index) && matches!(p.code(index + 1), "." | ":" | "[" | "(") {
+                self.check_absent(index);
+            }
+            if p.code(index) == "self" && p.code(index + 1) == "." && p.code(index + 3) == "(" && !p.is_part(index) {
+                self.check_own_dot(index);
+            }
             if p.code(index) == "self" && p.code(index + 1) == ":" && !p.is_part(index) {
                 self.check_own_call(index);
             }
             // "return Tools", and not "return table.freeze(Tools)"
             let is_own = || {
                 let named = p.return_at.filter(|at| matches!(p.code(at + 2), "" | ";" | "::"));
-                p.is_name(index) && named.is_some_and(|at| p.code(at + 1) == p.code(index))
+                p.is_name(index) && named.is_some_and(|at| p.name(at + 1) == p.name(index))
             };
             if matches!(p.code(index + 1), "." | ":") && p.code(index + 3) == "(" && !p.is_part(index) && is_own() {
                 if let Some(own) = p.itself() {
                     self.check_nowhere(index, own);
+                    self.check_own_table(index, own);
                 }
             }
             if p.is_name(index) {
@@ -776,6 +825,166 @@ impl<'a> Checking<'_, 'a> {
         }
     }
 
+    /// "self.routes[name]" and "graph:nodes()" if nothing in the whole game ever gives anything called that.
+    fn check_absent(&mut self, index: At) {
+        let (p, game) = (self.p, self.game.expect("only called with a game"));
+        let (name, own) = (p.code(index), self.file.script as FileId);
+        let is_field = p.code(index + 1) != "(";
+        let is_of_self = p.code(index - 2) == "self" && !p.is_part(index - 2);
+        let is_given = || matches!(mention_at(p, index), mention::GIVEN | mention::RUN);
+        if name.len() < 3 || is_field && !is_of_self || is_given() {
+            return;
+        }
+        // Other checks know what a module has.
+        let is_module = || p.stands_for(index).is_some() || self.source_module(index - 2).is_some();
+        let is_known = || matches!(name, "typeof" | "disconnect") || is_of_roblox(name) || is_module();
+        if !is_field && is_known() || game.may_be_there(name, own) {
+            return;
+        }
+        let mut meant = None;
+        let is_own = || is_of_self && self.is_own_object(index);
+        if is_field {
+            meant = is_of_self.then(|| self.near_field(index)).flatten();
+            if !is_own() || meant.is_none() && !self.has_own(own) {
+                return;
+            }
+        } else {
+            let is_open = || !game.is_whole() && !(is_own() && self.has_own(own));
+            if game.is_typed(name) || is_put_together(game, name) || is_open() {
+                return;
+            }
+        }
+        let start = p.path_start(index);
+        let first = p.open_of(start - 2).filter(|_| p.is_part(start)).map_or(start, |open| open + 1);
+        // "if door then (door):open() end"
+        let is_word = matches!(p.code(first), "then" | "do" | "else" | "return" | "and" | "or" | "not" | "in" | "end");
+        let first = if is_word && p.code(first + 1) == "(" { first + 2 } else { first };
+        // Nobody may ever call "function Maid:givePromise(promise)" in this game, or only something outside of it.
+        let is_never_run = |name: Name<'a>| {
+            let is_param = |func: &&Func| func.holds(index) && func.names.contains(&name);
+            let of_param = p.functions.iter().filter(is_param).min_by_key(|func| func.last - func.first);
+            of_param.is_some_and(|func| !func.name.is_some_and(|name| game.is_run(name)))
+        };
+        // "local next, last = promise.resolved(promise), nil"
+        let made = p.assigned.get(p.name(first));
+        let comes_from_param = || {
+            let start = (1..=index).find(|at| p.name(*at) == p.name(first)).unwrap_or(index);
+            let is_same_line = |at: &At| p.line(*at) == p.line(start);
+            // "local settings" without a value, and nothing ever gives it one.
+            let is_empty = p.code(start - 1) == "local" && !matches!(p.code(start + 1), "=" | ",") && made.is_none();
+            is_empty
+                || is_never_run(p.name(first))
+                || (start + 1..=p.size()).take_while(is_same_line).any(|at| p.is_name(at) && is_never_run(p.name(at)))
+        };
+        if !is_field && comes_from_param() {
+            return;
+        }
+        // "local service = game:GetService("NewestService")" can have what the list doesn't know yet.
+        let is_method = p.code(index - 1) == ":" && name.starts_with(|first: char| first.is_ascii_uppercase());
+        let is_object = |value: &Range| {
+            let gives_object = |name: &str| name == "GetService" || is_of_roblox(name);
+            (value.first..value.last).any(|at| p.is_part(at) && gives_object(p.code(at)))
+        };
+        if !is_field && is_method && (is_object(&Range { first, last: index }) || made.is_some_and(is_object)) {
+            return;
+        }
+        let rule = if is_method { "missing-function" } else { "failing-line" };
+        if self.has_seen("failing-line", p.line(index)) || self.has_seen("missing-function", p.line(index)) {
+            return;
+        }
+        let what = if is_field { "" } else { "function " };
+        let why = format!("Nothing in the game has a {what}\"{name}\", so this line stops the script with an error.");
+        let todo = meant.map(|meant| format!("Did you mean \"{meant}\"?"));
+        self.report(Problem { why: Some(why), todo, ..Problem::new(rule, p.line(index)) });
+    }
+
+    /// "self.draw()" in a function of a class whose "function Screen:draw()" uses the object.
+    fn check_own_dot(&mut self, index: At) {
+        let (p, called) = (self.p, self.p.code(index + 2));
+        let of_class = p.functions.iter().filter(|func| func.owner.is_some() && func.holds(index));
+        let Some(owner) = of_class.min_by_key(|func| func.last - func.first).filter(|func| func.method) else { return };
+        let mut named = p.functions.iter().filter(|func| func.name == Some(called));
+        let (Some(func), None) = (named.next(), named.next()) else { return };
+        let uses_object = || (func.first..func.last).any(|at| p.code(at) == "self" && !p.is_part(at));
+        // "self.draw = draw", or a text that something is put in with.
+        let is_given =
+            || (1..=p.size()).any(|at| p.code(at) == called && p.code(at + 1) == "=" || p.text(at) == Some(called));
+        let is_same = func.method && func.owner == owner.owner;
+        if is_same && p.arguments(index + 3).is_empty() && uses_object() && !is_given() {
+            self.report(self.wrong_dot(index));
+        }
+    }
+
+    /// The name of another field of "self" in this script that differs by one letter: "Settings" for "self.Setting[name]".
+    fn near_field(&self, index: At) -> Option<&'a str> {
+        let p = self.p;
+        let is_near = |at: &At| {
+            p.is_part(*at)
+                && p.code(at - 2) == "self"
+                && p.code(index).len() > 4
+                && p.code(*at) != p.code(index)
+                && difference(p.code(index), p.code(*at)) == 1
+        };
+        (3..=p.size()).find(is_near).map(|at| p.code(at))
+    }
+
+    /// Can the objects of this script only have what the game gives them? A framework that isn't in the game can put its
+    /// own things into a service, which is a table without objects.
+    fn has_own(&self, file: FileId) -> bool {
+        let (p, game) = (self.p, self.game.expect("only called with a game"));
+        let has_objects = || (1..=p.size()).any(|at| p.code(at) == "__index");
+        // Only what the class is built on can answer for a name that nothing has.
+        let is_alone = self.file.extends.is_empty() && !(1..=p.size()).any(|at| answers_all(p, at));
+        game.is_whole() || has_objects() && if is_alone { game.loads_all(file) } else { game.has_all(file) }
+    }
+
+    /// Is "self" at this place an object of a class of this script, and are the names of all that is put into it written
+    /// down?
+    fn is_own_object(&self, index: At) -> bool {
+        let p = self.p;
+        let of_class = p.functions.iter().filter(|func| func.owner.is_some() && func.holds(index));
+        let Some(func) = of_class.min_by_key(|func| func.last - func.first) else { return false };
+        // "local self = setmetatable({}, Door)"
+        let is_made = || {
+            (func.first..index).any(|at| {
+                p.code(at) == "self" && p.code(at + 1) == "=" && matches!(p.code(at + 2), "setmetatable" | "{")
+            })
+        };
+        let is_filled = |at: At| {
+            p.code(at) == "rawset"
+                || p.code(at) == "self" && p.code(at + 1) == "[" && {
+                    let end = p.end_of(at + 1);
+                    p.code(end + 1) == "=" && !(p.text(at + 2).is_some() && end == at + 3)
+                }
+        };
+        (func.method || is_made()) && !(1..=p.size()).any(is_filled)
+    }
+
+    /// "Option.new(value)" in the module that gives "Option", if it's a simple one that never gets a "new".
+    fn check_own_table(&mut self, index: At, own: Target<'a>) {
+        let (p, game) = (self.p, self.game.expect("only called with a game"));
+        let Some(info) = game.only_module(own) else { return };
+        let called = p.code(index + 2);
+        let has_said = self.has_seen("failing-line", p.line(index));
+        let is_there = has_said
+            || !is_called_as_part(p, index + 2)
+            || info.open
+            || info.defs.contains_key(called)
+            || game.is_patched(own, called);
+        if is_there || called == "typeof" || !info.extends.is_empty() || self.asks_for(index) {
+            return;
+        }
+        if p.code(index + 1) == ":" && !self.has_own(self.file.script as FileId) {
+            return;
+        }
+        let todo = closest(called, &info.defs).map(|meant| format!("Did you mean \"{meant}\"?"));
+        let why = format!(
+            "This script never gives {} a \"{called}\", so this line stops the script with an error.",
+            own.name
+        );
+        self.report(Problem { why: Some(why), todo, ..Problem::new("missing-function", p.line(index)) });
+    }
+
     /// "Tools.sharpen()" if no script has anything called "sharpen", also if somebody could add something to the module.
     fn check_nowhere(&mut self, index: At, module: Target<'a>) {
         let game = self.game.expect("only called with a game");
@@ -794,14 +1003,7 @@ impl<'a> Checking<'_, 'a> {
         if called.len() < 3 || called == "typeof" || !is_called_as_part(p, index + 2) {
             return false;
         }
-        // A module can stand in for an object of Roblox, or for a library: local table = require(script.Table)
-        let is_of_roblox = || {
-            let has = |members: &HashMap<_, _>| members.contains_key(called);
-            api().hidden.contains_key(called)
-                || api().types.values().any(|class| class.members.contains_key(called))
-                || api().libraries.values().any(has)
-        };
-        !game.is_given(called) && !is_of_roblox() && game.has_all(file)
+        !game.is_given(called) && !is_of_roblox(called) && game.has_all(file)
     }
 
     fn report_nowhere(&mut self, index: At, owner: &str, meant: Option<&str>) {
@@ -973,12 +1175,7 @@ impl<'a> Checking<'_, 'a> {
         let None = reached.part else { return };
         let Some(class) = self.class_of(reached.module).filter(|_| is_new) else {
             // Something that another script loads can be given to the module and come back.
-            let is_put_together = || {
-                // "BuildClient" can make "FailAsync" out of "Fail" and "Async".
-                let ends = called.char_indices().skip(1).filter(|(_, letter)| !letter.is_ascii_lowercase());
-                ends.map(|(at, _)| called.split_at(at)).any(|(one, other)| game.is_given(one) && game.is_given(other))
-            };
-            if separator == ":" && object.is_made() && !is_put_together() && !self.needs_more() {
+            if separator == ":" && object.is_made() && !is_put_together(game, called) && !self.needs_more() {
                 self.check_nowhere(index, reached.module);
             }
             return;
@@ -1103,6 +1300,21 @@ fn asks_for_class(p: &Parsed, object: At) -> bool {
     (1..p.size()).any(|at| {
         matches!(p.code(at + 2), "IsA" | "ClassName") && p.name(at) == name && p.is_part(at) == p.is_part(object)
     })
+}
+
+/// Something of Roblox with this name. A module can stand in for an object, or for a library:
+/// local table = require(script.Table)
+fn is_of_roblox(name: &str) -> bool {
+    let has = |members: &HashMap<_, _>| members.contains_key(name);
+    api().hidden.contains_key(name)
+        || api().types.values().any(|class| class.members.contains_key(name))
+        || api().libraries.values().any(has)
+}
+
+/// "BuildClient" can make "FailAsync" out of "Fail" and "Async".
+fn is_put_together(game: Ask, name: &str) -> bool {
+    let ends = name.char_indices().skip(1).filter(|(_, letter)| !letter.is_ascii_lowercase());
+    ends.map(|(at, _)| name.split_at(at)).any(|(one, other)| game.is_given(one) && game.is_given(other))
 }
 
 /// Whether the object is missing in "door.FindFirstChild(name)": no value is there for it, or one that isn't an object, or

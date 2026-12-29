@@ -187,7 +187,7 @@ impl<'a> Checking<'_, 'a> {
         let p = self.p;
         (1..=p.size()).any(|at| p.line(at) == line && p.is_name(at) && p.has(at, util::TEXT))
     }
-    fn has_seen(&self, rule: &'static str, line: u32) -> bool {
+    pub fn has_seen(&self, rule: &'static str, line: u32) -> bool {
         self.seen.contains(&(rule, line))
     }
 

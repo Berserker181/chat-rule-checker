@@ -23,7 +23,7 @@ use super::facts::{
 use super::follow::{is_for_all, related, says_little};
 use super::known::Known;
 use super::learn::Learned;
-use super::links::{Heard, Module, Typed};
+use super::links::{mention, Heard, Module, Typed};
 use super::shape::{self, print};
 use super::timings::{self, Part};
 use super::util::{Map, Ordered, Quick, Set};
@@ -896,9 +896,13 @@ impl<'w, 'a> Ask<'w, 'a> {
         self.game.scripts.iter().any(|script| script.links.hears.iter().any(|reach| reach.hears(remote, way)))
     }
     pub fn is_mentioned(self, name: &str) -> bool {
+        self.stands(name, |all| all & mention::FIRED == 0 && all != mention::TYPED)
+    }
+    /// Whether the name stands in a script that says this about it.
+    fn stands(self, name: &str, says: impl Fn(u8) -> bool) -> bool {
         self.asker.note(MENTIONED, name);
         // Few scripts ask this, and one set with all names of the game takes longer than the rest of the game.
-        self.game.scripts.iter().any(|script| script.links.mentioned.contains_key(name))
+        self.game.scripts.iter().any(|script| script.links.mentioned.get(name).is_some_and(|all| says(*all)))
     }
     /// The only script that this module can be.
     pub fn file_of(self, module: Target<'a>) -> Option<FileId> {
@@ -907,14 +911,22 @@ impl<'w, 'a> Ask<'w, 'a> {
     }
     /// Whether everything that a script could have its functions from is in the game: what it loads, and what that loads.
     pub fn has_all(self, first: FileId) -> bool {
+        !self.is_built_on_by_all(first) && self.leads_only_to(first, |links| links.needs_more)
+    }
+    /// The same, but some of it can have a function that answers for each name.
+    pub fn loads_all(self, first: FileId) -> bool {
+        !self.is_built_on_by_all(first) && self.leads_only_to(first, |links| links.loads_unknown)
+    }
+    /// Whether a script that loads this one has a function that answers for each name.
+    fn is_built_on_by_all(self, first: FileId) -> bool {
         self.asker.note(MENTIONED, "");
         // "setmetatable(Clever, { __index = function(_, name) ... end })" can have everything, also if it builds on this.
         let builds_on = |script: &Arc<Learned<'a>>| {
             script.links.answers_all && script.file.requires.0.iter().any(|target| self.unique(*target) == Some(first))
         };
-        if self.game.scripts.iter().any(builds_on) {
-            return false;
-        }
+        self.game.scripts.iter().any(builds_on)
+    }
+    fn leads_only_to(self, first: FileId, is_open: impl Fn(&super::links::Learned) -> bool) -> bool {
         let (mut seen, mut left) = (Set::default(), vec![first]);
         while let Some(file) = left.pop() {
             if !seen.insert(file) {
@@ -922,7 +934,7 @@ impl<'w, 'a> Ask<'w, 'a> {
             }
             self.asker.note(HEAD, self.number(file));
             let script = &self.game.scripts[file as usize];
-            if script.links.needs_more || seen.len() > MOST {
+            if is_open(&script.links) || seen.len() > MOST {
                 return false;
             }
             for target in &script.file.requires.0 {
@@ -935,8 +947,34 @@ impl<'w, 'a> Ask<'w, 'a> {
     }
     /// Whether a name stands anywhere in the game where it isn't just called as a part of something.
     pub fn is_given(self, name: &str) -> bool {
+        self.stands(name, |all| {
+            all & mention::FIRED == 0 && all & (mention::GIVEN | mention::NEEDED | mention::RUN) != 0
+        })
+    }
+    /// Whether a name stands anywhere in the game where the line doesn't fail if there is no such thing. Nearly always
+    /// the script that asks has it itself, or it's a function.
+    pub fn may_be_there(self, name: &str, own: FileId) -> bool {
         self.asker.note(MENTIONED, name);
-        self.game.scripts.iter().any(|script| script.links.mentioned.get(name).is_some_and(|only_called| !only_called))
+        let is_own = self.game.scripts[own as usize].links.mentioned.get(name);
+        let is_own = is_own.is_some_and(|all| all & (mention::GIVEN | mention::RUN) != 0);
+        // The script with the function has its name.
+        if is_own || name.len() > 2 && self.game.by_name.contains_key(name) {
+            return true;
+        }
+        self.stands(name, |all| all & (mention::GIVEN | mention::RUN) != 0)
+    }
+    /// Whether a type says that something has this name.
+    pub fn is_typed(self, name: &str) -> bool {
+        self.stands(name, |all| all & mention::TYPED != 0)
+    }
+    /// Whether the game calls something with this name.
+    pub fn is_run(self, name: &str) -> bool {
+        self.stands(name, |all| all & (mention::PART | mention::RUN) != 0)
+    }
+    /// Whether everything that any script loads is in the game.
+    pub fn is_whole(self) -> bool {
+        self.asker.note(MENTIONED, "");
+        !self.game.scripts.iter().any(|script| script.links.needs_more)
     }
     /// The group of modules that can't be loaded without this one, and the other way round.
     pub fn knot(self, file: FileId) -> Option<u32> {
@@ -1128,12 +1166,13 @@ fn parts(script: &Learned, number: usize, marks: &[u32]) -> Vec<(Cell, u64)> {
     for reach in &links.hears {
         put!(HEARD, (), print(reach));
     }
-    for (name, only_called) in &links.mentioned {
-        put!(MENTIONED, name, u64::from(*only_called));
+    for (name, mention) in &links.mentioned {
+        put!(MENTIONED, name, u64::from(*mention));
     }
     if links.needs_more {
         let loaded: Vec<_> = file.requires.0.iter().map(|target| (target.name, target.which)).collect();
-        put!(MENTIONED, "", if links.answers_all { print(&loaded) } else { 0 });
+        let loaded = if links.answers_all { print(&loaded) } else { 0 };
+        put!(MENTIONED, "", print(&(links.loads_unknown, loaded)));
     }
     // Together what belongs to one fact, and otherwise as it was.
     all.sort_by_key(|(cell, _)| *cell);

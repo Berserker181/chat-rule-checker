@@ -1653,3 +1653,231 @@ print({ 1 } + 2)
 print("a" .. handler)
 local plain = { 5 }
 print(plain - handler)
+=== a field that nothing in the game ever gives
+Scene:7 Scene:11 Scene:12
+--- Scene
+local Scene = {}
+Scene.__index = Scene
+function Scene.new()
+	local self = setmetatable({}, Scene)
+	self.parts = {}
+	self.size = 5
+	self.Holder.OnResize = function() end
+	return self
+end
+function Scene:clear(name)
+	self._changed:Destroy()
+	print(self._routes[name], self.parts[name], self.size)
+end
+return Scene
+--- Main
+local Scene = require(script.Parent.Scene)
+Scene.new():clear("a")
+=== a field that comes from somewhere
+nothing
+--- Fields
+return { "_routes" }
+--- Scene
+local Fields = require(script.Parent.Fields)
+local Scene = {}
+Scene.__index = Scene
+function Scene.new(given)
+	local self = setmetatable({}, Scene)
+	for _, name in Fields do
+		self[name] = {}
+	end
+	return self
+end
+function Scene:clear(name)
+	print(self._routes[name])
+	if self._extra then
+		print(self._extra[name])
+	end
+	print(self._unknown[name])
+end
+return Scene
+=== a class that is built on something that isn't in the game
+nothing
+--- Scene
+local Base = require(game.ReplicatedStorage.Packages.Base)
+local Scene = setmetatable({}, Base)
+Scene.__index = Scene
+function Scene:clear(name)
+	print(self._routes[name])
+end
+return Scene
+=== a child of an object is no field
+nothing
+--- Main
+local function open(self)
+	self.Frame.Visible = true
+	self.Frame.Holder.Label.Text = "a"
+end
+open(script.Parent)
+=== a function that nothing in the game ever gives
+Main:3 Main:6
+--- Main
+local graphs = {}
+local function walk(graph, start)
+	for other in graph:GetNodeConnections(start) do
+		print(other)
+	end
+	graph.sortAllNodes(start)
+	graph:GetChildren()
+end
+walk(_G.graph, 2)
+function graphs.add(graph)
+	graphs[#graphs + 1] = graph
+end
+=== a function that could come from something that isn't in the game
+nothing
+--- Main
+local Graph = require(game.ReplicatedStorage.Packages.Graph)
+local function walk(graph, start)
+	for other in graph:GetNodeConnections(start) do
+		print(other)
+	end
+end
+walk(Graph.new(), 2)
+=== a module's own table without the function
+Option:3
+--- Option
+local Option = {}
+function Option.wrap(value)
+	return Option.new(value)
+end
+return Option
+--- Other
+local Other = {}
+function Other.new() end
+return Other
+=== a service that a framework outside of the game fills
+nothing
+--- Service
+local Service = {}
+function Service:start()
+	Service:log("starting")
+	self.changed:connect(print)
+end
+return Service
+--- Main
+local Framework = require(game.ReplicatedStorage.Packages.Framework)
+Framework.load(script.Parent)
+=== a function that only something outside of the game would call
+nothing
+--- Maid
+local Maid = {}
+function Maid:givePromise(promise)
+	local nextOne = promise.resolvedNow(promise)
+	nextOne:finallyDo(print)
+end
+return Maid
+=== names of remotes are there as well
+nothing
+--- Car
+local Car = {}
+Car.__index = Car
+function Car.new()
+	local self = setmetatable({}, Car)
+	self.action = game.ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Action")
+	return self
+end
+function Car:drive()
+	self.action:FireServer()
+end
+Car.new():drive()
+return Car
+=== another variable with the name of the module
+nothing
+--- Mods
+local module = {}
+function module.setup(all)
+	for _, module in all do
+		module.createNow()
+	end
+end
+return module
+=== what somebody outside of the game gives
+nothing
+--- Test
+return function(given)
+	local one, two = given.client(1), given.client(2)
+	one:clickThere("Play")
+	two:clickThere("Play")
+end
+=== a type says that it's there
+nothing
+--- List
+type Options = { drawItem: (number) -> () }
+local List = {}
+function List.show(options: Options)
+	options.drawItem(1)
+end
+List.show(_G.options)
+return List
+=== the script next door answers for each name of its own table
+Property:9
+--- Promise
+local Promise = {}
+setmetatable(Promise, { __index = function(_, name) error(name) end })
+return Promise
+--- Property
+local Promise = require(script.Parent.Promise)
+local Property = {}
+Property.__index = Property
+function Property.new()
+	return setmetatable({ change = Promise }, Property)
+end
+function Property:stop()
+	print(self.change)
+	self.Object:Destroy()
+end
+return Property
+=== nearly the name of another field
+Player:5
+--- Player
+local Framework = require(game.ReplicatedStorage.Packages.Framework)
+local Player = { Settings = {} }
+function Player:reset()
+	for name in self.Settings do
+		self.Setting[name] = nil
+	end
+end
+return Player
+=== a function of the own class that needs the object
+Screen:8
+--- Screen
+local Screen = {}
+Screen.__index = Screen
+function Screen:draw()
+	print(self.size)
+end
+function Screen:clear()
+	self.size = 0
+	self.draw()
+	self:draw()
+	self.count()
+	self.close()
+end
+function Screen.close() end
+function Screen:count()
+	print(5)
+end
+return Screen
+=== a function of the object that is put in without it
+nothing
+--- Screen
+local Screen = {}
+Screen.__index = Screen
+function Screen.new(size)
+	local self = setmetatable({ size = size }, Screen)
+	self.draw = function() Screen.draw(self) end
+	return self
+end
+function Screen:draw()
+	print(self.size)
+end
+function Screen:clear()
+	self.draw()
+end
+return Screen

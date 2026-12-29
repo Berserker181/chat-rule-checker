@@ -158,6 +158,8 @@ pub struct Parsed<'a> {
     /// For what is right inside "Shop = { ... }", where the word "Shop" is.
     owner_at: Map<At, At>,
     pub mentions: Set<&'a str>,
+    /// The names that its types say something has: "type Options = { draw: () -> () }".
+    pub type_fields: Set<&'a str>,
     /// The functions in order. The last one stands for the code outside every function.
     pub functions: Vec<Func<'a>>,
     function_at: Vec<u32>,
@@ -316,13 +318,19 @@ fn is_closer(code: &str) -> bool {
 }
 
 /// Leaves out everything that only says something about types.
-fn without<'a>(mut all: Vec<Token<'a>>, types: &[Span]) -> Vec<Token<'a>> {
+fn without<'a>(mut all: Vec<Token<'a>>, types: &[Span], fields: &mut Set<&'a str>) -> Vec<Token<'a>> {
     let mut left = types.iter().peekable();
+    let mut last = "";
     if !types.is_empty() {
         all.retain(|token| {
             let at = token.start() as u32;
             while left.next_if(|place| place.end <= at).is_some() {}
-            left.peek().is_none_or(|place| at < place.start)
+            let stays = left.peek().is_none_or(|place| at < place.start);
+            if !stays && token.value == ":" && !last.is_empty() {
+                fields.insert(last);
+            }
+            last = if stays || token.kind != Kind::Name { "" } else { token.value };
+            stays
         });
     }
     all
@@ -688,8 +696,9 @@ impl<'a> Parsed<'a> {
     /// Without a picture, the word decides what a name stands for.
     pub fn new(source: &'a str, module: Option<&'a str>, picture: &Picture, aims: Aims<'a>) -> (Self, File<'a>) {
         let tokens = tokenize(source);
+        let mut type_fields = Set::default();
         let tokens = match &picture.types {
-            Some(types) => without(tokens, types),
+            Some(types) => without(tokens, types, &mut type_fields),
             None => without_types(tokens),
         };
         budget::between();
@@ -726,6 +735,7 @@ impl<'a> Parsed<'a> {
             in_function: vec![false; size],
             owner_at: blocks.owner_at,
             mentions: known.into_keys().collect(),
+            type_fields,
             longer: Vec::new(),
             firsts: Vec::new(),
             owned: Map::default(),

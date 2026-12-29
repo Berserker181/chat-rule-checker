@@ -5,6 +5,9 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 ## Next version
 
 - **Four checks now only say "Maybe":** player text without a filter, scrambled code, functions that don't exist, and "." mixed up with ":". In public projects they were wrong more often than right. They are counted apart: "3 problems, 2 maybe".
+- **Finds more:** fields and functions that nothing in the whole game ever gives, as in `self._changed:Disconnect()` and `graph:GetNodes()`, a module that calls a function it doesn't have itself, and `self.draw()` where `draw` needs the object.
+- **Corrected:** a module's own `Connect`, as in `Net:Connect("opened", handler)`, is no longer taken for the one of an event.
+- **Corrected:** `event -= handler` is no longer reported if the object could have a metatable that says what happens.
 - **Corrected:** `by[k]={}end` without a space before `end` no longer leads to a wrong "This is nil".
 - **Corrected:** in scripts close to Luau's limit of 200 locals, values such as `lshift(1, 19)` are no longer counted, because Luau works them out beforehand.
 - **Corrected:** `function DataStore:GetAsync()` is no longer taken for a call that saves something.

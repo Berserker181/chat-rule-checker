@@ -40,7 +40,7 @@ print(fs.readFile("a.txt")) --! missing-function: fine | the library of another 
 local Member = {}
 Member.__index = Member
 function Member:Ask(player, ...)
-	return self.remoting:InvokeClient(self.name, player, ...) --! invoke-client: fine | Roblox's own wants the player first
+	return self.remoting:InvokeClient(self.name, player, ...) --! invoke-client: fine | Roblox's own wants the player first; failing-line: confirmed | nothing ever gives a member its "remoting"
 end
 return Member
 --@@ ServerScriptService.Ask (Script)
