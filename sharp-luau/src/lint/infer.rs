@@ -457,12 +457,35 @@ impl Linter<'_> {
         })
     }
 
+    /// Can the metatable of this side say what happens with a function or a table on the other one, as in
+    /// "event -= handler"? Joining an unknown value to text goes wrong far more often than it's meant.
+    fn may_decide(&self, op: BinOp, expr: &Expr) -> bool {
+        let is_known = match self.infer(expr) {
+            Type::Unknown => self.flow.value(expr).is_some_and(|value| value.kinds != 0),
+            Type::Table => true,
+            _ => return false,
+        };
+        if !is_known {
+            return op != BinOp::Concat;
+        }
+        let is_module =
+            self.flow.value(expr).is_some_and(|value| matches!(value.what, What::Site(_) | What::Import(_)));
+        self.kinds_of(expr) & (TABLE | OTHER) != 0 && (is_module || !self.is_plain_table(expr))
+    }
+
     fn look_at_operands(&mut self, op: BinOp, a: &Expr, b: &Expr, span: Span) {
         let types = [self.infer(a), self.infer(b)];
         let sides = [(types[0], a), (types[1], b)];
+        let can_be_meant = |ty: Type, side: &Expr, other: &Expr| {
+            let is_given = matches!(ty, Type::Function | Type::Table)
+                || ty == Type::Unknown && self.kinds_of(side) & !(FUNCTION | TABLE | NILS) == 0;
+            is_given && self.may_decide(op, other)
+        };
+        let meant = [can_be_meant(types[0], a, b), can_be_meant(types[1], b, a)];
+        let unmeant = || sides.into_iter().zip(meant).filter(|(_, meant)| !meant).map(|(side, _)| side);
         match op {
             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::FloorDiv | BinOp::Mod | BinOp::Pow => {
-                for (ty, side) in sides {
+                for (ty, side) in unmeant() {
                     if self.is_no_number(side) {
                         self.error(
                             "TypeMismatch",
@@ -488,7 +511,7 @@ impl Linter<'_> {
                 }
             }
             BinOp::Concat => {
-                for (ty, side) in sides {
+                for (ty, side) in unmeant() {
                     if !matches!(ty, Type::Unknown | Type::Number | Type::Str) {
                         let message = format!(
                             "Joining {} to text fails; use tostring() or a `text {{value}}` string",

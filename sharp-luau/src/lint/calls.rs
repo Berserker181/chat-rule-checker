@@ -522,7 +522,10 @@ impl Linter<'_> {
             "IsA" if ty == Type::Unknown && literal(first).is_some_and(|name| self.is_enum(name)) => {}
             _ if TAKES_CLASS.contains(&&**name) => self.class_name(first, matches!(ty, Type::Object(..))),
             "RequestAsync" if matches!(ty, Type::Object("HttpService", _)) => self.web_request(first),
-            "Connect" | "Once" | "ConnectParallel" => self.callback(first, name, ty != Type::Unknown),
+            // A module of the game can have its own "Connect", which takes a name first.
+            "Connect" | "Once" | "ConnectParallel" => {
+                self.callback(first, name, matches!(ty, Type::Object("RBXScriptSignal", _)));
+            }
             "format" if ty == Type::Str => {
                 if let Some(template) = literal(Some(&call.func)) {
                     self.format(template, &call.args, call.func.span);

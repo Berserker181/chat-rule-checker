@@ -1589,3 +1589,67 @@ local part = workspace:FindFirstChildOfClass("NewestPart")
 if part then
 	part:DoSomethingNew()
 end
+=== Connect of an own module takes what it wants
+nothing
+--- Net
+local Net = {}
+function Net:Connect(name, handler)
+	Net[name] = handler
+end
+function Net.Once(self, name, handler)
+	Net[name] = handler
+end
+return Net
+--- Main
+local Net = require(script.Parent.Net)
+Net:Connect("opened", function() end)
+Net:Once("opened", function() end)
+local pending = {}
+function pending:Connect(group, name, handler)
+	self[group .. name] = handler
+end
+pending:Connect("shop", "opened", function() end)
+=== a real signal still needs a function
+Main:1 Main:4
+--- Main
+workspace.ChildAdded:Connect("opened")
+local Players = game:GetService("Players")
+local signal = Players.PlayerAdded
+signal:Connect(5)
+=== a handler is taken off an object that knows how
+nothing
+--- Event
+local Event = {}
+Event.__index = Event
+Event.__add = function(self, handler)
+	self.handlers[handler] = true
+	return self
+end
+Event.__sub = function(self, handler)
+	self.handlers[handler] = nil
+	return self
+end
+function Event:Wait()
+	local event = self
+	local function handler()
+		event -= handler
+	end
+	event += handler
+end
+function Event.new()
+	return setmetatable({ handlers = {} }, Event)
+end
+return Event
+--- Main
+local Event = require(script.Parent.Event)
+local event = Event.new()
+event += function() end
+=== a function or a table with something that is known never calculates
+Main:2 Main:3 Main:4 Main:6
+--- Main
+local function handler() end
+print(handler + 1)
+print({ 1 } + 2)
+print("a" .. handler)
+local plain = { 5 }
+print(plain - handler)
