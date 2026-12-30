@@ -4853,3 +4853,29 @@ return function(tree)
 		one.Nothing = 6
 	end
 end
+=== code for another program that runs Luau
+Main:5 Main:9
+--- Main
+if __LEMUR__ then
+	os.exit(1)
+end
+if DEBUG_MODE then else
+	os.exit(2)
+end
+if script and __LEMUR__ and math.random() > 0.5 then
+	os.exit(3)
+else os.exit(4)
+end
+=== a global that the script sets itself
+Main:3
+--- Main
+OUTSIDE = math.random() > 0.5
+if OUTSIDE then
+	os.exit(1)
+end
+=== the global of another program that runs Luau
+Main:3
+--- Main
+local wait = zune.task.wait
+wait(1)
+print(zone.task)

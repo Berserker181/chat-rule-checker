@@ -93,6 +93,9 @@ const TEST_GLOBALS: [&str; 19] = [
     "jest",
 ];
 
+/// Globals that other programs that run Luau give to their scripts. Who uses one writes for that program.
+const FOREIGN_GLOBALS: [&str; 1] = ["zune"];
+
 /// Finds the problems in a script, in the order of the source. As long as
 /// there are syntax errors, only those are reported.
 pub fn check(source: &[u8]) -> Vec<Diagnostic> {
@@ -355,6 +358,8 @@ struct Linter<'a> {
     assigned: HashSet<Rc<str>>,
     /// Globals that the script calls inside a `pcall`, to see whether they are there.
     tried: HashSet<Rc<str>>,
+    /// What only runs if a global has a value: "if __LEMUR__ then os.exit(1) end".
+    behind: Vec<(Rc<str>, Span)>,
     /// The tables that are only ever lists.
     lists: OnceCell<HashSet<LocalId>>,
     /// Every name that the script uses for a field.
@@ -421,6 +426,7 @@ impl<'a> Linter<'a> {
             globals: Vec::new(),
             assigned: HashSet::new(),
             tried: HashSet::new(),
+            behind: Vec::new(),
             lists: OnceCell::new(),
             fields: HashSet::new(),
             methods: HashMap::new(),
@@ -811,6 +817,7 @@ impl<'a> Linter<'a> {
             StatKind::If { arms, otherwise } => {
                 for (index, (cond, block)) in arms.iter().enumerate() {
                     self.with_condition(cond, |lint| lint.conditional(block));
+                    self.note_behind(cond, block);
                     if let Some((first, _)) = arms[..index].iter().find(|(other, _)| infer::same(other, cond)) {
                         let line = self.lines.line(first.span.start);
                         let message = format!("This was already checked on line {line}, so this branch never runs");
@@ -1222,6 +1229,34 @@ impl<'a> Linter<'a> {
                 && after.starts_with(b")")
     }
 
+    /// Remembers the globals without which a block never runs.
+    fn note_behind(&mut self, cond: &Expr, block: &Block) {
+        match &cond.ungrouped().kind {
+            ExprKind::Global(name) => {
+                if let (Some(first), Some(last)) = (block.stats.first(), block.stats.last()) {
+                    let span = Span { start: first.span.start, end: last.span.end };
+                    self.behind.push((name.clone(), span));
+                }
+            }
+            ExprKind::Binary(BinOp::And, a, b) => {
+                self.note_behind(a, block);
+                self.note_behind(b, block);
+            }
+            _ => {}
+        }
+    }
+
+    /// Takes back what was found in code that only runs in another program, because Roblox doesn't have the global that it
+    /// asks for.
+    fn forget_other_programs(&mut self) {
+        let behind = std::mem::take(&mut self.behind);
+        let is_missing = |name: &Rc<str>| !self.api.globals.contains_key(&**name) && !self.assigned.contains(name);
+        let never: Vec<Span> = behind.into_iter().filter(|(name, _)| is_missing(name)).map(|(_, span)| span).collect();
+        if !never.is_empty() {
+            self.found.retain(|one| !never.iter().any(|at| at.start <= one.span.start && one.span.end <= at.end));
+        }
+    }
+
     /// The checks that need to have seen every use of a global.
     fn finish(&mut self) {
         let uses = std::mem::take(&mut self.globals);
@@ -1257,6 +1292,7 @@ impl<'a> Linter<'a> {
                 }
             } else if !self.assigned.contains(name)
                 && !TEST_GLOBALS.contains(&name)
+                && !FOREIGN_GLOBALS.contains(&name)
                 && !(name == "fail" && is_test)
                 && !asked.contains(name)
                 && !self.tried.contains(name)
@@ -1271,6 +1307,7 @@ impl<'a> Linter<'a> {
                 self.warn("GlobalUsedAsLocal", start.span, message);
             }
         }
+        self.forget_other_programs();
     }
 
     fn unknown_global(&mut self, global: &GlobalUse, seen: &mut Unknown<'a>) {

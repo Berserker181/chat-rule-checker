@@ -105,3 +105,23 @@ fn a_module_that_nothing_loads_belongs_to_what_can_not_be_read() {
     assert_eq!(found("require(script.Parent.Shop):Init()", true), [3, 4]);
     assert_eq!(found("for _, one in script.Parent:GetChildren() do require(one):Init() end", true), [3, 4]);
 }
+
+/// Tests that are run on a computer lie next to the modules of a game.
+#[test]
+fn a_module_for_the_lua_of_a_computer() {
+    let source = "package.path = \"./?.lua;\" .. package.path\nlocal shop = require(\"shop\")\nif not shop.works() then\n\tos.exit(1)\nend\nprint(shp.name)";
+    let found = |class: &'static str, main: &str| {
+        let runs = |class| Runs::new(class, None, None, Some("ServerScriptService"));
+        let script =
+            |name, path, class, source| Script { name: Some(name), path: Some(path), source, runs: runs(class) };
+        let all = [
+            script("Main", "ServerScriptService.Main", "Script", main),
+            script("Test", "ServerScriptService.Test", class, source),
+        ];
+        let found = check(&all, &[]);
+        found.iter().filter(|one| one.place.script == 1).map(|one| one.place.line).collect::<Vec<_>>()
+    };
+    assert!(found("ModuleScript", "print(1)").is_empty());
+    assert_eq!(found("Script", "print(1)"), [1, 4, 6]);
+    assert_eq!(found("ModuleScript", "require(script.Parent.Test)"), [1, 4, 6]);
+}

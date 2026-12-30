@@ -1000,6 +1000,19 @@ impl<'w, 'a> Ask<'w, 'a> {
         }
         false
     }
+    /// Whether this is a module, or was never said to be anything else, and no other script loads it.
+    pub fn is_left_alone(self, file: FileId) -> bool {
+        let script = &self.game.scripts[file as usize];
+        self.asker.note(REQUIRED, "");
+        let Some(module) = script.file.module.filter(|_| !script.file.is_started) else { return false };
+        self.asker.note(REQUIRED, module);
+        let is_it = |target: &Target<'a>| {
+            target.name == module && (target.which == Which::ByName || self.unique(*target) == Some(file))
+        };
+        !self.game.scripts.iter().any(|other| {
+            other.file.requires.0.iter().any(is_it) || is_in(&script.links.path, &other.links.folders)
+        })
+    }
     fn leads_only_to(self, first: FileId, is_open: impl Fn(&super::links::Learned) -> bool) -> bool {
         let (mut seen, mut left) = (Set::default(), vec![first]);
         while let Some(file) = left.pop() {

@@ -1085,6 +1085,10 @@ impl<'a> Checking<'_, 'a> {
             p.assigned.contains(root)
                 || p.functions.iter().any(|func| func.owner.is_none() && func.name == Some(root.text))
         };
+        // The other half of the program knows what is in "os", and whether that line ever runs.
+        if !is_field && is_global && index == first + 2 && api().libraries.contains_key(root.text) && !is_made_here() {
+            return;
+        }
         let is_from_outside = is_global && !is_known_root() && !is_made_here();
         if !(is_field && is_of_self) && (is_from_outside || self.is_optional(first, index)) {
             return;
