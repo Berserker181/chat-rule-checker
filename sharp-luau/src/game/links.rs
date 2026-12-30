@@ -531,7 +531,13 @@ fn learn_listener<'a>(p: &Parsed<'a>, index: At, all: &mut Learned<'a>) {
         params: func.map_or_else(Vec::new, |func| p.functions[func].params.clone()),
         call: is_elsewhere.then(|| p.call_at(at + 2)),
     };
+    all.heard.extend(last_name(remote).map(|name| (name, heard.clone())));
     all.heard.push((remote, heard));
+}
+
+/// The remote at the end of a way that is one text: "Buy" in "Shop.Buy".
+fn last_name(remote: &str) -> Option<&str> {
+    remote.rsplit_once('.').map(|(_, name)| name).filter(|name| !name.is_empty())
 }
 
 /// What the script puts into the table with this name, if it isn't "table.name =". "" can be anything.
@@ -1255,10 +1261,13 @@ impl<'a> Checking<'_, 'a> {
 
     fn check_message(&mut self, index: At, remote: &str, game: Ask<'_, 'a>) {
         let p = self.p;
-        let Some((file, listener)) = game.heard(remote) else {
+        // Resources:Get("Shop.Buy") can be a remote with this name, or "Buy" in "Shop".
+        let names = || std::iter::once(remote).chain(last_name(remote));
+        let Some((file, listener)) = names().find_map(|name| game.heard(name)) else {
             let sent = p.remotes.sent.iter().find(|sent| p.index_of(sent.at) == Some(index));
             let way = sent.map(|sent| &*sent.steps);
-            let is_missing = is_known(p, index - 2) && !game.hears(remote, way) && !game.is_mentioned(remote);
+            let is_heard = |name| game.hears(name, way) || game.is_mentioned(name);
+            let is_missing = is_known(p, index - 2) && !names().any(is_heard);
             if is_missing && !is_called_otherwise(p, remote) && !asks_for_class(p, index - 2) {
                 self.report(Problem::new("unheard-remote", p.line(index)));
             }

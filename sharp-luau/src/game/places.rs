@@ -218,7 +218,12 @@ impl<'a> Places<'a> {
         let mut found = same.iter().filter(is_it);
         match (found.next(), found.next()) {
             // The others can't be meant, because their names on the way are different ones.
-            (Some((only, _)), None) => Meaning { maybe: vec![*only], is_certain: need.is_certain, is_missing: false },
+            // But "tool.Config" can be in a tool that isn't in the game yet, whatever else is called "Config".
+            (Some((only, _)), None) => Meaning {
+                maybe: vec![*only],
+                is_certain: need.is_certain && (need.base == Base::Alias || need.steps.len() > 1),
+                is_missing: false,
+            },
             // "@tools/src/gate" isn't the module "gate" of another folder.
             (None, _) if need.base == Base::Alias && need.steps.len() > 1 => {
                 Meaning { is_missing: self.has_tree, ..Meaning::default() }

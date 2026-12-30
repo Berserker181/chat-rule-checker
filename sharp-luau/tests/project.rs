@@ -200,6 +200,31 @@ fn other_ways_to_write_a_project() {
 }
 
 #[test]
+fn what_a_project_puts_into_a_missing_folder_is_there() {
+    let folder = Folder::new(
+        "missing",
+        &[
+            (
+                "default.project.json",
+                r#"{"tree": {"$className": "DataModel", "ReplicatedStorage": {
+                    "Packages": {"$path": "Packages", "Own": {"$path": "src"}, "Gone": {"$path": "gone"}}}}}"#,
+            ),
+            ("src/init.luau", "return 1"),
+        ],
+    );
+    let (things, notes) = tree(&folder, "");
+    assert_eq!(
+        things,
+        [
+            "ReplicatedStorage ReplicatedStorage",
+            "ReplicatedStorage.Packages Folder",
+            "ReplicatedStorage.Packages.Own ModuleScript <return 1>",
+        ]
+    );
+    assert_eq!(notes.len(), 2, "{notes:?}");
+}
+
+#[test]
 fn damaged_projects_are_told_and_never_stop_the_program() {
     let folder = Folder::new("damaged", &[("a/x.txt", "")]);
     let why = |name: &str, text: Option<&str>| {

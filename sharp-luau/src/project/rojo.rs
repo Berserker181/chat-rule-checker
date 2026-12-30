@@ -216,9 +216,12 @@ impl Reader {
         if thing.class.is_empty() || thing.class == "Folder" {
             thing.class = match class.or_else(|| usual_class(name, parent)) {
                 Some(class) => class.into(),
-                None if path.is_some() && !is_found => return None,
+                // What the project file itself puts into it is there all the same.
+                None if path.is_some() && !is_found && !entries.iter().any(|(name, _)| !name.starts_with('$')) => {
+                    return None;
+                }
                 None => {
-                    if !is_found {
+                    if !is_found && path.is_none() {
                         self.tree.note(format!("The entry \"{name}\" of the project file doesn't say what it is"));
                     }
                     "Folder".into()

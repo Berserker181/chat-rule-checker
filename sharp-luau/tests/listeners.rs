@@ -97,3 +97,18 @@ fn a_message_from_an_unknown_place_can_be_heard_by_any_loop() {
         "for _, remote in game.ReplicatedStorage.Shop:GetChildren() do\n\tremote.OnServerEvent:Connect(print)\nend";
     assert!(unheard(client, server).is_empty());
 }
+
+#[test]
+fn a_way_that_is_one_text_ends_at_the_remote() {
+    let client = "local Find = require(game:GetService('ReplicatedStorage').Find)\nlocal buy = Find:GetResource('Shop.Buy')\nbuy:FireServer(1)\nFind.get('Pets.Feed'):FireServer(1)";
+    assert_eq!(unheard(client, "print('hello')"), [3, 4]);
+    let made = "local remote = Instance.new('RemoteEvent')\nremote.Name = 'Buy'";
+    assert_eq!(unheard(client, &listens(made)), [4]);
+    assert_eq!(unheard(client, &listens("local remote = RS.Shop.Buy")), [4]);
+    // The whole text can be a name as well.
+    assert_eq!(unheard(client, &listens(&made.replace("Buy", "Shop.Buy"))), [4]);
+    // The listener can say it in the same way.
+    let found = "local Find = require(RS.Find)\nlocal remote = Find:GetResource('Shop.Buy')";
+    assert_eq!(unheard(CLIENT, &listens(found)), [4]);
+    assert_eq!(unheard(client, &listens(found)), [4]);
+}
