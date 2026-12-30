@@ -682,31 +682,20 @@ impl<'a> Checking<'_, 'a> {
         }
     }
 
-    /// Does "remote:InvokeClient(player)" stand alone in a thread of its own, so that a player who never answers holds up
-    /// nothing? task.spawn(function() pcall(function() ... end) end)
+    /// Does "remote:InvokeClient(player)" run in a thread of its own, so that a player who never answers holds up nothing
+    /// else? task.spawn(function() local answer = remote:InvokeClient(player) ... end), also with a pcall in between.
     fn nobody_waits(&self, index: At) -> bool {
         let p = self.p;
-        // task.spawn(function() local answer = remote:InvokeClient(player) ... end): only this thread waits.
-        let handed = p.enclosing(index).filter(|func| p.code(func.start - 1) == "(").map(|func| p.code(func.start - 2));
-        if matches!(handed, Some("spawn" | "defer" | "Spawn" | "Defer"))
-            || handed == Some("create") && p.enclosing(index).is_some_and(|func| p.code(func.start - 4) == "coroutine")
-        {
-            return true;
-        }
-        if !p.starts_statement(p.path_start(index)) {
-            return false;
-        }
-        let mut last = p.end_of(index + 1);
         for number in p.around(index) {
-            let func = &p.functions[number];
-            let caller = p.code(func.start - 2);
-            // Nothing comes after it in this function.
-            if p.code(func.start - 1) != "(" || last + 1 != func.last {
+            let start = p.functions[number].start;
+            if p.code(start - 1) != "(" {
                 return false;
             }
-            match caller {
-                "spawn" | "defer" => return true,
-                "pcall" => last = p.end_of(func.start - 1),
+            match (p.code(start - 4), p.code(start - 2)) {
+                (_, "spawn" | "defer" | "Spawn" | "Defer") | ("coroutine", "create") => return true,
+                // A promise runs its function on its own, too: Promise.new(function(resolve) ... end)
+                ("Promise", "new" | "try" | "Try") => return true,
+                (_, "pcall") => {}
                 _ => return false,
             }
         }

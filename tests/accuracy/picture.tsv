@@ -236,6 +236,7 @@ regressions/thirteenth-look	unfiltered-text	ServerScriptService.Keys:12	remotes.
 regressions/thirteenth-look	failing-line	StarterPlayer.StarterPlayerScripts.Panel:5	label.Font = round
 regressions/thirteenth-look	failing-line	StarterPlayer.StarterPlayerScripts.Panel:8	table.insert(list, string.gsub(label.Text, " ", ""))
 regressions/thirteenth-look	failing-line	StarterPlayer.StarterPlayerScripts.Panel:11	if state == States.Canceled then
+regressions/threads-that-wait	invoke-client	ServerScriptService.OnlyPcall:4	return ask:InvokeClient(player)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:6	Signs:Say(words)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:9	Signs.Say(Signs, words)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:15	Signs.write(1, words)
