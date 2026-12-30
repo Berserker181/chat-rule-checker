@@ -330,3 +330,17 @@ local function first(list) return list[1] end
 local way = path:GetWaypoints()
 if way or first(way) then print(#way) end
 print(way.X.Y, #workspace:GetTags())
+---
+-- what a method gets from another function
+local function parts()
+	local all = {}
+	for _, part in workspace:GetDescendants() do table.insert(all, part) end
+	return all
+end
+local function name(at) return "n" .. at end
+local function find(list) return list[1] end
+print(workspace:IsAncestorOf(parts())) --!
+print(workspace:IsAncestorOf(find(parts())))
+workspace:FindFirstChild(parts()) --!
+workspace:FindFirstChild(name(1))
+workspace:GetAttributeChangedSignal("a"):Connect(name(1)) --!

@@ -8,7 +8,7 @@ use super::{arguments, deprecation, did_you_mean, Linter, Use};
 use crate::ast::*;
 use crate::diag::{Severity, Span};
 use crate::flow::is_library_function;
-use crate::possible::{What, FALSE, FUNCTION, NILS, NUMBER, OTHER, TABLE, TRUE};
+use crate::possible::{What, FALSE, FUNCTION, NILS, NUMBER, OTHER, TABLE, TEXT, TRUE};
 use crate::stdlib::{format::count_values, pattern};
 
 /// The fewest and the most arguments of built-in functions.
@@ -659,7 +659,10 @@ impl Linter<'_> {
         for (at, (arg, wanted)) in call.args.iter().zip(takes.split(',')).enumerate() {
             let is_optional = wanted.ends_with('?');
             let wanted = wanted.trim_end_matches('?');
-            let given = self.infer(arg);
+            let given = match self.infer(arg) {
+                Type::Unknown => self.type_by_flow(arg),
+                given => given,
+            };
             let is_class = |ty: &str| self.api.types.get(ty).is_some_and(|ty| ty.is_class);
             let is_plain =
                 |ty: &str| FIXED.contains(&ty) || matches!(ty, "TweenInfo" | "RaycastParams" | "OverlapParams");
@@ -686,6 +689,20 @@ impl Linter<'_> {
                 self.error("TypeMismatch", arg.span, message);
                 return;
             }
+        }
+    }
+
+    /// What an expression certainly is because of what the script did before.
+    fn type_by_flow(&self, expr: &Expr) -> Type {
+        let is = |kinds| self.flow.value(expr).is_some_and(|value| value.kinds != 0 && value.is(kinds));
+        if self.is_plain_table(expr) {
+            Type::Table
+        } else if is(NUMBER) {
+            Type::Number
+        } else if is(TEXT) {
+            Type::Str
+        } else {
+            Type::Unknown
         }
     }
 
