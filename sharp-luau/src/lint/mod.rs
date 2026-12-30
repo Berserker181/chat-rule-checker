@@ -177,6 +177,10 @@ fn find(source: &[u8], parsed: &Parsed, only_errors: bool) -> Vec<Diagnostic> {
     if !only_errors && !parsed.ast.types.is_empty() {
         add_hints(source, parsed, &mut linter.found);
     }
+    if let Some(own) = parsed.with_own_globals(source) {
+        budget::between();
+        add_errors_of_globals(source, &own, &mut linter.found);
+    }
     let (ignored, mut found) = directives(source);
     let errors: HashSet<u32> =
         linter.found.iter().filter(|d| d.severity == Severity::Error).map(|d| d.span.start).collect();
@@ -187,6 +191,23 @@ fn find(source: &[u8], parsed: &Parsed, only_errors: bool) -> Vec<Diagnostic> {
     found.sort_by_key(|d| (d.span.start, d.severity));
     found.dedup_by(|b, a| a.span == b.span && a.message == b.message);
     found
+}
+
+/// The errors that come from what the globals of the script hold. `parsed` has "local" in front of them.
+fn add_errors_of_globals(source: &[u8], parsed: &Parsed, found: &mut Vec<Diagnostic>) {
+    let mut linter = Linter::new(source, parsed);
+    linter.only_errors = true;
+    linter.look();
+    linter.own_arguments();
+    linter.failing_calls();
+    let is_told = |one: &Diagnostic| {
+        found.iter().any(|told| {
+            let is_same = told.span.start <= one.span.end && one.span.start <= told.span.end;
+            told.severity == Severity::Error && is_same
+        })
+    };
+    let new: Vec<_> = linter.found.into_iter().filter(|one| one.severity == Severity::Error && !is_told(one)).collect();
+    found.extend(new);
 }
 
 /// What is only wrong if the types are right that somebody wrote.

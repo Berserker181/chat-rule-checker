@@ -3983,9 +3983,23 @@ fn is_class(name: &[u8]) -> bool {
     std::str::from_utf8(name).is_ok_and(|name| api().types.contains_key(name))
 }
 
+/// Methods that always give a table, though Roblox's list doesn't say of what.
+const GIVES_TABLE: [&str; 7] = [
+    "GetTags",
+    "GetAllTags",
+    "GetAttributes",
+    "GetWaypoints",
+    "GetAccessories",
+    "GetConnectedGamepads",
+    "GetPlayingAnimationTracks",
+];
+
 /// What a method of an object of Roblox gives back.
 fn result_of(class: &str, name: &str) -> Value {
     let member = api().member(class, name).filter(|member| member.is_method());
+    if member.is_some_and(|member| member.result.is_none()) && GIVES_TABLE.contains(&name) {
+        return Value::kinds(TABLE);
+    }
     // Nobody wrote down what it gives, or it can give several values.
     member.and_then(|member| Some(of_roblox(member.result?, member.is_optional))).unwrap_or(Value::ALL)
 }

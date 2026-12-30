@@ -16,6 +16,8 @@ pub struct Parsed {
     pub ast: Ast,
     pub errors: Vec<Diagnostic>,
     flow: OnceCell<Flow>,
+    /// What the game says about the modules that it requires.
+    imports: OnceCell<Imports>,
 }
 
 impl Parsed {
@@ -26,7 +28,24 @@ impl Parsed {
 
     /// The same as one script of a game, with what is known about the modules that it requires. This has to come first.
     pub fn flow_in_game(&self, imports: Imports) -> &Flow {
-        self.flow.get_or_init(|| Flow::in_game(&self.ast, imports))
+        self.flow.get_or_init(|| {
+            _ = self.imports.set(imports.clone());
+            Flow::in_game(&self.ast, imports)
+        })
+    }
+
+    /// The same script with "local" in front of its own globals, if it has some. Nobody else can change those, so
+    /// whatever holds for the variables then holds for the globals too.
+    pub fn with_own_globals(&self, source: &[u8]) -> Option<Self> {
+        let own = own_globals(&self.ast);
+        if own.is_empty() || !self.errors.is_empty() {
+            return None;
+        }
+        let parsed = Self { errors: Vec::new(), ..parse_with(source, own) };
+        if let Some(imports) = self.imports.get() {
+            parsed.flow_in_game(imports.clone());
+        }
+        Some(parsed)
     }
 }
 
@@ -37,7 +56,76 @@ type Res<T> = Result<T, Unwind>;
 const MAX_DEPTH: u32 = 1000;
 pub const MAX_LOCALS: usize = 200;
 
+/// The globals that get their first value in a statement of the script itself, and not inside of something. Later ones
+/// can be anywhere.
+fn own_globals(ast: &Ast) -> HashSet<Rc<str>> {
+    fn global(target: &Expr) -> Option<(&Rc<str>, u32)> {
+        match &target.kind {
+            ExprKind::Global(name) => Some((name, target.span.start)),
+            _ => None,
+        }
+    }
+    let mut own: HashMap<&Rc<str>, u32> = HashMap::new();
+    let mut given: HashSet<&Rc<str>> = HashSet::new();
+    let builtin = &crate::lint::roblox::api().globals;
+    for stat in &ast.main.body.stats {
+        let targets = match &stat.kind {
+            StatKind::Function { target, .. } => std::slice::from_ref(target),
+            StatKind::Assign { targets, .. } => targets,
+            _ => continue,
+        };
+        // "client = nil" often only says that somebody else gives the script this global, with "setfenv".
+        let is_given = match &stat.kind {
+            StatKind::Assign { targets, values } => {
+                values.len() < targets.len() || values.iter().any(|value| matches!(value.kind, ExprKind::Nil))
+            }
+            _ => false,
+        };
+        if is_given {
+            // Its later values are no more certain.
+            given
+                .extend(targets.iter().filter_map(global).map(|(name, _)| name).filter(|name| !own.contains_key(name)));
+            continue;
+        }
+        // "count, list[1] = 0, 1" can't get a "local".
+        if let Some(names) = targets.iter().map(global).collect::<Option<Vec<_>>>() {
+            for (name, start) in names.into_iter().filter(|(name, _)| !builtin.contains_key(&***name)) {
+                own.entry(name).or_insert(start);
+            }
+        }
+    }
+    own.retain(|name, _| !given.contains(name));
+    if own.is_empty() {
+        return HashSet::new();
+    }
+    let mut is_open = false;
+    // What stands above the first value still means the global, and a "local" wouldn't reach it.
+    let mut forget_above = |target: &Expr| {
+        if let Some((name, start)) = global(target) {
+            is_open |= matches!(&**name, "getfenv" | "setfenv" | "loadstring");
+            if own.get(name).is_some_and(|first| start < *first) {
+                own.remove(name);
+            }
+        }
+    };
+    ast.main.body.each_expr(&mut forget_above);
+    ast.main.body.each_stat(&mut |stat| match &stat.kind {
+        StatKind::Function { target, .. } | StatKind::Compound { target, .. } => forget_above(target),
+        StatKind::Assign { targets, .. } => targets.iter().for_each(&mut forget_above),
+        _ => {}
+    });
+    if is_open {
+        return HashSet::new();
+    }
+    own.into_keys().cloned().collect()
+}
+
 pub fn parse(source: &[u8]) -> Parsed {
+    parse_with(source, HashSet::new())
+}
+
+/// Reads a script as if "local" stood where each of these globals gets its first value.
+fn parse_with(source: &[u8], own_globals: HashSet<Rc<str>>) -> Parsed {
     let lexed = lex(source);
     let mut parser = Parser {
         steps: Steps::default(),
@@ -59,6 +147,7 @@ pub fn parse(source: &[u8]) -> Parsed {
         constant_functions: HashSet::new(),
         exports: HashSet::new(),
         module_returns: false,
+        own_globals,
     };
     let mut body = Block::default();
     loop {
@@ -82,7 +171,7 @@ pub fn parse(source: &[u8]) -> Parsed {
         errors.push(Diagnostic { severity: Severity::Error, rule: "Syntax", message, span, because: Vec::new() });
     }
     errors.sort_by_key(|e| e.span.start);
-    Parsed { ast, errors, flow: OnceCell::new() }
+    Parsed { ast, errors, flow: OnceCell::new(), imports: OnceCell::new() }
 }
 
 struct FunctionState {
@@ -117,6 +206,8 @@ struct Opener {
 
 struct Parser {
     steps: Steps,
+    /// See [`parse_with`].
+    own_globals: HashSet<Rc<str>>,
     tokens: Vec<Token>,
     index: usize,
     errors: Vec<Diagnostic>,
@@ -670,6 +761,10 @@ impl Parser {
         })
     }
 
+    fn is_own_global(&self, target: &Expr) -> bool {
+        matches!(&target.kind, ExprKind::Global(name) if self.own_globals.contains(name))
+    }
+
     fn function_statement(&mut self) -> Res<StatKind> {
         let opener = Opener { word: "function", span: self.span() };
         self.advance();
@@ -683,6 +778,11 @@ impl Parser {
             let span = self.span();
             name = self.name("field name")?;
             target = Expr { kind: ExprKind::Field(Box::new(target), name.clone(), span), span: start.to(span) };
+        }
+        if self.is_own_global(&target) {
+            let var = self.declare(name.clone(), start, LocalKind::Function);
+            let func = self.function_body(Some(name), false, opener)?;
+            return Ok(StatKind::LocalFunction { var, func });
         }
         if let ExprKind::Local(id) = target.kind {
             self.assign_to(id, false);
@@ -765,6 +865,14 @@ impl Parser {
             }
             self.expect("=", "assignment")?;
             let values = self.expressions()?;
+            if targets.iter().all(|target| self.is_own_global(target)) {
+                let names = targets.into_iter().filter_map(|target| match target.kind {
+                    ExprKind::Global(name) => Some((name, target.span)),
+                    _ => None,
+                });
+                let vars = names.map(|(name, span)| self.declare(name, span, LocalKind::Variable)).collect();
+                return Ok(StatKind::Local { vars, values });
+            }
             return Ok(StatKind::Assign { targets, values });
         }
         if let Tok::Sym(symbol) = *self.peek() {

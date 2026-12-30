@@ -281,3 +281,52 @@ end
 -- asked, because it can be missing
 if typeof(gethui) == "function" then print(gethui()) end
 assert(typeof(gethwid) == "nil", "not here")
+---
+-- functions without a local
+function clean(list)
+	for at = 1, #list do list[at] = nil end
+end
+function show(text) print(text:upper()) end
+function later() return early() + 1 end
+function early() end
+parts, size = {}, 5
+print(#clean({ 1 })) --!
+show() --!
+show("a")
+print(size.x.y) --!
+size = nil
+print(parts.door)
+---
+-- what can come from elsewhere
+function reset() count = "a" end
+count = 5
+function set(value) name = value end
+name = nil
+client = nil
+reset()
+print(count:upper())
+set("a")
+print(name .. "b", client.UI)
+if game.Name == "x" then function open() return 1 end end
+print(open() + 1)
+wait = function() return "a" end
+print(wait() .. "a")
+---
+-- not next to code that is only a text
+size = 5
+loadstring("size = {}")()
+print(size.x.y)
+---
+-- calls above the function count too
+function start() spawned(game.Players.LocalPlayer) end
+function spawned(player) print(player.Name) end
+function died(player) spawned(player) end
+died()
+start()
+---
+-- a list, so what stands behind "or" never runs
+local path = game:GetService("PathfindingService"):CreatePath()
+local function first(list) return list[1] end
+local way = path:GetWaypoints()
+if way or first(way) then print(#way) end
+print(way.X.Y, #workspace:GetTags())
