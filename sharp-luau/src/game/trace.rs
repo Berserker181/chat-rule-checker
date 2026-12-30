@@ -1171,17 +1171,20 @@ impl<'a> Tracer<'_, 'a> {
             }
         }
         let mut is_words = false;
+        let is_text = p.is_text_at(cursor);
         if self.checked.has_types() {
             let path: String = (index..=cursor).map(|at| p.value(at)).collect();
             let asked = self.checked.type_of(p.name(index), &path);
             // Text is no amount, but tonumber(text) is one.
             is_words = asked == "string" && p.code(index - 1) != "(";
             // What holds in this place counts more than what the function asks somewhere.
-            match p.is_text_at(cursor).map_or(asked, |is_text| if is_text { "string" } else { "number" }) {
+            match is_text.map_or(asked, |is_text| if is_text { "string" } else { "number" }) {
                 "string" if text != Text::No && !is_choice => text = Text::Yes,
                 "number" | "boolean" => text = Text::No,
                 _ => {}
             }
+        } else if is_text == Some(false) {
+            text = Text::No;
         }
         let is_clean = |field: &str| {
             let cleaned = known.cleaned.iter().flat_map(|cleaned| cleaned.iter());

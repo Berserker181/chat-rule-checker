@@ -121,6 +121,7 @@ regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.Nozzle:9	no
 regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.TextFirst:5	sign:SetAttribute("Label", value)
 regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.EarlyReturn:5	sign:SetAttribute("Label", value)
 regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.Setting:9	sign:SetAttribute("Label", value)
+regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.Crates:6	crate:SetAttribute("Label", tostring(label))
 regressions/library-environments	hidden-code	ServerScriptService.Computed:1	local names = getfenv()
 regressions/library-environments	hidden-code	ServerScriptService.Direct:1	getfenv()["require"](6677889911)
 regressions/library-environments	hidden-code	ServerScriptService.Plain:1	getfenv(0).loadstring("print(1)")()

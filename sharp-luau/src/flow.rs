@@ -3014,6 +3014,10 @@ impl<'t, 'p> Walk<'t, 'p> {
             },
             _ => (list, false),
         };
+        // "ipairs" counts, whatever is in the list.
+        if is_list && number == 0 {
+            return Value::range(Range { lo: 1.0, hi: f64::INFINITY, nan: false });
+        }
         let mut lost = Vec::new();
         let written;
         let value = self.value(list, state, &mut lost);
@@ -3033,8 +3037,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         };
         let places = || shape.fields.iter().filter(|(key, _)| matches!(key, Key::Number(_))).map(|(_, value)| value);
         let found = match (number, is_list) {
-            (0, true) => Value::range(Range { lo: 1.0, hi: f64::INFINITY, nan: false }),
-            (0, false) => shape.keys().unwrap_or(unknown.clone()),
+            (0, _) => shape.keys().unwrap_or(unknown.clone()),
             (_, true) => {
                 let rest = shape.list.as_ref().map_or(&shape.rest, |list| &list.value).clone();
                 places().fold(rest, |all, value| all.join(value, &mut lost)).only(!NILS)

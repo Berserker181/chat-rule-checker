@@ -54,3 +54,13 @@ return function(...)
 		end
 	end
 end
+--@@ ServerScriptService.Crates (Script)
+local remote = game.ReplicatedStorage.Order
+remote.OnServerEvent:Connect(function(player, labels)
+	for number, label in ipairs(labels) do
+		local crate = script.Crate:Clone()
+		crate:SetAttribute("Slot", tostring(number)) --! unfiltered-text: fine | the place in a list is a number
+		crate:SetAttribute("Label", tostring(label)) --! unfiltered-text: confirmed | what is there is a text
+		crate.Parent = workspace
+	end
+end)
