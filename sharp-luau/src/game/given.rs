@@ -232,6 +232,25 @@ impl<'g> All<'g> {
                 open.extend(meant[*need].maybe.iter().map(|module| (*module, &path[..], Some(Act::Leaks))));
             }
         }
+        if is_asked {
+            // The same for a method that gives back its object.
+            for (module, giver) in self.givers.iter().enumerate() {
+                if giver.offer.selves.iter().any(|path| path.contains(&Some(Name::Result))) {
+                    open.push((module, &[], Some(Act::Leaks)));
+                }
+            }
+        }
+        // Whoever has a module that nobody knows can call any method that somebody calls.
+        if self.writes.is_some() || self.givers.iter().any(|giver| giver.offer.is_runner) {
+            let runs: Set<u64> = self.givers.iter().flat_map(|giver| giver.offer.runs.iter().copied()).collect();
+            for (module, giver) in self.givers.iter().enumerate() {
+                for (place, _) in &giver.offer.quiet {
+                    if place.last().is_some_and(|name| name.as_ref().is_none_or(|name| runs.contains(&name.print()))) {
+                        open.push((module, &place[..], Some(Act::Runs)));
+                    }
+                }
+            }
+        }
         self.follow(open);
         // What is only there because somebody writes it is found by its whole name, and that isn't known here.
         let mut open = Vec::new();
@@ -290,6 +309,10 @@ impl<'g> All<'g> {
                 open.extend(through_itself(inner, path, act).map(|(path, act)| (module, path, act)));
             }
             match act {
+                Some(Act::Runs) => {
+                    let quiet = self.givers[module].offer.quiet.iter().filter(|(place, _)| place == path);
+                    open.extend(quiet.flat_map(|(_, does)| does).map(|(path, act)| (module, &path[..], Some(*act))));
+                }
                 Some(_) if path.contains(&Some(Name::Result)) => {}
                 Some(act) => self.touches[module].push((path, act)),
                 None => self.reads[module].push(path),
@@ -565,7 +588,7 @@ fn hand_on<'g>(
         Gift::Module(need) => tell(*need, path, act),
         Gift::Table(gifts) => match path {
             [] => {
-                if act.is_some_and(|act| act != Act::Writes) {
+                if matches!(act, Some(Act::Leaks | Act::Spreads)) {
                     gifts.fields.iter().for_each(|(_, field)| hand_on(&field.gift, path, Some(Act::Leaks), tell));
                 }
             }
@@ -587,12 +610,12 @@ weigh!(Slot { linked, meant } given);
 weigh!(Meant { maybe } is_certain);
 weigh!(Linked { result } print);
 weigh!(Result { mistakes, gift });
-weigh!(Offer { gift, needs, touches, reads, results, calls, selves, writes, aliases } is_loader, is_asker, is_wild);
+weigh!(Offer { gift, needs, touches, reads, results, calls, selves, quiet, runs, writes, aliases } is_loader, is_asker, is_runner, is_wild);
 weigh!(Need { steps, at } base, is_certain);
 weigh!(Gifts { fields, class } is_open, is_frozen, place, has_modules, has_readers, print);
 weigh!(Field { gift } place);
 weigh!(Snippet { source, known, own, lines, gives } script, print);
-weigh!(Results { first, cases, on_self, needs } has_own, print);
+weigh!(Results { first, cases, on_self, needs } gives_self, has_own, print);
 weigh!(OnSelf { name } is_written);
 weighs_nothing!(Act, Place);
 

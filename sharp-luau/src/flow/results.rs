@@ -25,6 +25,8 @@ pub(crate) struct Returns {
     pub cases: Rc<[Case]>,
     /// What else is different afterwards. Nothing if it never came back so far.
     pub leaves: Option<Leaves>,
+    /// If the first result is a table, it is always the one that this parameter got: `return self`.
+    pub same: Option<u32>,
 }
 
 /// What a function does to the variables and tables that somebody else has too.
@@ -69,6 +71,13 @@ impl Touched {
 }
 
 impl Leaves {
+    /// Whoever called has the table of this parameter in a way that nobody follows.
+    pub fn lose(&mut self, param: Option<u32>) {
+        if let Some(table) = param.and_then(|param| self.tables.get_mut(param as usize)) {
+            *table = None;
+        }
+    }
+
     pub fn with(&self, other: &Self, wide: bool) -> Self {
         let mut lost = Vec::new();
         let table = |(one, other): (&Option<Changed>, &Option<Changed>)| {
@@ -94,19 +103,19 @@ impl Leaves {
 impl Returns {
     pub fn all(value: Value) -> Self {
         let leaves = (!value.is_none()).then(Leaves::default);
-        Self { first: std::array::from_fn(|_| value.clone()), rest: value, cases: [].into(), leaves }
+        Self { first: std::array::from_fn(|_| value.clone()), rest: value, cases: [].into(), leaves, same: None }
     }
     /// One "return" with these results.
     pub fn one(first: Case, rest: Value) -> Self {
         // Whoever should give one of the values never did so far. Then this one doesn't happen yet.
         let cases = if first.iter().any(Value::is_none) { [].into() } else { [first.clone()].into() };
-        Self { first, rest, cases, leaves: None }
+        Self { first, rest, cases, leaves: None, same: None }
     }
     /// From here on, somebody gave them.
     pub fn given(self) -> Self {
         let given = |case: Case| case.map(Value::given);
         let cases = self.cases.iter().cloned().map(given).collect();
-        Self { first: given(self.first), rest: self.rest.given(), cases, leaves: None }
+        Self { first: given(self.first), rest: self.rest.given(), cases, leaves: None, same: self.same }
     }
     pub fn get(&self, number: usize) -> &Value {
         self.first.get(number).unwrap_or(&self.rest)
@@ -117,14 +126,29 @@ impl Returns {
 
     pub fn with(&self, other: &Self, wide: bool) -> Self {
         let both = |a: &Value, b: &Value| both(a, b, wide);
+        let same = self.same_with(other);
+        let mut leaves = match (&self.leaves, &other.leaves) {
+            (Some(one), Some(other)) => Some(one.with(other, wide)),
+            (one, other) => one.clone().or_else(|| other.clone()),
+        };
+        for one in [self.same, other.same].into_iter().filter(|one| *one != same) {
+            leaves.iter_mut().for_each(|leaves| leaves.lose(one));
+        }
         Self {
             first: std::array::from_fn(|at| both(&self.first[at], &other.first[at])),
             rest: both(&self.rest, &other.rest),
             cases: self.cases_with(other, wide),
-            leaves: match (&self.leaves, &other.leaves) {
-                (Some(one), Some(other)) => Some(one.with(other, wide)),
-                (one, other) => one.clone().or_else(|| other.clone()),
-            },
+            leaves,
+            same,
+        }
+    }
+
+    /// See [`Self::same`]. Where no table comes out, there is no other one.
+    fn same_with(&self, other: &Self) -> Option<u32> {
+        match (self.first[0].can(TABLE), other.first[0].can(TABLE)) {
+            (false, _) => other.same,
+            (_, false) => self.same,
+            _ => self.same.filter(|_| self.same == other.same),
         }
     }
 
@@ -162,7 +186,7 @@ impl Returns {
         let first = shift(&self.first);
         // If nobody knows what belongs together, it is one case with everything.
         let cases = if self.cases.is_empty() { [first.clone()].into() } else { self.cases.iter().map(shift).collect() };
-        Self { first, rest: Value::ALL, cases, leaves: None }
+        Self { first, rest: Value::ALL, cases, leaves: None, same: None }
     }
 
     /// Only the cases whose first result counts as true, as "assert" lets them through.
@@ -179,7 +203,7 @@ impl Returns {
                 *value = may_be(&cases, u8::MAX, at);
             }
         }
-        Self { first: all, rest: self.rest.clone(), cases: cases.into(), leaves: None }
+        Self { first: all, rest: self.rest.clone(), cases: cases.into(), leaves: None, same: self.same }
     }
 }
 

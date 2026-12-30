@@ -2970,3 +2970,309 @@ local function readPearl()
 	print("It is " .. Depot.tower)
 end
 readPearl()
+=== an object that builds itself has no such field
+Main:14 Main:15
+--- Main
+local Wall = {}
+Wall.__index = Wall
+function Wall.new()
+	return setmetatable({ parts = {}, name = "wall" }, Wall)
+end
+function Wall:with(part)
+	table.insert(self.parts, part)
+	return self
+end
+function Wall:called(name)
+	self.name = name
+	return self:with(name)
+end
+if game.PlaceId == 1 then print(Wall.new():with(1):called("roof").stones.Count) end
+print(Wall.new():called("roof").name + 1)
+=== the same with its fields
+nothing
+--- Main
+local Wall = {}
+Wall.__index = Wall
+function Wall.new()
+	return setmetatable({ parts = {}, name = "wall" }, Wall)
+end
+function Wall:with(part)
+	self.stones = { Count = 1 }
+	table.insert(self.parts, part)
+	return self
+end
+function Wall:called(name)
+	self.name = name
+	return self:with(name)
+end
+print(Wall.new():with(1):called("roof").stones.Count)
+print(Wall.new():called(5).name + 1)
+=== an object that a method gave back is still the same one
+Main:11 Main:16
+--- Main
+local Door = {}
+Door.__index = Door
+function Door.new()
+	return setmetatable({ key = 1 }, Door)
+end
+function Door:lock()
+	return self
+end
+local one = Door.new()
+local two = one:lock()
+if game.PlaceId == 1 then print(two.hinge.Name) end
+one.hinge = workspace
+print(two.hinge.Name)
+two.hinge = nil
+if two.hinge then print(two.hinge.Name) end
+print(one.hinge.Name)
+=== a function that gives back the table it got
+Main:8 Main:10
+--- Main
+local function named(list, name)
+	list.name = name
+	return list
+end
+local first = {}
+local second = named(first, "jar")
+print(first.name .. second.name)
+if game.PlaceId == 1 then print(first.size.X) end
+second.size = Vector3.one
+if game.PlaceId == 2 then print(first.name + 1) end
+print(first.size.X)
+=== a method that gives back its object only sometimes
+nothing
+--- Main
+local Door = {}
+Door.__index = Door
+function Door.new()
+	return setmetatable({ key = 1 }, Door)
+end
+function Door:lock()
+	return if math.random() > 0.5 then self else { hinge = workspace }
+end
+local one = Door.new()
+local two = one:lock()
+two.hinge = workspace
+if one.hinge then print(one.hinge.Name) end
+print(two.hinge.Name)
+=== a method in a row that gives nothing back
+Main:10
+--- Main
+local Door = {}
+Door.__index = Door
+function Door.new()
+	return setmetatable({ key = 1 }, Door)
+end
+function Door:lock()
+	self.isLocked = true
+end
+function Door:open() return self end
+Door.new():open():lock():open()
+=== the same table twice in one call
+nothing
+--- Main
+local function copy(from, to)
+	to.size = Vector3.one
+	return from.size
+end
+local jar = {}
+print(copy(jar, jar).X)
+=== a table and what is in it in one call
+nothing
+--- Main
+local function copy(from, box)
+	box.jar.size = Vector3.one
+	return from.size
+end
+local jar = {}
+local box = { jar = jar }
+print(copy(jar, box).X)
+=== a builder of another script has no such field
+Main:3 Main:5
+--- Builder
+local Builder = {}
+Builder.__index = Builder
+function Builder.new()
+	return setmetatable({ parts = {}, name = "wall" }, Builder)
+end
+function Builder:with(part)
+	table.insert(self.parts, part)
+	return self
+end
+function Builder:called(name)
+	self.name = name
+	return self:with(name)
+end
+function Builder:done()
+	return self.parts
+end
+return Builder
+--- Main
+local Builder = require(game.ServerScriptService.Builder)
+if game.PlaceId == 1 then
+	print(Builder.new():with(1).size.X)
+end
+print(Builder.new():called("roof"):with(2).size.X)
+=== a builder of another script that has it
+nothing
+--- Builder
+local Builder = {}
+Builder.__index = Builder
+function Builder.new()
+	return setmetatable({ parts = {}, name = "wall" }, Builder)
+end
+function Builder:with(part)
+	table.insert(self.parts, part)
+	return self
+end
+function Builder:called(name)
+	self.size = name
+	return self:with(name)
+end
+function Builder:done()
+	return self.parts
+end
+return Builder
+--- Main
+local Builder = require(game.ServerScriptService.Builder)
+print(Builder.new():called(Vector3.one):with(2).size.X)
+print(Builder.new():with(1).parts[1].X)
+=== a table whose methods write any field of it, but nobody calls them with it
+Main:2
+--- Themes
+local Themes = { Default = { Colors = { Text = 1 } } }
+function Themes:Get(name)
+	return self[name] or self.Default
+end
+function Themes:Register(name, theme)
+	self[name] = theme
+end
+return Themes
+--- Main
+local Themes = require(game.ServerScriptService.Themes)
+print(Themes.Colors.Text)
+print(Themes:Get("Dark").Colors)
+=== a table whose methods write any field of it, and somebody calls them with it
+nothing
+--- Themes
+local Themes = { Default = { Colors = { Text = 1 } } }
+function Themes:Get(name)
+	return self[name] or self.Default
+end
+function Themes:Register(name, theme)
+	self[name] = theme
+end
+return Themes
+--- Main
+local Themes = require(game.ServerScriptService.Themes)
+print(Themes.Colors.Text)
+--- Other
+local Themes = require(game.ServerScriptService.Themes)
+Themes:Register("Colors", { Text = 1 })
+=== the same through another method
+nothing
+--- Themes
+local Themes = { Default = { Colors = { Text = 1 } } }
+function Themes:Register(name, theme)
+	self[name] = theme
+end
+function Themes:Start()
+	self:Register("Colors", { Text = 1 })
+end
+return Themes
+--- Main
+local Themes = require(game.ServerScriptService.Themes)
+print(Themes.Colors.Text)
+--- Other
+local Themes = require(game.ServerScriptService.Themes)
+Themes:Start()
+=== the same in the module
+nothing
+--- Themes
+local Themes = { Default = { Colors = { Text = 1 } } }
+function Themes:Register(name, theme)
+	self[name] = theme
+end
+function Themes:Start()
+	self:Register("Colors", { Text = 1 })
+end
+Themes:Start()
+return Themes
+--- Main
+local Themes = require(game.ServerScriptService.Themes)
+print(Themes.Colors.Text)
+=== the same with what a method gives back
+nothing
+--- Themes
+local Themes = { Default = { Colors = { Text = 1 } } }
+function Themes:All()
+	return self
+end
+function Themes:Every()
+	return self:All()
+end
+return Themes
+--- Main
+local Themes = require(game.ServerScriptService.Themes)
+print(Themes.Colors.Text)
+--- Other
+local Themes = require(game.ServerScriptService.Themes)
+local all = Themes:Every()
+all.Colors = { Text = 1 }
+=== the same in a script that doesn't know the module
+nothing
+--- Themes
+local Themes = { Default = { Colors = { Text = 1 } } }
+function Themes:Start()
+	self.Colors = { Text = 1 }
+end
+return Themes
+--- Main
+local Themes = require(game.ServerScriptService.Themes)
+print(Themes.Colors.Text)
+--- Other
+for _, module in game.ServerScriptService:GetChildren() do
+	if module:IsA("ModuleScript") then
+		require(module):Start()
+	end
+end
+=== the same in a script that keeps all modules
+nothing
+--- Themes
+local Themes = { Default = { Colors = { Text = 1 } } }
+function Themes:Start()
+	self.Colors = { Text = 1 }
+end
+return Themes
+--- Main
+local Themes = require(game.ServerScriptService.Themes)
+print(Themes.Colors.Text)
+--- Other
+local all = {}
+for _, module in game.ServerScriptService:GetChildren() do
+	if module:IsA("ModuleScript") then
+		table.insert(all, require(module))
+	end
+end
+for _, module in all do
+	module:Start()
+end
+=== an object that keeps itself in a list
+Main:3
+--- Doors
+local Door = {}
+Door.__index = Door
+local all = {}
+function Door.new()
+	return setmetatable({ isOpen = false }, Door)
+end
+function Door:remember()
+	table.insert(all, self)
+	all[self] = true
+end
+return Door
+--- Main
+local Door = require(game.ServerScriptService.Doors)
+local door = Door.new()
+print(door.hinge.Name)

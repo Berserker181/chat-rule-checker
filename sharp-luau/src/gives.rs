@@ -169,6 +169,8 @@ pub struct Results {
     /// What the function does with the fields of its first parameter, if that is an object of the module. Nothing if it
     /// can do anything else with it.
     pub on_self: Option<Vec<OnSelf>>,
+    /// The first result is that object itself, or one of these: `return self`. Nothing if it never is.
+    pub gives_self: Option<Kinds>,
     /// What each parameter has to be, or every run of the function stops. Empty if nothing is known about any.
     pub needs: Vec<Kinds>,
     /// Some object in there has the table of the module as its class.
@@ -193,10 +195,11 @@ impl Results {
         first: [Gift; RESULTS],
         cases: Vec<[Gift; RESULTS]>,
         on_self: Option<Vec<OnSelf>>,
+        gives_self: Option<Kinds>,
         needs: Vec<Kinds>,
     ) -> Self {
         let mut hasher = DefaultHasher::new();
-        (cases.len(), &on_self, &needs).hash(&mut hasher);
+        (cases.len(), &on_self, gives_self, &needs).hash(&mut hasher);
         let all = || first.iter().chain(cases.iter().flatten());
         all().for_each(|gift| gift.write(&mut hasher));
         let has_own = all().any(|gift| match gift {
@@ -204,11 +207,12 @@ impl Results {
             Gift::Or(_, gift) => matches!(&**gift, Gift::New(gifts) if matches!(gifts.class, Some(Class::Own))),
             _ => false,
         });
-        Self { print: hasher.finish(), has_own, first, cases, on_self, needs }
+        Self { print: hasher.finish(), has_own, first, cases, on_self, gives_self, needs }
     }
     fn with(&self, change: impl Fn(&Gift) -> Gift) -> Self {
         let one = |case: &[Gift; RESULTS]| case.each_ref().map(&change);
-        Self::new(one(&self.first), self.cases.iter().map(one).collect(), self.on_self.clone(), self.needs.clone())
+        let cases = self.cases.iter().map(one).collect();
+        Self::new(one(&self.first), cases, self.on_self.clone(), self.gives_self, self.needs.clone())
     }
 }
 
@@ -398,6 +402,8 @@ pub enum Act {
     Leaks,
     /// Not the table, but the tables in it.
     Spreads,
+    /// The method that is there runs with the table itself as its object: `M:start()`.
+    Runs,
 }
 
 /// What one script says about modules, its own and those that it requires.
@@ -414,8 +420,14 @@ pub struct Offer {
     pub results: Vec<(usize, Path)>,
     /// What it gives to their functions: the kinds of each argument, and last what stands for those that are missing.
     pub calls: Vec<(usize, Path, Vec<Kinds>)>,
-    /// Where the table that it gives is in itself, as after "M.__index = M".
+    /// Where the table that it gives is in itself, as after "M.__index = M". A method that gives back its object gives
+    /// back the table if it is called with that.
     pub selves: Vec<Path>,
+    /// The methods of that table that nobody in the module calls with the table itself, and what each one would do with
+    /// it then. In a class, they are only ever called with its objects.
+    pub quiet: Vec<(Path, Vec<(Path, Act)>)>,
+    /// The names of all methods that it calls of something that isn't known here, as [`Name::print`] and sorted.
+    pub runs: Box<[u64]>,
     /// The names of all fields that it writes, of whatever table, as [`Name::print`] and sorted.
     pub writes: Box<[u64]>,
     /// Its functions that give back something of another module: where the function is, and what of which one.
@@ -424,6 +436,8 @@ pub struct Offer {
     pub is_asker: bool,
     /// It has a module without knowing which, and changes it or gives it to somebody.
     pub is_loader: bool,
+    /// It calls a method of a module without knowing which one that is.
+    pub is_runner: bool,
     /// It writes fields with any names into a module, and nobody knows into which.
     pub is_wild: bool,
 }
@@ -441,11 +455,16 @@ pub fn through_itself<'p>(
     }
     match act {
         // Another value in its place changes nothing in the table.
-        Some(Act::Writes) if path.len() <= inner.len() => None,
+        Some(Act::Writes | Act::Runs) if path.len() <= inner.len() => None,
         // Somebody has something that it is in.
         Some(_) if path.len() < inner.len() => Some((&[], Some(Act::Leaks))),
         _ => path.get(inner.len()..).map(|rest| (rest, act)),
     }
+}
+
+/// Where what the function at this place gives back is.
+fn result_of(place: &[Option<Name>]) -> Path {
+    place.iter().cloned().chain([Some(Name::Result)]).collect()
 }
 
 /// Nothing in the tree moves.
@@ -457,7 +476,7 @@ fn address<T>(one: &T) -> usize {
 /// is where that is.
 pub fn changes_result(place: &[Option<Name>], path: &[Option<Name>], act: Act) -> bool {
     let is_same = |(a, b): (&Option<Name>, &Option<Name>)| a.is_none() || b.is_none() || a == b;
-    place.iter().zip(path).all(is_same) && (path.len() >= place.len() || act != Act::Writes)
+    act != Act::Runs && place.iter().zip(path).all(is_same) && (path.len() >= place.len() || act != Act::Writes)
 }
 
 /// What is known about the modules that a script requires, by the places of the calls.
@@ -469,6 +488,19 @@ enum Root {
     Need(usize),
     /// The table that this script gives to others.
     Own,
+    /// The object of this method of that table. That is the table itself only if somebody calls the method with it.
+    This(usize),
+}
+
+/// A method of the table that the module gives.
+struct Method {
+    place: Path,
+    /// Its address.
+    function: usize,
+    /// What it does with its object that changes nothing in the table if the object is another one.
+    does: Vec<(Path, Act, u32)>,
+    /// Somebody in the module calls it with the table.
+    is_run: bool,
 }
 
 /// A value as it is written in the module.
@@ -567,7 +599,7 @@ fn is_name(expr: &Expr, ast: &Ast, wanted: &str) -> bool {
 pub fn offer(source: &[u8], parsed: &Parsed, script: usize) -> Offer {
     let ast = &parsed.ast;
     if !parsed.errors.is_empty() || !is_worth_it(ast) {
-        return Offer { writes: prints(&written(ast)), ..Offer::default() };
+        return Offer { writes: prints(&written(ast)), runs: prints(&run(ast, &|_| false)), ..Offer::default() };
     }
     let mut look = Look::new(ast, Some(parsed.flow()));
     look.all();
@@ -603,16 +635,23 @@ pub fn offer(source: &[u8], parsed: &Parsed, script: usize) -> Offer {
     });
     Offer {
         gift: gift.filter(|gift| *gift != Gift::ANYTHING),
-        needs: look.needs,
         touches: look.touches,
         reads: look.reads,
         results: look.results,
         calls: look.calls,
         selves: look.selves,
+        quiet: look.quiet,
+        runs: prints(&run(ast, &|id| match &look.has[id] {
+            Some((Root::Need(need), path)) => path.is_empty() && !look.needs[*need].steps.is_empty(),
+            Some((_, path)) => path.is_empty(),
+            None => false,
+        })),
+        needs: look.needs,
         aliases: look.aliases,
         is_asker: look.is_asker,
         writes: prints(&look.writes),
         is_loader: look.is_loader,
+        is_runner: look.is_runner,
         is_wild: look.is_wild,
     }
 }
@@ -635,6 +674,18 @@ fn written(ast: &Ast) -> HashSet<Name> {
             StatKind::Function { target: one, .. } | StatKind::Compound { target: one, .. } => target(one),
             StatKind::Assign { targets, .. } => targets.iter().for_each(target),
             _ => {}
+        }
+    });
+    names
+}
+
+/// The names of all methods that are called, except those of a variable with a table that somebody knows.
+fn run(ast: &Ast, is_known: &dyn Fn(LocalId) -> bool) -> HashSet<Name> {
+    let mut names = HashSet::new();
+    ast.main.body.each_expr(&mut |expr| {
+        let ExprKind::Call(call) = &expr.kind else { return };
+        if !matches!(call.func.kind, ExprKind::Local(id) if is_known(id)) {
+            names.extend(call.method.as_ref().map(|(name, _)| Name::Text((&**name).into())));
         }
     });
     names
@@ -671,6 +722,12 @@ struct Look<'t> {
     own_writes: Vec<(Path, u32)>,
     /// What can happen to that at any time. It counts after everything that happens while the module loads.
     later: Vec<(Path, Act, u32)>,
+    methods: Vec<Method>,
+    quiet: Vec<(Path, Vec<(Path, Act)>)>,
+    /// What the methods do with what others of them give: "self:list()[1] = 5".
+    with_results: Vec<(Path, Act)>,
+    /// The methods that give back what another one gives, as in "return self:with(part)".
+    passes: Vec<(usize, Path, u32)>,
     needs: Vec<Need>,
     touches: Vec<(usize, Path, Act)>,
     reads: Vec<(usize, Path)>,
@@ -686,6 +743,7 @@ struct Look<'t> {
     aliases: Vec<(Path, usize, Path)>,
     is_asker: bool,
     is_loader: bool,
+    is_runner: bool,
     is_wild: bool,
 }
 
@@ -705,6 +763,10 @@ impl<'t> Look<'t> {
             selves: Vec::new(),
             own_writes: Vec::new(),
             later: Vec::new(),
+            methods: Vec::new(),
+            quiet: Vec::new(),
+            with_results: Vec::new(),
+            passes: Vec::new(),
             needs: Vec::new(),
             touches: Vec::new(),
             reads: Vec::new(),
@@ -717,6 +779,7 @@ impl<'t> Look<'t> {
             aliases: Vec::new(),
             is_asker: false,
             is_loader: false,
+            is_runner: false,
             is_wild: false,
         }
     }
@@ -756,10 +819,11 @@ impl<'t> Look<'t> {
     }
 
     fn own_node(&mut self) -> Option<Node<'t>> {
+        self.follow_methods();
         let own = if self.backs.is_empty() {
             Vec::new()
         } else {
-            let later = self.later.iter().map(|(path, act, _)| (path.clone(), *act));
+            let later = self.later.iter().map(|(path, act, _)| (path.clone(), *act)).chain(self.with_results.clone());
             later.chain(self.own_writes.iter().map(|(path, _)| (path.clone(), Act::Writes))).collect()
         };
         let node = self.last_node();
@@ -788,7 +852,6 @@ impl<'t> Look<'t> {
 
     fn last_node(&mut self) -> Option<Node<'t>> {
         let mut node = self.node.take()?;
-        self.follow_itself();
         for (path, act, at) in &std::mem::take(&mut self.later) {
             self.touch_inner(&node, path, *act);
             match act {
@@ -799,12 +862,88 @@ impl<'t> Look<'t> {
         Some(node).filter(|node| !matches!(node, Node::Open))
     }
 
+    /// What a method does with its object, it only does with the table if somebody calls it with that.
+    fn follow_methods(&mut self) {
+        let mut passes = std::mem::take(&mut self.passes);
+        loop {
+            let count = passes.len();
+            passes.retain(|(method, path, _)| {
+                let is_table = self.is_itself(path);
+                if is_table {
+                    self.selves.push(result_of(&self.methods[*method].place));
+                }
+                !is_table
+            });
+            if passes.len() == count {
+                break;
+            }
+        }
+        for (method, path, at) in passes {
+            self.do_later(Root::This(method), path, Act::Leaks, at);
+        }
+        loop {
+            self.follow_itself();
+            let mut more = Vec::new();
+            for method in self.methods.iter_mut().filter(|method| !method.is_run) {
+                let is_it = |(path, act, _): &(Path, Act, u32)| *act == Act::Runs && *path == method.place;
+                // Luau itself calls those that begin like this.
+                let is_meta = matches!(method.place.last(), Some(Some(Name::Text(name))) if name.starts_with("__"));
+                if is_meta || self.later.iter().any(is_it) {
+                    method.is_run = true;
+                    more.append(&mut method.does);
+                }
+            }
+            if more.is_empty() {
+                break;
+            }
+            self.later.append(&mut more);
+        }
+        self.later.retain(|(_, act, _)| *act != Act::Runs);
+        for method in std::mem::take(&mut self.methods) {
+            if !method.does.is_empty() {
+                let does = method.does.into_iter().map(|(path, act, _)| (path, act)).collect();
+                self.quiet.push((method.place, does));
+            }
+        }
+    }
+
+    /// Whether this can be the table itself, because it is in itself.
+    fn is_itself(&self, path: &[Option<Name>]) -> bool {
+        path.is_empty()
+            || self.selves.iter().any(|inner| {
+                !inner.is_empty() && path.strip_prefix(&inner[..]).is_some_and(|rest| self.is_itself(rest))
+            })
+    }
+
+    /// Something happens to the table, or to the object of one of its methods, at any time from now on.
+    fn do_later(&mut self, root: Root, path: Path, act: Act, at: u32) {
+        let Root::This(method) = root else { return self.later.push((path, act, at)) };
+        let is_of_result = path.contains(&Some(Name::Result));
+        let is_only_object = match act {
+            // Whoever writes a field by its name can have done that with the class before.
+            Act::Writes => matches!(path[..], [] | [None]),
+            Act::Leaks | Act::Spreads => path.is_empty(),
+            Act::Runs => true,
+        };
+        if !is_of_result && !is_only_object {
+            // An object of a class finds the tables of the class in itself.
+            return self.later.push((path, act, at));
+        }
+        if is_of_result {
+            self.with_results.push((path.clone(), act));
+        }
+        let does = &mut self.methods[method].does;
+        if !does.iter().any(|(other, same, _)| *other == path && *same == act) {
+            does.push((path, act, at));
+        }
+    }
+
     /// If the table is in itself, "M.Me.Speed = 1" writes "M.Speed".
     fn follow_itself(&mut self) {
         if self.selves.is_empty() {
             return;
         }
-        let writes = std::mem::take(&mut self.own_writes).into_iter().map(|(path, at)| (path, Act::Writes, at));
+        let writes = self.own_writes.iter().map(|(path, at)| (path.clone(), Act::Writes, *at));
         let mut open: Vec<(Path, Act, u32)> = writes.chain(self.later.iter().cloned()).collect();
         while let Some((path, act, at)) = open.pop() {
             for inner in &self.selves {
@@ -848,7 +987,15 @@ impl<'t> Look<'t> {
                 let this = func.params.first().filter(|this| &*self.ast.locals[**this].name == "self");
                 if let (ExprKind::Field(object, ..), Some(this)) = (&target.kind, this) {
                     if !self.ast.locals[*this].assigned() {
-                        self.has[*this] = self.chain(object);
+                        self.has[*this] = match self.chain(object) {
+                            Some((Root::Own, path)) if path.is_empty() => {
+                                let place = vec![last_name(target)];
+                                let function = address(func);
+                                self.methods.push(Method { place, function, does: Vec::new(), is_run: false });
+                                Some((Root::This(self.methods.len() - 1), path))
+                            }
+                            object => object,
+                        };
                     }
                 }
                 self.write(target, Some(Node::Function(func)), is_top);
@@ -857,7 +1004,7 @@ impl<'t> Look<'t> {
             StatKind::Assign { targets, values } => {
                 let is_single = targets.len() == 1 && values.len() == 1;
                 for (at, target) in targets.iter().enumerate() {
-                    let is_own = matches!(self.chain(target), Some((Root::Own, _)));
+                    let is_own = matches!(self.chain(target), Some((Root::Own | Root::This(_), _)));
                     let node = values.first().filter(|_| is_single && is_own).map(|value| self.node(value, 0));
                     if node.is_none() {
                         if let Some(value) = values.get(at) {
@@ -903,9 +1050,13 @@ impl<'t> Look<'t> {
                         return self.backs.push((address(function), need, path));
                     }
                 }
+                let inside = self.inside.map(address);
                 for value in values {
-                    match self.own {
-                        Some(own) if std::ptr::eq(own, unfrozen(value)) => self.give(own),
+                    match (self.own, self.chain(value)) {
+                        (Some(own), _) if std::ptr::eq(own, unfrozen(value)) => self.give(own),
+                        (_, Some((Root::This(method), path))) if inside == Some(self.methods[method].function) => {
+                            self.returns(method, path, value);
+                        }
                         _ => self.value(value, How::Leaks),
                     }
                 }
@@ -915,6 +1066,20 @@ impl<'t> Look<'t> {
                 Part::Block(block) => self.block(block, false),
                 _ => {}
             }),
+        }
+    }
+
+    /// A method gives back its object, or something of it.
+    fn returns(&mut self, method: usize, path: Path, value: &'t Expr) {
+        if path.is_empty() {
+            self.read(&(Root::Own, Path::new()));
+            self.selves.push(result_of(&self.methods[method].place));
+        } else if path.last() == Some(&Some(Name::Result)) {
+            self.value(value, How::Reads);
+            self.with_results.push((path.clone(), Act::Leaks));
+            self.passes.push((method, path, value.span.start));
+        } else {
+            self.value(value, How::Leaks);
         }
     }
 
@@ -1024,13 +1189,13 @@ impl<'t> Look<'t> {
         self.keys(target);
         match self.chain(target) {
             Some((Root::Need(need), path)) => self.touch(need, path, Act::Writes),
-            Some((Root::Own, path)) => {
+            Some((root, path)) => {
                 let at = target.span.start;
                 if let Some(node) = &node {
                     node.each_self(&mut path.clone(), &mut |path| self.selves.push(path));
                 }
                 match (node, self.node.take()) {
-                    (Some(node), Some(mut own)) if is_top => {
+                    (Some(node), Some(mut own)) if is_top && root == Root::Own => {
                         self.touch_inner(&own, &path, Act::Writes);
                         own.put(&path, at, node);
                         self.node = Some(own);
@@ -1038,7 +1203,7 @@ impl<'t> Look<'t> {
                     }
                     (_, own) => {
                         self.node = own;
-                        self.later.push((path, Act::Writes, at));
+                        self.do_later(root, path, Act::Writes, at);
                     }
                 }
             }
@@ -1060,7 +1225,9 @@ impl<'t> Look<'t> {
                 return;
             }
         }
-        if self.needs[need].steps.is_empty() {
+        if self.needs[need].steps.is_empty() && act == Act::Runs {
+            self.is_runner = true;
+        } else if self.needs[need].steps.is_empty() {
             self.is_loader = true;
             self.is_wild |= act == Act::Writes && path.contains(&None);
         } else if !self.touches.contains(&(need, path.clone(), act)) {
@@ -1076,14 +1243,13 @@ impl<'t> Look<'t> {
     }
 
     fn read(&mut self, (root, path): &(Root, Path)) {
-        if *root == Root::Own && !self.own_reads.contains(path) {
-            self.own_reads.push(path.clone());
-        }
         if let Root::Need(need) = root {
             let read = (*need, path.clone());
             if !self.needs[*need].steps.is_empty() && !self.reads.contains(&read) {
                 self.reads.push(read);
             }
+        } else if !self.own_reads.contains(path) {
+            self.own_reads.push(path.clone());
         }
     }
 
@@ -1186,7 +1352,7 @@ impl<'t> Look<'t> {
             };
             match root {
                 Root::Need(need) => self.touch(need, path, act),
-                Root::Own => self.later.push((path, act, expr.span.start)),
+                _ => self.do_later(root, path, act, expr.span.start),
             }
             return;
         }
@@ -1278,7 +1444,12 @@ impl<'t> Look<'t> {
             let whole = self.chain(&call.func).filter(|(_, path)| path.is_empty());
             let is_whole = whole.is_some();
             if let (Some((root, _)), Some((name, _))) = (whole, &call.method) {
-                self.read(&(root, vec![Some(Name::Text((&**name).into()))]));
+                let method = vec![Some(Name::Text((&**name).into()))];
+                self.read(&(root, method.clone()));
+                match root {
+                    Root::Need(need) => self.touch(need, method, Act::Runs),
+                    _ => self.do_later(root, method, Act::Runs, call.func.span.start),
+                }
             }
             self.value(&call.func, if is_whole { How::Reads } else { How::Leaks });
             return call.args.iter().for_each(|arg| self.value(arg, How::Leaks));
@@ -1329,7 +1500,7 @@ impl<'t> Node<'t> {
     /// Where each value is, by its address, and what each function gives back.
     fn each_place(&self, path: &mut Path, tell: &mut dyn FnMut(Path, usize)) {
         match self {
-            Self::Function(func) => tell(path.iter().cloned().chain([Some(Name::Result)]).collect(), address(*func)),
+            Self::Function(func) => tell(result_of(path), address(*func)),
             Self::Value(value) => tell(path.clone(), address(*value)),
             Self::Table(fields, ..) => {
                 for (name, _, node) in fields {
@@ -1371,7 +1542,7 @@ impl<'t> Node<'t> {
             // Another value in the place of a module changes nothing in the module.
             (Self::Module(_), []) if act == Some(Act::Writes) => {}
             (Self::Module(need), _) => tell(*need, path.to_vec(), act),
-            (Self::Table(fields, ..), []) if act.is_some_and(|act| act != Act::Writes) => {
+            (Self::Table(fields, ..), []) if matches!(act, Some(Act::Leaks | Act::Spreads)) => {
                 fields.iter().for_each(|(_, _, inner)| inner.through(&[], Some(Act::Leaks), tell));
             }
             (Self::Table(fields, ..), [name, rest @ ..]) => {
@@ -1598,6 +1769,7 @@ impl<'t> Make<'t> {
             names.dedup();
             names
         });
+        let gives_self = on_self.as_ref().and_then(|_| self.gives_self(id, &mut Vec::new()).ok().flatten());
         let plain = self.plain.get_or_insert_with(|| Plain::new(self.ast, self.flow));
         let needs = plain.functions[id].map_or(Vec::new(), |func| {
             let needs = Needs::new(&*plain).of(func);
@@ -1611,7 +1783,7 @@ impl<'t> Make<'t> {
         let first = case(&returns.first);
         // One case says no more than all of them.
         let cases = if returns.cases.len() > 1 { returns.cases.iter().map(case).collect() } else { Vec::new() };
-        Some(Results::new(first, cases, on_self, needs))
+        Some(Results::new(first, cases, on_self, gives_self, needs))
     }
 
     /// Collects the fields that a method uses of its object. Tells whether it does nothing else with it.
@@ -1630,9 +1802,18 @@ impl<'t> Make<'t> {
         // What a function inside of it does can happen at any later time.
         let is_later = |expr: &Expr| local.reads.iter().any(|read| read.function != id && read.span == expr.span);
         let is_this = |expr: &Expr| matches!(expr.kind, ExprKind::Local(id) if id == this);
-        // The places where only a field of it is used.
+        // The places where only a field of it is used, or where it goes back to whoever called.
         let fine = Cell::new(0);
         let mut called: Vec<Rc<str>> = Vec::new();
+        // Those of them whose result somebody uses.
+        let mut kept: Vec<Rc<str>> = Vec::new();
+        // Whoever gets the result of these does nothing with it.
+        let ends = RefCell::new(HashSet::new());
+        func.body.each_return(&mut |values| match values {
+            [Expr { kind: ExprKind::Call(_), span }] => _ = ends.borrow_mut().insert(*span),
+            [first, ..] if is_this(first) => fine.set(fine.get() + 1),
+            _ => {}
+        });
         let is_known = Cell::new(true);
         let written = RefCell::new(HashSet::new());
         func.body.walk(
@@ -1648,6 +1829,7 @@ impl<'t> Make<'t> {
                 match &stat.kind {
                     StatKind::Function { target: one, .. } | StatKind::Compound { target: one, .. } => target(one),
                     StatKind::Assign { targets, .. } => targets.iter().for_each(target),
+                    StatKind::Call(expr) => _ = ends.borrow_mut().insert(expr.span),
                     _ => {}
                 }
                 stat.parts(&mut |part| {
@@ -1665,6 +1847,9 @@ impl<'t> Make<'t> {
                     fine.set(fine.get() + 1);
                     if let Some((name, _)) = &call.method {
                         called.push(name.clone());
+                        if !ends.borrow().contains(&expr.span) {
+                            kept.push(name.clone());
+                        }
                     }
                     is_known.set(is_known.get() && call.method.is_some() && !is_later(&call.func));
                 }
@@ -1673,11 +1858,60 @@ impl<'t> Make<'t> {
         );
         let written = written.into_inner();
         names.extend(written.into_iter().map(|name| OnSelf { name: (&*name).into(), is_written: true }));
-        let inner: Option<Vec<FunctionId>> =
-            called.iter().map(|name| methods.by_name.get(&(class, name.clone())).copied().flatten()).collect();
+        let find = |name: &Rc<str>| methods.by_name.get(&(class, name.clone())).copied().flatten();
+        let inner: Option<Vec<FunctionId>> = called.iter().map(find).collect();
+        let kept: Vec<FunctionId> = kept.iter().filter_map(find).collect();
         // In "self.count += 1", it is read and written at once.
         let is_all = fine.get() >= local.reads.len() && is_known.get();
-        is_all && inner.is_some_and(|inner| inner.into_iter().all(|id| self.on_self(id, names, seen)))
+        is_all
+            && inner.is_some_and(|inner| inner.into_iter().all(|id| self.on_self(id, names, seen)))
+            && self.gives_self(id, &mut Vec::new()).is_ok()
+            && kept.into_iter().all(|id| self.gives_self(id, &mut Vec::new()) == Ok(None))
+    }
+
+    /// Whether a method gives back its own object, and what else it can give then: see [`Results::gives_self`]. An error
+    /// if nobody can tell what comes out.
+    fn gives_self(&mut self, id: FunctionId, seen: &mut Vec<FunctionId>) -> Result<Option<Kinds>, ()> {
+        if seen.contains(&id) {
+            return Err(());
+        }
+        seen.push(id);
+        let methods = self.methods.get_or_insert_with(|| Methods::of(self.ast));
+        let &(class, func) = methods.classes.get(&id).ok_or(())?;
+        let this = func.params.first().copied().ok_or(())?;
+        let is_this = |expr: &Expr| matches!(expr.kind, ExprKind::Local(id) if id == this);
+        let is_last = matches!(func.body.stats.last(), Some(Stat { kind: StatKind::Return(_), .. }));
+        let (mut is_given, mut others, mut is_open) = (false, if is_last { 0 } else { NIL }, false);
+        let mut called = Vec::new();
+        func.body.each_return(&mut |values| {
+            let Some(first) = values.first() else { return others |= NIL };
+            match &first.kind {
+                _ if is_this(first) => is_given = true,
+                ExprKind::Nil => others |= NIL,
+                ExprKind::Bool(is) => others |= if *is { TRUE } else { FALSE },
+                ExprKind::Number(_) => others |= NUMBER,
+                ExprKind::Str(_) => others |= TEXT,
+                ExprKind::Call(call) if is_this(&call.func) && values.len() == 1 => match &call.method {
+                    Some((name, _)) => called.push(methods.by_name.get(&(class, name.clone())).copied().flatten()),
+                    None => is_open = true,
+                },
+                _ => is_open = true,
+            }
+        });
+        for inner in called {
+            match self.gives_self(inner.ok_or(())?, seen)? {
+                Some(more) => {
+                    is_given = true;
+                    others |= more;
+                }
+                None => is_open = true,
+            }
+        }
+        match (is_given, is_open) {
+            (true, true) => Err(()),
+            (true, false) => Ok(Some(others)),
+            (false, _) => Ok(None),
+        }
     }
 
     /// Cuts out a function, if it is one that a closed room would run.

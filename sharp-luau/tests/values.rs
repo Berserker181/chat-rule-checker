@@ -265,7 +265,7 @@ fn a_call_changes_tables() {
         // Somebody else has it then.
         "local function change(t) f(t) end\nlocal t = { x = 1 }\nchange(t)\nlocal a = t.x\nprint(a) --> anything",
         "local all = {}\nlocal function change(t) all.t = t end\nlocal t = { x = 1 }\nchange(t)\nlocal a = t.x\nprint(a) --> anything",
-        "local function change(t) return t end\nlocal t = { x = 1 }\nlocal other = change(t)\nother.x = 2\nlocal a = t.x\nprint(a) --> anything",
+        "local function change(t) return t end\nlocal t = { x = 1 }\nlocal other = change(t)\nother.x = 2\nlocal a = t.x\nprint(a) --> 2",
         "local function change(t) return { t } end\nlocal t = { x = 1 }\nlocal other = change(t)\nother[1].x = 2\nlocal a = t.x\nprint(a) --> anything",
         "local function change(t) task.spawn(function() t.x = 2 end) end\nlocal t = { x = 1 }\nchange(t)\nlocal a = t.x\nprint(a) --> anything",
         // The same table twice, under another name, and inside of itself.
@@ -465,5 +465,19 @@ fn a_table_among_several_results_can_change() {
         "local _, list = 1, table.create(3, nil)\nlist[1] = 'b'\nlocal first = list[1]\nprint(first) --> \"b\"",
         "local function make() return 10, table.create(3, nil) end\nlocal _, list = make()\nlist[1] = 'b'\nlocal first = list[1]\nprint(first) --> \"b\"",
         "local function make() return 10, {} end\nlocal function name(_, item) item.name = 'x' return item.name end\nlocal a = name(make())\nprint(a) --> anything",
+    ]);
+}
+
+/// What a call gives counts for all rounds of the loop, and a table that comes back is still the one that went in.
+#[test]
+fn a_call_gives_what_went_in() {
+    holds(&[
+        "for round = 1, 3 do\n\tlocal function pick()\n\t\tif round == 1 then return 'a' end\n\t\treturn 5\n\tend\n\tprint(pick()) --> a number or text\nend",
+        "local function same(t, n) return t end\nlocal a = { 1 }\nlocal b = same(a, 'b')\nb.x = 1\nlocal x = a.x\nprint(x) --> 1",
+        "local function same(t) return t end\nlocal a = {}\nlocal b = same(a)\na = { x = 5 }\nb.x = 1\nlocal x, y = a.x, b.x\nprint(x) --> 5\nprint(y) --> 1",
+        "local function either(a, b) return if other() then a else b end\nlocal a, b = { x = 1 }, { x = 2 }\nlocal c = either(a, b)\nc.x = 'a'\nlocal x = a.x\nprint(x) --> anything",
+        "local function both(t) return t, t end\nlocal a = { x = 1 }\nlocal _, b = both(a)\nb.x = 2\nlocal x = a.x\nprint(x) --> anything",
+        "local function change(a, b)\n\tb.x = 1\n\treturn a.x\nend\nlocal a = {}\nlocal x = change(a, a)\nprint(x) --> anything",
+        "local function keep(t)\n\tkept = t\n\treturn t\nend\nlocal a = { x = 1 }\nlocal b = keep(a)\nother()\nlocal x = b.x\nprint(x) --> anything",
     ]);
 }

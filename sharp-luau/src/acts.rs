@@ -15,11 +15,18 @@ const USES: usize = 2000;
 /// What is in larger tables isn't looked at.
 const MANY: usize = 250;
 
+/// `make(5)` with a function in a variable, or `make(5)()`.
+pub fn is_own_call(call: &Call) -> bool {
+    call.method.is_none() && matches!(call.func.kind, ExprKind::Local(_) | ExprKind::Call(_))
+}
+
 /// One step of a function.
 #[derive(Clone, Copy, Debug)]
 pub enum Act<'t> {
     /// A field is read.
     Look(&'t Expr),
+    /// A function of the script will be called with what is there now.
+    Ask(&'t Expr),
     /// The value goes to somebody who isn't followed, and who can change it at any time from here on.
     Leak(&'t Expr),
     /// The same, unless this call of a function of the script leaves it alone.
@@ -863,11 +870,11 @@ impl<'t> Acts<'t> {
             ExprKind::Call(call) => {
                 let outer = at;
                 let at = expr.span.end.saturating_sub(1);
-                let is_own = call.method.is_none() && matches!(call.func.kind, ExprKind::Local(_));
-                // "make(5)()"
-                let is_own = is_own || call.method.is_none() && matches!(call.func.kind, ExprKind::Call(_));
+                let is_own = is_own_call(call);
                 let is_method = self.has_calls && !is_own && self.is_method(call);
-                if self.has_calls && !is_method && (is_own || is_library(call) || self.is_foreign(call)) {
+                if self.has_calls && is_own {
+                    self.of[f].push((at, Act::Ask(expr)));
+                } else if self.has_calls && !is_method && (is_library(call) || self.is_foreign(call)) {
                     self.of[f].push((at, Act::Look(expr)));
                 }
                 if let (None, ExprKind::Local(id)) = (&call.method, &call.func.kind) {
@@ -900,8 +907,15 @@ impl<'t> Acts<'t> {
                 let loose_end = self.loose_end.take();
                 self.call(call, expr.span, (how, goes), f, at);
                 (self.lends_to, self.loose_end) = (around, loose_end);
-                if is_method {
+                if self.has_calls && (is_own || is_method) {
                     self.of[f].push((at, Act::Look(expr)));
+                    // It can give back a table that it got: "return self".
+                    let outer = if self.loose_end == Some(outer) { at } else { outer };
+                    match how {
+                        Use::Leaks if outer != u32::MAX => self.of[f].push((outer, Act::Leak(expr))),
+                        Use::Spread => self.of[f].push((outer, Act::Spread(expr))),
+                        _ => {}
+                    }
                 }
                 if !is_harmless(call) {
                     self.others(f, at);
@@ -1045,7 +1059,7 @@ impl<'t> Acts<'t> {
                 ExprKind::Group(inner) => object = inner,
                 ExprKind::Local(id) => break *id,
                 _ => {
-                    if matches!(&object.kind, ExprKind::Call(call) if self.is_foreign(call)) {
+                    if matches!(&object.kind, ExprKind::Call(call) if self.is_foreign(call) || self.is_method(call)) {
                         self.look_at(expr, how, f);
                     }
                     self.value(object, Use::Looked, f, at);

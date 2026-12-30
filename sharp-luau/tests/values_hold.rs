@@ -748,6 +748,112 @@ impl Writer {
         self.line("end");
     }
 
+    /// A class, objects of it, and functions that change them, keep them or give them back.
+    fn objects(&mut self) {
+        self.count += 1;
+        let id = self.count;
+        let [class, o, u, x, y] = ["C", "o", "u", "x", "y"].map(|name| format!("{name}{id}"));
+        let key = |random: &mut Random| random.one(&["a", "b", "c"]);
+        let plain = |random: &mut Random| random.one(&["1", "2", "'x'", "nil", "true", "{ a = 1 }", "{}"]);
+        self.line("do");
+        self.depth += 1;
+        self.line(&format!("local {class} = {{}}\n\t{class}.__index = {class}\n\tlocal {u}, {x} = nil, 1"));
+        let (first, second) = (plain(&mut self.random), plain(&mut self.random));
+        let text = match self.random.below(4) {
+            0 => format!("function {class}.new(p) return setmetatable({{ a = p, b = {first} }}, {class}) end"),
+            1 => format!("function {class}.new(p) local self = setmetatable({{}}, {class}) self.a = p self.b = {first} return self end"),
+            2 => format!("function {class}.new(p) local self = {{ a = {first} }} self.b = {second} setmetatable(self, {class}) return self end"),
+            _ => format!("function {class}.new(p) local new = setmetatable({{ a = {first}, c = p }}, {class}) {u} = maybe() and new return new end"),
+        };
+        self.line(&text);
+        // Those that always give a table can be called one after another.
+        let (mut methods, mut chained): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        for at in 0..3 + self.random.below(3) {
+            let name = format!("m{at}");
+            let (one, two, value) = (key(&mut self.random), key(&mut self.random), plain(&mut self.random));
+            let before =
+                if chained.is_empty() { "m9".into() } else { chained[self.random.below(chained.len())].clone() };
+            let (body, is_chained) = match self.random.below(20) {
+                0 | 1 => (format!("self.{one} = {value} return self"), true),
+                2 => (format!("self.{one} = p return self"), true),
+                3 => (format!("if maybe() then self.{one} = {value} end return self"), true),
+                4 => (format!("if maybe() then return end self.{one} = p return self"), false),
+                5 => (format!("return self.{one}"), false),
+                6 => (format!("self.{one} = {value}"), false),
+                7 => (format!("if type(p) == 'table' then p.{one} = {value} end return p"), false),
+                8 => (format!("self.{one} = p {u} = self return self"), true),
+                9 => (format!("if type({u}) == 'table' then {u}.{one} = {value} end return self"), true),
+                10 => (format!("return {{ a = self, {one} = p }}"), false),
+                11 => (format!("return function() self.{one} = {value} return self end"), false),
+                12 => (format!("return if maybe() then self else {class}.new({value})"), true),
+                13 => (format!("local other = {class}.new({value}) other.{one} = self.{two} return other"), true),
+                14 if before != "m9" => (format!("self:{before}({value}) return self"), true),
+                15 | 16 if before != "m9" => (format!("return self:{before}({value})"), true),
+                17 if before != "m9" => (format!("local it = self:{before}(p) it.{one} = {value} return it"), true),
+                18 => (format!("return self, self.{one}"), true),
+                _ => (format!("self.{one} = self.{two} return self"), true),
+            };
+            self.line(&format!("function {class}:{name}(p) {body} end"));
+            if is_chained {
+                chained.push(name.clone());
+            }
+            methods.push(name);
+        }
+        let (field, value) = (key(&mut self.random), plain(&mut self.random));
+        let text = match self.random.below(6) {
+            0 => format!("local function f{id}(p, q) return p end"),
+            1 => format!("local function f{id}(p, q) p.{field} = {value} return p end"),
+            2 => format!("local function f{id}(p, q) if maybe() then return q end return p end"),
+            3 => format!("local function f{id}(p, q) {x} = q return p end"),
+            4 => format!("local function f{id}(p, q) p.{field} = q return p, q end"),
+            _ => format!("local function f{id}(p, q) return if type(q) == 'table' then q else p end"),
+        };
+        self.line(&text);
+        let made = format!("{class}.new({})", plain(&mut self.random));
+        self.line(&format!("local {o}, {y} = {made}, nil"));
+        for _ in 0..4 + self.random.below(5) {
+            let given = |random: &mut Random| {
+                let value = plain(random).to_owned();
+                [value.clone(), value, x.clone(), o.clone()][random.below(4)].clone()
+            };
+            let mut from = match self.random.below(4) {
+                0 => format!("{class}.new({})", given(&mut self.random)),
+                1 => format!("f{id}({o}, {})", given(&mut self.random)),
+                _ => o.clone(),
+            };
+            for _ in 0..self.random.below(3) {
+                if !chained.is_empty() && !from.starts_with('f') {
+                    let name = &chained[self.random.below(chained.len())];
+                    from = format!("{from}:{name}({})", given(&mut self.random));
+                }
+            }
+            let last = &methods[self.random.below(methods.len())];
+            if !from.starts_with('f') && (from == o || self.random.below(3) == 0) {
+                from = format!("{from}:{last}({})", given(&mut self.random));
+            }
+            let is_statement = from.ends_with(')');
+            let (field, value) = (key(&mut self.random), plain(&mut self.random));
+            let text = match self.random.below(16) {
+                0..=2 if is_statement => from,
+                3..=6 => format!("{y} = {from}"),
+                7 => format!("{x} = {from}"),
+                8 => format!("{x}, {y} = {from}"),
+                9 => format!("{y} = {{ a = {from}, b = {o} }}"),
+                10 => format!("{o}.{field} = {value}"),
+                11 | 12 => format!("if type({y}) == 'table' then {y}.{field} = {value} end"),
+                13 => format!("if type({u}) == 'table' then {u}.{field} = {value} end"),
+                14 => format!("if type({y}) == 'function' then {y}() end"),
+                _ => format!("if maybe() then {y} = {from} end"),
+            };
+            self.line(&text);
+            for shown in [&x, &o, &y] {
+                self.look_at(shown);
+            }
+        }
+        self.depth -= 1;
+        self.line("end");
+    }
+
     /// A function that makes another one, which keeps the values of what is around it.
     fn maker(&mut self) {
         let (name, made, one, two) = (self.new_name(), self.new_name(), self.new_name(), self.new_name());
@@ -1008,6 +1114,10 @@ fn script(seed: u64, kind: Kind) -> String {
         own: None,
     };
     // Before anything can stop the script.
+    if kind == Kind::Objects {
+        (0..3).for_each(|_| writer.objects());
+        return writer.text;
+    }
     if writer.is_hard && writer.random.below(2) == 0 {
         (0..3).for_each(|_| writer.apart());
     } else if writer.is_hard {
@@ -1121,11 +1231,18 @@ fn whatever_goes_through_functions_holds() {
     values_hold(Kind::Hard);
 }
 
+/// The same for scripts with objects, whose methods can give them back.
+#[test]
+fn whatever_objects_have_holds() {
+    values_hold(Kind::Objects);
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Plain,
     Interpreter,
     Hard,
+    Objects,
 }
 
 fn values_hold(kind: Kind) {
