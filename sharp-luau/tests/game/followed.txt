@@ -2970,3 +2970,63 @@ local function readPearl()
 	print("It is " .. Depot.tower)
 end
 readPearl()
+=== a function from elsewhere that looks at a value first
+Main:14 Main:17
+--- Main
+local Boolean = require(game.ReplicatedStorage.Packages.Boolean)
+local speed = nil
+if not Boolean.isThere(speed) or speed.x == 0 then print("still") end
+local function show(ref)
+	local name = ref.name
+	if Boolean.isThere(name) then return name:upper() end
+	local isThere = Boolean.isThere(name) == true
+	if isThere then return name:lower() end
+	return ""
+end
+print(show({ size = 1 }))
+local size = nil
+if Boolean.isThere(speed) then print("there") end
+if game.PlaceId == 1 then print(speed.x) end
+if Boolean.isThere(speed) then
+	speed = nil
+	print(speed.x)
+end
+if Boolean.isEmpty(size) then return end
+print(size.x)
+=== a function from elsewhere that is asked about something else
+Main:4 Main:5
+--- Main
+local Boolean = require(game.ReplicatedStorage.Packages.Boolean)
+local speed = nil
+local size = 1
+if Boolean.isThere(size) and speed.x == 0 then print("still") end
+if game.Workspace:FindFirstChild("Door") and speed.y == 0 then print("still") end
+=== a value of another script that is only the place in an empty table
+nothing
+--- Config
+return { rate = 5 }
+--- Main
+local Config = require(game.ServerScriptService.Config)
+local ticks = {}
+if ticks[Config.rate] then print(5 - ticks[Config.rate]) end
+if typeof(ticks[Config.rate]) == "function" then ticks[Config.rate]() end
+=== the other branch of a switch in another script is still read
+Main:3
+--- Config
+return { Debug = false }
+--- Main
+local Config = require(game.ServerScriptService.Config)
+local ticks = {}
+if Config.Debug then print(5 - ticks[1]) end
+=== the name of the language is always the same
+Main:8
+--- Main
+local ticks = {}
+if _VERSION ~= "Luau" then
+	print(5 - ticks[1])
+end
+if _VERSION == "Lua 5.1" then
+	print(5 - ticks[1])
+else
+	print(5 - ticks[1])
+end

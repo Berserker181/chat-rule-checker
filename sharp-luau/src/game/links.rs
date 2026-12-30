@@ -6,8 +6,9 @@ use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 
 use super::checker::{Checking, Edit, Problem};
-use super::facts::{At, Call, File, FileId, Step, Target, Which};
+use super::facts::{At, Call, File, FileId, Id, Step, Target, Which};
 use super::parse::{Func, Name, Parsed, Range};
+use super::side::Side;
 use super::timings::{self, Part};
 use super::token::Kind;
 use super::util::{has_any, Map, Set};
@@ -32,6 +33,8 @@ pub mod mention {
     pub const FIRED: u8 = 16;
     /// A type says that something has it.
     pub const TYPED: u8 = 32;
+    /// This script changes which names a function of another one knows, and this can be one of them.
+    pub const LENT: u8 = 64;
 }
 
 /// A function that a module gives to other scripts. We can't always see its parameters.
@@ -409,6 +412,25 @@ fn is_needed_part(p: &Parsed, index: At) -> bool {
         && p.code(p.path_start(index).wrapping_sub(1)) != "function"
 }
 
+/// Does this change which names another function knows? "setfenv(start, names)", but not "setfenv(1, names)", which is
+/// about this script itself.
+fn lends_names(p: &Parsed, index: At) -> bool {
+    matches!(p.code(index), "setfenv" | "getfenv")
+        && p.kind(index) == Some(Kind::Name)
+        && p.code(index + 1) == "("
+        && p.code(index + 2) != ")"
+        && p.kind(index + 2) != Some(Kind::Number)
+}
+
+/// Does something get this name here? "{ log = print }", "names.log = print", `names["log"] = print`
+fn gets_name(p: &Parsed, index: At) -> bool {
+    if p.kind(index) == Some(Kind::Text) {
+        return p.code(index - 1) == "[" && p.code(index + 1) == "]" && p.code(index + 2) == "=";
+    }
+    let is_function = p.is_part(index) && p.code(p.path_start(index).wrapping_sub(1)) == "function";
+    is_function || p.code(index + 1) == "=" && p.code(index - 1) != "local"
+}
+
 /// "__index = function(_, name) ... end"
 fn answers_all(p: &Parsed, index: At) -> bool {
     p.code(index) == "__index" && p.code(index + 1) == "=" && p.code(index + 2) == "function"
@@ -444,11 +466,15 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
     };
     let only_makes = !file.hears_players && p.mentions.contains("Instance") && (1..=p.size()).any(is_remote);
     let mut fired: Set<&str> = Set::default();
+    // setfenv(require(module), { log = print })()
+    let lends = (1..=p.size()).any(|index| lends_names(p, index));
     for index in 1..=p.size() {
         let (kind, value) = (p.kind(index), p.code(index));
         let word = p.value(index);
         if kind != Some(Kind::Symbol) && word.len() > 2 && !(only_makes && kind == Some(Kind::Text)) {
-            *all.mentioned.entry(word).or_default() |= mention_at(p, index);
+            let says = mention_at(p, index);
+            let is_lent = lends && gets_name(p, index);
+            *all.mentioned.entry(word).or_default() |= if is_lent { says | mention::LENT } else { says };
         }
         if let Some(name) = fires_at(p, index) {
             fired.insert(name);
@@ -1061,6 +1087,16 @@ impl<'a> Checking<'_, 'a> {
         self.swap(index, ":", format!("Write {name}:{called}(...) instead of {name}.{called}(...)."))
     }
 
+    /// Knit gives a player only the "Client" part of a service: after "Pets = Knit.GetService(...)", "Pets:Feed()" is the
+    /// function "Pets.Client:Feed(player)".
+    fn is_for_players(&self, index: At, service: Target<'a>) -> bool {
+        let (p, game) = (self.p, self.game.expect("only called with a game"));
+        let is_of_client = |id: &Id| game.record(*id).owner == Some("Client");
+        self.file.side != Side::Server
+            && p.services.contains(p.name(index))
+            && game.function(service, p.code(index + 2)).iter().any(is_of_client)
+    }
+
     /// Does the script look whether "Module.name" is there, as in: if Module.name then Module.name() end
     fn asks_for(&self, call: At) -> bool {
         let p = self.p;
@@ -1087,7 +1123,8 @@ impl<'a> Checking<'_, 'a> {
             // "Maid: typeof(Maid)" is a type, not a call.
             let is_type = separator == ":" && called == "typeof";
             let is_patched = game.is_patched(module, called);
-            if !info.open && !is_patched && !is_type && !self.asks_for(index) {
+            let is_there = is_patched || is_type || self.asks_for(index) || self.is_for_players(index, module);
+            if !info.open && !is_there {
                 let todo = closest(called, &info.defs)
                     .map(|meant| format!("Did you mean \"{meant}\"? If not, add \"{called}\" to {word}."));
                 let why =

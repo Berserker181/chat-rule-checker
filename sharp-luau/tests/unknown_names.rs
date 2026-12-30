@@ -189,3 +189,28 @@ return Tools";
     );
     assert_eq!(found(&[(MAIN, &clever), (TOOLS, class)]), [""; 0]);
 }
+
+#[test]
+fn a_name_that_another_script_gives_to_a_function() {
+    let main = "return function()\n\tdebugPrint(\"on\")\nend";
+    let start = "local start = require(script.Parent.Main)\n";
+    let runs = |names: &str| {
+        let script = format!("{start}{names}");
+        found(&[(MAIN, main), (TOOLS, script.as_str())])
+    };
+    let wrong = [format!("failing-line {MAIN}:2")];
+    assert_eq!(
+        runs("local names = getfenv(start)\nnames[\"debugPrint\"] = print\nsetfenv(start, names)\nstart()"),
+        [""; 0]
+    );
+    assert_eq!(runs("setfenv(start, { debugPrint = print })()"), [""; 0]);
+    assert_eq!(runs("getfenv(start).debugPrint = print\nstart()"), [""; 0]);
+    assert_eq!(runs("local names = getfenv(start)\nfunction names.debugPrint() end\nstart()"), [""; 0]);
+    // It gives something else, or only a table has the name.
+    assert_eq!(runs("setfenv(start, { debugWarn = print })()"), wrong);
+    assert_eq!(runs("local names = { debugPrint = print }\nstart(names)"), wrong);
+    assert_eq!(runs("local debugPrint = print\nsetfenv(start, { print = debugPrint })()"), wrong);
+    assert_eq!(runs("local names = { debugPrint = print }\nstart(getfenv(1).print, names)"), wrong);
+    // Calling it doesn't give it.
+    assert_eq!(runs("local names = getfenv(start)\nnames.debugWarn = print\ndebugPrint()\nstart()"), wrong);
+}

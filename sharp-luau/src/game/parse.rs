@@ -12,6 +12,7 @@ use super::util::{self, has_any, is_money, is_player_name, starts_can, starts_ha
 use crate::budget::{self, Steps};
 use crate::diag::Span;
 use crate::effects;
+use crate::lint::roblox::api;
 use crate::paths::Paths;
 use crate::picture::{Elsewhere, Picture, Root, Sort, Why};
 use crate::proofs::{Atom, Proof, Proofs};
@@ -194,6 +195,11 @@ pub struct Parsed<'a> {
     pub paths: Names<'a, &'a str>,
     /// Which module each "local X = require(...)" name stands for, and which one made each object.
     pub aliases: Names<'a, Target<'a>>,
+    /// The aliases that come from "Knit.GetService(...)".
+    pub services: Names<'a, ()>,
+    /// Names of Roblox that a field with a module has too: "Kinds = { Vector3 = require(...) }". And whether the name
+    /// itself is still Roblox's own.
+    field_names: Map<&'a str, bool>,
     made_by: Names<'a, Target<'a>>,
     /// The same for the names of tables that only hold such objects: "carts[player] = Cart.new(player)".
     made_in: Names<'a, Target<'a>>,
@@ -756,6 +762,8 @@ impl<'a> Parsed<'a> {
             return_at: None,
             paths: Names::default(),
             aliases: Names::default(),
+            services: Names::default(),
+            field_names: Map::default(),
             made_by: Names::default(),
             made_in: Names::default(),
             taken: Names::default(),
@@ -1158,6 +1166,7 @@ impl<'a> Parsed<'a> {
                         }
                         if self.code(start - 1) == "=" && self.is_name(start - 2) {
                             self.aliases.insert(self.name(start - 2), Target::by_name(service));
+                            self.services.insert(self.name(start - 2), ());
                             file.requires.add(Target::by_name(service));
                         }
                     }
@@ -1215,8 +1224,20 @@ impl<'a> Parsed<'a> {
         .copied()
     }
 
+    /// Is this name Roblox's own, although a field with the same name has a module?
+    fn is_of_roblox(&self, index: At) -> bool {
+        !self.field_names.is_empty()
+            && self.field_names.get(self.code(index)) == Some(&true)
+            && self.name(index).variable == 0
+            && self.is_name(index)
+            && !self.is_part(index)
+    }
+
     /// What a function of a module makes in "Pet.new(...)" or "All.Pet.new(...)".
     pub fn made_at(&self, range: Range) -> Option<Target<'a>> {
+        if self.is_of_roblox(range.first) {
+            return None;
+        }
         let name = self.name(range.first);
         let is_part = |index: At| matches!(self.code(index), "." | ":") && self.is_name(index + 1);
         let module = self.aliases.get(name).or(self.taken.get(name)).copied()?;
@@ -1229,6 +1250,9 @@ impl<'a> Parsed<'a> {
 
     /// The module that a value stands for, or what it takes out of one: "require(Shop)", "Shop" and "Shop.buy".
     pub fn taken_at(&self, range: Range) -> Option<Target<'a>> {
+        if self.is_of_roblox(range.first) {
+            return None;
+        }
         let name = self.name(range.first);
         if range.first == range.last {
             return self.aliases.get(name).or(self.taken.get(name)).filter(|target| !target.is_made()).copied();
@@ -1411,6 +1435,10 @@ impl<'a> Parsed<'a> {
                 _ => None,
             };
             self.aliases.insert(alias, part.unwrap_or(target));
+            if alias.variable == 0 && api().globals.contains_key(alias.text) {
+                let is_field = self.in_table(index) || self.is_part(holder);
+                *self.field_names.entry(alias.text).or_insert(true) &= is_field;
+            }
             if matches!(after, "." | ":" | "[" | "(") {
                 self.parts.insert(alias, ());
             }
@@ -1461,6 +1489,9 @@ impl<'a> Parsed<'a> {
     /// What stands in front of the function at `index`: the "All.Shop" of All.Shop.buy, or just the "Shop".
     pub fn stands_for(&self, index: At) -> Option<Target<'a>> {
         let (at, owner) = (index - 2, self.receiver_of(index)?);
+        if self.is_of_roblox(at) {
+            return None;
+        }
         if self.is_part(at) && !self.is_part(at - 2) && self.name(at) == owner {
             return self.aliases.get(self.name(at - 2)).and_then(|module| module.field(owner.text));
         }
@@ -1573,6 +1604,7 @@ impl<'a> Parsed<'a> {
             Some("self") => self.itself(),
             // "task.wait" is Roblox's, also if there is a module called "task".
             Some("task" | "coroutine" | "math" | "string" | "table") if root == Root::BuiltIn && !colon => None,
+            Some(_) if self.is_of_roblox(index - 2) => None,
             Some(receiver) => Some(self.stands_for(index).unwrap_or(Target::by_name(receiver))),
             None => self.aliases.get(self.name(index)).copied(),
         };

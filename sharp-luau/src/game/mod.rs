@@ -381,6 +381,8 @@ struct Mistake {
     message: String,
     /// The lines that lead to it, with what each of them says.
     because: Vec<Cause>,
+    /// The name that nothing in the script has, if that is the mistake.
+    unknown: Option<String>,
 }
 
 struct Cause {
@@ -426,7 +428,9 @@ fn mistakes(source: &str, tree: &parser::Parsed) -> Vec<Mistake> {
         let because = error.because.into_iter().map(cause).collect();
         // "<eof>" is what Luau calls the end of a script.
         let message = error.message.replace("got <eof>", "but the script ends here");
-        found.push(Mistake { line, rule, message, because });
+        let name = source.get(error.span.start as usize..error.span.end as usize);
+        let unknown = name.filter(|_| error.rule == "UnknownGlobal").map(str::to_owned);
+        found.push(Mistake { line, rule, message, because, unknown });
     }
     found
 }
@@ -456,7 +460,11 @@ fn check_one<'a>(
     let mut found: Vec<Finding> = problems.into_iter().map(&mut tell).collect();
     // What stops the script, unless there is already something about that line.
     let mut lines_told: Set<u32> = found.iter().map(|other| other.place.line).collect();
+    let is_lent = |name: &String| game.ask(asker).is_lent(name);
     for mistake in mistakes {
+        if mistake.unknown.as_ref().is_some_and(is_lent) {
+            continue;
+        }
         // As long as a rule is only tried out, it doesn't take the place of another one.
         let is_new = if rule(mistake.rule).on { lines_told.insert(mistake.line) } else { true };
         if !is_new {

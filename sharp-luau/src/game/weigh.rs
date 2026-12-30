@@ -176,7 +176,7 @@ weigh!(Learned<'_> { file, protected, handed, before, dispatch, links } closes);
 weigh!(Place { code, says } script, line);
 weigh!(Edit { text, old } start, end, line);
 weigh!(Finding { why, todo, place, note, path, edits } rule);
-weigh!(Mistake { message, because } line, rule);
+weigh!(Mistake { message, because, unknown } line, rule);
 weigh!(Cause { says } script, line);
 
 impl Weigh for Requires<'_> {

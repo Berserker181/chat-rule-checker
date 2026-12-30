@@ -963,6 +963,10 @@ impl<'w, 'a> Ask<'w, 'a> {
         }
         self.stands(name, |all| all & (mention::GIVEN | mention::RUN) != 0)
     }
+    /// Whether a script that changes which names a function knows can give it this one.
+    pub fn is_lent(self, name: &str) -> bool {
+        self.stands(name, |all| all & mention::LENT != 0)
+    }
     /// Whether a type says that something has this name.
     pub fn is_typed(self, name: &str) -> bool {
         self.stands(name, |all| all & mention::TYPED != 0)
