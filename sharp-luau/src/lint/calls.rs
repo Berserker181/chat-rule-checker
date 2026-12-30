@@ -480,10 +480,16 @@ impl Linter<'_> {
         match self.infer_owner(object) {
             Type::Object(ty, _) => {
                 // "Player.Move(player, direction)" gives the object itself.
-                let gives_object = args.first().is_some_and(|first| match self.infer(first) {
+                let mut gives_object = args.first().is_some_and(|first| match self.infer(first) {
                     Type::Object(first, _) => self.api.types[first].is_class,
                     first => first == Type::Unknown,
                 });
+                // "CFrame.new().pointToObjectSpace(frame, point)" only wants the method of an empty one.
+                let is_empty = matches!(&object.ungrouped().kind, ExprKind::Call(made) if made.args.is_empty());
+                if is_empty && args.len() > 1 {
+                    let first = self.infer(&args[0]);
+                    gives_object |= matches!(first, Type::Object(first, _) if first == ty);
+                }
                 if !gives_object && self.api.member(ty, name).is_some_and(|member| member.is_method()) {
                     let message = format!("'{name}' is a method, so it has to be called with a colon: ':{name}(...)'");
                     self.error("MethodCall", span, message);

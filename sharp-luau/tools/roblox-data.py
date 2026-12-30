@@ -347,8 +347,11 @@ def make(docs, dump, corrections):
     )
     lines.extend(" ".join(["E", name, *items]) for name, items in enums.items())
     for entry in docs["datatypes"]:
-        members = [write_member(name, one) for name, one in members_of_docs(entry, outdated, types).items()]
-        lines.append(" ".join(["D", entry["name"], *members, *(text for name, text in extra if name == entry["name"])]))
+        added = {re.match(r"\W?(\w+)", text)[1]: text for name, text in extra if name == entry["name"]}
+        ours = members_of_docs(entry, outdated, types).items()
+        # What is added counts instead of what the documentation says.
+        members = [added.pop(name, None) or write_member(name, one) for name, one in ours]
+        lines.append(" ".join(["D", entry["name"], *members, *added.values()]))
     classes = join_classes(classes_of_docs(docs, outdated, types), classes_of_dump(dump, types), corrections)
     for name, one in classes.items():
         members = [write_member(member, about) for member, about in one.members.items()]

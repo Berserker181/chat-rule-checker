@@ -1522,11 +1522,25 @@ impl<'t, 'p> Walk<'t, 'p> {
                 found.keeps.push((*param as u32, outside(self.get(&start, *param as u32))));
             }
         }
-        let mut next = 0;
+        let (mut next, mut idle_until) = (0, route.first);
         for spot in route.first..route.last {
-            if let Some(mut state) = self.begin(number, spot, &mut next, known, endless, true) {
-                self.go(number, spot, &mut state, &mut Some(&mut found));
+            if let Some(one) = self.paths.loop_from(spot, number).filter(|one| one.last > idle_until) {
+                let entry = self.begin(number, spot, &mut next.clone(), known, endless, false);
+                if entry.is_some_and(|entry| self.is_idle(one, &entry)) {
+                    idle_until = one.last;
+                }
             }
+            let Some(mut state) = self.begin(number, spot, &mut next, known, endless, true) else { continue };
+            if spot >= idle_until {
+                self.go(number, spot, &mut state, &mut Some(&mut found));
+                continue;
+            }
+            // Only what others work with.
+            let mut idle = Found::default();
+            self.go(number, spot, &mut state, &mut Some(&mut idle));
+            found.calls.append(&mut idle.calls);
+            found.keeps.append(&mut idle.keeps);
+            found.changes.append(&mut idle.changes);
         }
         found
     }

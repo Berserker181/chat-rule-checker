@@ -14,7 +14,7 @@ enum only docs	FileSystemWalkMode	neither	For Roblox's own command line tool Lut
 type	Humanoid.Status*	dump	Both a class and an enum are called Status. The documentation doesn't say which one it means.
 name	*	neither	Has a space or a quotation mark in its name, so "object.name" can't mean it.
 
-# What neither of them says. "add" is a line for the data itself, or one member of a type or class.
+# What neither of them says, or both say wrong. "add" is a line for the data itself, or one member of a type or class.
 add	G Delay!task.delay	dump	An old spelling that still works. Roblox's own type definitions have most of these.
 add	G ElapsedTime!elapsedTime	dump	The same.
 add	G Game!game	dump	The same.
@@ -26,3 +26,4 @@ add	G Workspace!workspace	dump	The same.
 add	EnumItem :IsA=boolean	dump	Works in games, and the type definitions of Luau's language server have it.
 add	RBXScriptSignal :connect=RBXScriptConnection!Connect	dump	The old spelling of Connect, which still works.
 add	RBXScriptSignal :wait!Wait	dump	The old spelling of Wait, which still works.
+add	Font .Family=string	dump	The documentation says Content, but a game reads a text there: "rbxasset://fonts/families/Arial.json".
