@@ -573,6 +573,24 @@ impl Flow {
         self.reads.get(&at)
     }
 
+    /// Where the variables and fields end that can only be text where they are read, with a yes, and those that can only
+    /// be a number, true, false or nil, with a no.
+    pub fn texts(&self, ast: &Ast) -> Vec<(u32, bool)> {
+        let is_text = |value: &Value| match value.kinds {
+            TEXT => Some(true),
+            kinds if kinds != 0 && kinds & !(NUMBER | TRUE | FALSE | NILS) == 0 => Some(false),
+            _ => None,
+        };
+        let reads = ast.locals.iter().flat_map(|local| &local.reads).filter_map(|place| {
+            let value = self.reads.get(&place.span.start)?;
+            Some((place.span.end, is_text(value)?))
+        });
+        let fields = self.fields.iter().filter_map(|(end, value)| Some((*end, is_text(value)?)));
+        let mut all: Vec<(u32, bool)> = reads.chain(fields).collect();
+        all.sort_unstable();
+        all
+    }
+
     /// Whether the variable that is read at this place is certainly nil.
     pub fn is_nil(&self, at: u32) -> bool {
         self.reads.get(&at).is_some_and(|value| value.is(NILS))

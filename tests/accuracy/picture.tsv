@@ -98,6 +98,10 @@ regressions/guarded-saves	ignored-load-error	ServerScriptService.CheckedNowhere:
 regressions/joints	feb-2027	ServerScriptService.Ragdoll:4	if joint:IsA("Motor6D") then
 regressions/joints	feb-2027	ServerScriptService.Hammer:6	local waist = character.UpperTorso:FindFirstChildWhichIsA("Motor6D")
 regressions/joints	feb-2027	StarterPlayer.StarterCharacterScripts.Fall:4	if joint:IsA("Motor6D") then
+regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.Nozzle:9	nozzle:SetAttribute("Label", value)
+regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.TextFirst:5	sign:SetAttribute("Label", value)
+regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.EarlyReturn:5	sign:SetAttribute("Label", value)
+regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.Setting:9	sign:SetAttribute("Label", value)
 regressions/library-environments	hidden-code	ServerScriptService.Computed:1	local names = getfenv()
 regressions/library-environments	hidden-code	ServerScriptService.Direct:1	getfenv()["require"](6677889911)
 regressions/library-environments	hidden-code	ServerScriptService.Plain:1	getfenv(0).loadstring("print(1)")()

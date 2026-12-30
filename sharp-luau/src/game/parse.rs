@@ -175,6 +175,8 @@ pub struct Parsed<'a> {
     /// The paths through each function. Nothing for a script with a mistake.
     pub flow: Arc<Paths>,
     pub proofs: Arc<Proofs>,
+    /// Where something is certainly text, or certainly none. See [`Picture::texts`].
+    known_texts: Arc<[(u32, bool)]>,
     pub remotes: Arc<Remotes>,
     pub sources: Arc<Sources>,
     /// The places of types, which aren't among the tokens.
@@ -621,6 +623,12 @@ impl<'a> Parsed<'a> {
         let variable = usize::try_from(index).ok().and_then(|at| self.variables.get(at)).copied().unwrap_or(0);
         Name { text: self.code(index), variable }
     }
+    /// Whether the variable or the path whose last name is at `index` is text in this place, if that is certain.
+    pub fn is_text_at(&self, index: At) -> Option<bool> {
+        let end = self.tokens.get(usize::try_from(index - 1).ok()?)?.end() as u32;
+        let place = self.known_texts.binary_search_by_key(&end, |(end, _)| *end).ok()?;
+        Some(self.known_texts[place].1)
+    }
     /// The function that the name at `index` stands for.
     pub fn function_of(&self, index: At) -> Option<usize> {
         self.function_named.get(self.name(index)).copied()
@@ -750,6 +758,7 @@ impl<'a> Parsed<'a> {
             variables: Vec::new(),
             flow: picture.paths.clone(),
             proofs: picture.proofs.clone(),
+            known_texts: picture.texts.clone(),
             remotes: picture.remotes.clone(),
             sources: picture.sources.clone(),
             types: picture.types.clone().unwrap_or_default(),
