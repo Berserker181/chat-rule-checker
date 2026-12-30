@@ -314,7 +314,6 @@ impl Linter<'_> {
                         }
                         Some(None) => {}
                         None if self.only_errors && access != Access::Call => {}
-                        None if !self.flow.paths.is_reached(span.start) => {} // Code that never runs never fails.
                         None => {
                             let hint = did_you_mean(closest(name, members.keys().copied()));
                             let severity = if access == Access::Call { Severity::Error } else { Severity::Warning };
