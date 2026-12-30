@@ -33,3 +33,24 @@ return Bank
 for _, module in script.Parent.Services:GetChildren() do
 	require(module):Start()
 end
+--@@ ReplicatedStorage.Cleaner (ModuleScript)
+local Cleaner = {}
+Cleaner.__index = Cleaner
+function Cleaner.new()
+	return setmetatable({ tasks = {} }, Cleaner)
+end
+function Cleaner:Empty()
+	table.clear(self.tasks)
+end
+function Cleaner:Give(one)
+	self.tasks[one] = true
+end
+function Cleaner:Set(one)
+	self:AddOne(one) --! failing-line: confirmed | it was renamed to Give, and the test has the old name too
+end
+return Cleaner
+--@@ ServerScriptService.CleanerTest (Script)
+local cleaner = shared.cleaner
+cleaner:Set(1)
+cleaner:Give(2)
+cleaner:AddOne(3) --! missing-function: confirmed

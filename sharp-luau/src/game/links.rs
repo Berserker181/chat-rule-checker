@@ -36,6 +36,8 @@ pub mod mention {
     pub const TYPED: u8 = 32;
     /// This script changes which names a function of another one knows, and this can be one of them.
     pub const LENT: u8 = 64;
+    /// A module calls it on itself: "self:DebugLog(text)".
+    pub const OF_SELF: u8 = 128;
 }
 
 /// A function that a module gives to other scripts. We can't always see its parameters.
@@ -399,7 +401,8 @@ fn is_called_as_part(p: &Parsed, index: At) -> bool {
 
 fn mention_at(p: &Parsed, index: At) -> u8 {
     if is_called_as_part(p, index) {
-        mention::PART
+        let is_of_self = p.code(index - 1) == ":" && p.code(index - 2) == "self" && !p.is_part(index - 2);
+        mention::PART | if is_of_self { mention::OF_SELF } else { 0 }
     } else if is_needed_part(p, index) {
         mention::NEEDED
     } else if p.is_name(index) && !p.is_part(index) && p.code(index + 1) == "(" && p.code(index - 1) != "function" {
@@ -848,7 +851,8 @@ impl<'a> Checking<'_, 'a> {
             .filter(|at| p.is_name(index - 2) && p.name(*at) == p.name(index - 2) && !p.is_part(*at))
             .filter(|at| p.code(at + 1) == ":" && p.code(at + 3) == "(")
             .map(|at| p.code(at + 2));
-        let is_near = |name: &str| roblox::closest(name, names_of_roblox().iter().copied()).is_some();
+        let is_near =
+            |name: &str| is_of_roblox(name) || roblox::closest(name, names_of_roblox().iter().copied()).is_some();
         let is_of_library = |name: &str| !game.is_given(name) && !is_near(name) && meant_by(name).is_none();
         if !game.is_given(called) && !others.any(is_of_library) {
             let why =
@@ -1126,9 +1130,11 @@ impl<'a> Checking<'_, 'a> {
         let (Some(own), Some(at)) = (p.itself(), p.return_at) else { return false };
         let of_module = |func: &&Func<'a>| func.method && func.owner == Some(p.code(at + 1));
         let names: Vec<_> = p.functions.iter().filter(of_module).filter_map(|func| func.name).collect();
-        let is_run_outside =
-            names.iter().any(|name| !game.is_run(name)) || !names.is_empty() && !game.may_load(&p.aims);
-        !game.is_required(own) && is_run_outside && game.is_mentioned_twice(called)
+        let is_run_here = || names.iter().all(|name| game.is_run(name)) && game.may_load(&p.aims);
+        // Tests of a class call its functions on what it made, also those that are gone.
+        let is_class = (2..p.size()).any(|index| p.code(index) == "__index" && p.code(index - 2) == p.code(at + 1));
+        let is_shared = || game.is_twice_of_self(called) || !is_class && game.is_mentioned_twice(called);
+        !names.is_empty() && !game.is_required(own) && is_shared() && !is_run_here()
     }
 
     fn report_nowhere(&mut self, index: At, owner: &str, meant: Option<&str>) {

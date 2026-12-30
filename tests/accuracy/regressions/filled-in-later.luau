@@ -39,6 +39,7 @@ return function(suite)
 		t:respawnFirst()
 	end)
 	suite:Test("opens the door", function(door)
+		print(door:GetDescendants())
 		door:setAttribute("Reached", false) --! failing-line: confirmed | nothing says that this isn't a part
 		door:WaitforChild("Prompt") --! failing-line: confirmed | and neither does another mistake
 	end)

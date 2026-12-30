@@ -927,6 +927,12 @@ impl<'w, 'a> Ask<'w, 'a> {
         self.asker.note(MENTIONED, name);
         self.game.scripts.iter().filter(|script| script.links.mentioned.contains_key(name)).nth(1).is_some()
     }
+    /// Whether two scripts call something with this name on themselves.
+    pub fn is_twice_of_self(self, name: &str) -> bool {
+        self.asker.note(MENTIONED, name);
+        let says = self.game.scripts.iter().filter_map(|script| script.links.mentioned.get(name));
+        says.filter(|all| *all & mention::OF_SELF != 0).nth(1).is_some()
+    }
     /// The only script that this module can be.
     pub fn file_of(self, module: Target<'a>) -> Option<FileId> {
         self.asker.note(GIVES, module.name);
