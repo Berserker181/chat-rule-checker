@@ -520,8 +520,9 @@ fn match_blocks<'a>(tokens: &[Token<'a>]) -> Blocks {
                 "if" => {
                     // "x = if a then b else c" is a value and has no "end".
                     let is_field = previous == ";" && frame.kind == "{";
+                    let is_joined = tokens[index - 1].opens;
                     let is_answer = value_if.contains(&index) || previous == "then" && frame.values > 0;
-                    if before_value(previous) || is_field || is_answer {
+                    if before_value(previous) || is_field || is_joined || is_answer {
                         frame.values += 1;
                     } else {
                         stack.push(Frame { index, kind: "block", values: 0, owner: None, bracket });

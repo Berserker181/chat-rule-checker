@@ -73,3 +73,26 @@ game.Players.PlayerAdded:Connect(function(player)
 	end)
 end)
 Orders.start()
+--@@ ServerScriptService.Texts (Script)
+local RunService = game:GetService("RunService")
+local function tell(player, count, wide)
+	local width = if wide then 2 else 5.
+	print(`{player.Name}{if count == 1 then "" else "s"} and {if wide then width else 0} more`)
+	print("This goes on \z
+		in the next line and has an end")
+end
+local function widest()
+	return 5.
+end
+local Texts = {}
+function Texts.start()
+	RunService.Heartbeat:Connect(function(step) --! stacking-loop: fine | "tell" and "widest" ended before this function
+		print(step)
+	end)
+end
+game.Players.PlayerAdded:Connect(function(player)
+	player.CharacterAdded:Connect(function()
+		tell(player, widest(), true)
+	end)
+end)
+Texts.start()

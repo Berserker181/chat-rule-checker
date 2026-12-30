@@ -23,6 +23,8 @@ pub struct Token<'a> {
     to: u32,
     /// Part of an interpolated string.
     pub joined: bool,
+    /// The first word of a value in an interpolated string: "if" in "`{if open then 1 else 2} doors`".
+    pub opens: bool,
 }
 
 impl Token<'_> {
@@ -46,11 +48,20 @@ struct Reader<'a> {
     tokens: Vec<Token<'a>>,
     /// One entry per interpolated string we are inside; counts the braces opened in its code.
     braces: Vec<u32>,
+    /// Was the last thing the "{" of an interpolated string?
+    opens: bool,
 }
 
 pub fn tokenize(source: &str) -> Vec<Token<'_>> {
-    let mut reader =
-        Reader { source, bytes: source.as_bytes(), at: 0, line: 1, tokens: Vec::new(), braces: Vec::new() };
+    let mut reader = Reader {
+        source,
+        bytes: source.as_bytes(),
+        at: 0,
+        line: 1,
+        tokens: Vec::new(),
+        braces: Vec::new(),
+        opens: false,
+    };
     let steps = Steps::default();
     while reader.at < source.len() {
         steps.tick();
@@ -73,7 +84,8 @@ impl<'a> Reader<'a> {
 
     fn add(&mut self, kind: Kind, value: &'a str, line: u32, start: usize, joined: bool) {
         let joined = joined || !self.braces.is_empty();
-        self.tokens.push(Token { kind, value, line, from: start as u32, to: self.at as u32, joined });
+        let opens = std::mem::take(&mut self.opens);
+        self.tokens.push(Token { kind, value, line, from: start as u32, to: self.at as u32, joined, opens });
     }
 
     fn count_lines(&mut self, text: &str) {
@@ -99,7 +111,13 @@ impl<'a> Reader<'a> {
     /// Skips to the first of `ends`, or to the end of the source.
     fn skip_text(&mut self, ends: [u8; 2]) {
         while self.at < self.bytes.len() && !ends.contains(&self.bytes[self.at]) {
-            self.at += if self.bytes[self.at] == b'\\' { 2 } else { 1 };
+            self.at += match &self.bytes[self.at..] {
+                // "\z" leaves out all that is empty after it, also the end of the line.
+                [b'\\', b'z', rest @ ..] => 2 + rest.iter().take_while(|byte| is_space(**byte)).count(),
+                [b'\\', b'\r', b'\n', ..] => 3,
+                [b'\\', ..] => 2,
+                _ => 1,
+            };
         }
         // An escaped character may be longer than one byte.
         self.at = self.at.min(self.bytes.len());
@@ -119,6 +137,7 @@ impl<'a> Reader<'a> {
         self.count_lines(text);
         if self.peek(0) == b'{' {
             self.braces.push(0);
+            self.opens = true;
         }
         self.at = (self.at + 1).min(self.bytes.len());
     }
@@ -145,8 +164,8 @@ impl<'a> Reader<'a> {
                 return end;
             }
         }
-        // "1..2" joins two numbers, so only take a dot that a digit follows.
-        if part > whole + 1 {
+        // "1..2" joins two numbers, but "5." is one.
+        if part > whole + 1 || part > whole && at(part) != b'.' {
             part
         } else {
             whole
@@ -236,6 +255,9 @@ mod tests {
             ("x = 'abc", "Name:x@1 Symbol:=@1 Text:abc@1"),
             ("a --[[ never closed", "Name:a@1"),
             ("`a {b", "Text:a @1 Name:b@1"),
+            ("x = 5.\nend 1..2", "Name:x@1 Symbol:=@1 Number:5.@1 Name:end@2 Number:1@2 Symbol:..@2 Number:2@2"),
+            ("\"a \\z\n  b\" c", "Text:a \\z\n  b@1 Name:c@2"),
+            ("'a\\\r\nb' c", "Text:a\\\r\nb@1 Name:c@2"),
         ] {
             let show = |token: &Token| format!("{:?}:{}@{}", token.kind, token.value, token.line);
             assert_eq!(tokenize(source).iter().map(show).collect::<Vec<_>>().join(" "), wanted);
