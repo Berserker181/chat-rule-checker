@@ -138,6 +138,7 @@ regressions/library-environments	hidden-code	ServerScriptService.Loads:1	local r
 regressions/library-environments	hidden-code	ServerScriptService.LoadsSafely:1	local ok, fn = pcall(loadstring, script.Code.Value)
 regressions/library-environments	failing-line	ReplicatedStorage.Spec.Vectors:9	return Vector3.new(1, 2, 3) * nil
 regressions/limits-on-copies	client-amount	ServerScriptService.Casino:61	player.leaderstats.Coins.Value += math.floor(value)
+regressions/listeners-in-table-fields	unheard-remote	ReplicatedStorage.Shop:20	assets.sell:FireServer(id)
 regressions/loops-that-end	freezing-loop	ServerScriptService.Stuck:2	while always do
 regressions/loops-that-end	freezing-loop	ServerScriptService.Same:1	while 1 == 1 do
 regressions/loops-that-end	freezing-loop	ServerScriptService.NotFalse:1	while not false do

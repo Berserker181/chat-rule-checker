@@ -584,7 +584,9 @@ fn learn_listener<'a>(p: &Parsed<'a>, index: At, all: &mut Learned<'a>) {
         params: func.map_or_else(Vec::new, |func| p.functions[func].params.clone()),
         call: is_elsewhere.then(|| p.call_at(at + 2)),
     };
-    all.heard.extend(last_name(remote).map(|name| (name, heard.clone())));
+    // "assets.buy.OnServerEvent" after 'assets.buy = folder:WaitForChild("BuyItem")' is heard by both names.
+    let field = p.name_ending(index - 2).filter(|field| *field != remote);
+    all.heard.extend(last_name(remote).into_iter().chain(field).map(|name| (name, heard.clone())));
     all.heard.push((remote, heard));
 }
 
