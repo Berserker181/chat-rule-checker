@@ -49,7 +49,7 @@ use std::sync::{Arc, Mutex};
 use crate::budget::{self, within, Budget, Over, Steps};
 pub use checker::Edit;
 use checker::Problem;
-use facts::{File, OWN};
+use facts::{File, FileId, OWN};
 use fixes::{Found, Moves, Trial};
 pub use fixes::{Refused, Verdict};
 use given::{Giver, Linked, Look, Slot};
@@ -289,6 +289,7 @@ fn parse<'a>(script: &Script<'a>, picture: &Picture, aims: Aims<'a>) -> Read<'a>
         File {
             side: script.runs.side,
             is_started: script.runs.is_started,
+            has_unseen: script.runs.has_unseen,
             is_in_place: script.runs.is_in_place,
             ..file
         },
@@ -395,6 +396,9 @@ struct Mistake {
     because: Vec<Cause>,
     /// The name that nothing in the script has, if that is the mistake.
     unknown: Option<String>,
+    /// Whether only something that every program for Luau can have differently is missing: a global, or a function of a
+    /// library.
+    is_of_program: bool,
 }
 
 struct Cause {
@@ -442,7 +446,8 @@ fn mistakes(source: &str, tree: &parser::Parsed) -> Vec<Mistake> {
         let message = error.message.replace("got <eof>", "but the script ends here");
         let name = source.get(error.span.start as usize..error.span.end as usize);
         let unknown = name.filter(|_| error.rule == "UnknownGlobal").map(str::to_owned);
-        found.push(Mistake { line, rule, message, because, unknown });
+        let is_of_program = matches!(error.rule, "UnknownGlobal" | "UnknownMember");
+        found.push(Mistake { line, rule, message, because, unknown, is_of_program });
     }
     found
 }
@@ -473,8 +478,12 @@ fn check_one<'a>(
     // What stops the script, unless there is already something about that line.
     let mut lines_told: Set<u32> = found.iter().map(|other| other.place.line).collect();
     let is_lent = |name: &String| game.ask(asker).is_lent(name);
+    // "package.path = ..." says where the Lua of a computer finds its modules. If nothing in the game runs such a module, it
+    // is only for there.
+    let has_package = mistakes.iter().any(|mistake| mistake.unknown.as_deref() == Some("package"));
+    let is_elsewhere = has_package && game.ask(asker).is_left_alone(index as FileId);
     for mistake in mistakes {
-        if mistake.unknown.as_ref().is_some_and(is_lent) {
+        if mistake.unknown.as_ref().is_some_and(is_lent) || is_elsewhere && mistake.is_of_program {
             continue;
         }
         // As long as a rule is only tried out, it doesn't take the place of another one.

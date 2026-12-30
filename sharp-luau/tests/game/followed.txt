@@ -3594,6 +3594,35 @@ function Shop:KnitStart()
 	self:setState({ open = self:getState() })
 end
 return Shop
+=== services with a script that loads and starts them
+Bank:3
+--- Main
+local shop, bank = require(script.Parent.Shop), require(script.Parent.Bank)
+shop:Init()
+bank:Start()
+--- Shop
+local Shop = {}
+function Shop:Init()
+	print("Shop")
+end
+return Shop
+--- Bank
+local Bank = {}
+function Bank:Start()
+	self:Watch("Money")
+end
+return Bank
+=== a list of functions that calls itself by its name, which nothing loads yet
+Tables:6
+--- Tables
+local Tables = {}
+function Tables:Keys(list)
+	return list
+end
+function Tables:First(list)
+	return Tables:Kys(list)[1]
+end
+return Tables
 === the same in a class on a class that the game does not have
 nothing
 --- Main
@@ -4947,3 +4976,45 @@ function Wallet:count() print(self.goods, self.Sold) end
 function Wallet:take(player) self:count(player) end
 function Wallet:KnitInit() Knit.GetService("Shop").stock = {} end
 return Wallet
+=== code for another program that runs Luau
+Main:5 Main:9
+--- Main
+if __LEMUR__ then
+	os.exit(1)
+end
+if DEBUG_MODE then else
+	os.exit(2)
+end
+if script and __LEMUR__ and math.random() > 0.5 then
+	os.exit(3)
+else os.exit(4)
+end
+=== a global that the script sets itself
+Main:3
+--- Main
+OUTSIDE = math.random() > 0.5
+if OUTSIDE then
+	os.exit(1)
+end
+=== the global of another program that runs Luau
+Main:3
+--- Main
+local wait = zune.task.wait
+wait(1)
+print(zone.task)
+=== asking for the sort in a script that changes what functions see
+Main:10
+--- Main
+local mocks, names = {}, {}
+local function load(module, code)
+	if typeof(mocks[module]) == "function" then
+		return mocks[module]()
+	end
+	getfenv(code).require = load
+	if type(names[module]) ~= "nil" then
+		print(names[module].size)
+	end
+	print(names[module].size)
+	return code()
+end
+return load

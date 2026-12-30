@@ -150,7 +150,7 @@ weigh!(Back<'_> { stored, parts } text, amount, done);
 weigh!(Record<'_> { params, calls, once, ends, passes, stores, registers, weak_close, weak_paid, back, accepts, typed }
     name, owner, line, method, rest, own, leak_line, stack_line, raw_line, save_line, slice, gives, returns, makes);
 weigh!(File<'_> { records, siblings, twins, requires, extends, cleans, listeners, readers }
-    module, number, script, reduces, watches, whole, hears_players, limited, side, is_started, is_in_place);
+    module, number, script, reduces, watches, whole, hears_players, limited, side, is_started, has_unseen, is_in_place);
 weigh!(Given<'_> { to, what });
 weigh!(Dispatch<'_> { names, folders } any, limited, checked, field);
 impl Weigh for Typed<'_> {
@@ -171,12 +171,12 @@ impl Weigh for crate::sources::Given {
 
 weigh!(Def<'_> { params } method);
 weigh!(Heard<'_> { params, call });
-weigh!(links::Learned<'_> { module, patched, heard, mentioned, hears, wants, folders } needs_more, loads_unknown, answers_all, lends);
+weigh!(links::Learned<'_> { module, patched, heard, renamed, mentioned, hears, wants, folders, path } needs_more, loads_unknown, answers_all, lends, starts);
 weigh!(Learned<'_> { file, protected, handed, before, dispatch, links } closes);
 weigh!(Place { code, says } script, line);
 weigh!(Edit { text, old } start, end, line);
 weigh!(Finding { why, todo, place, note, path, edits } rule);
-weigh!(Mistake { message, because, unknown } line, rule);
+weigh!(Mistake { message, because, unknown } line, rule, is_of_program);
 weigh!(Cause { says } script, line);
 
 impl Weigh for Requires<'_> {

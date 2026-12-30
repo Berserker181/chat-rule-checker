@@ -297,6 +297,10 @@ impl Linter<'_> {
                     return;
                 }
                 if let Some(members) = self.api.libraries.get(&**library) {
+                    if !members.contains_key(&**name) {
+                        let asks = self.asks_if_there(Span { start: object.span.start, end: span.end }, false);
+                        self.lacking.push((format!("{library}.{name}"), span, asks));
+                    }
                     match members.get(&**name) {
                         _ if access == Access::Assign => {
                             self.error(

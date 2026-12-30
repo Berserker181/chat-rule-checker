@@ -15,6 +15,10 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Fewer wrong errors:** functions that a framework outside the project gives to a module, libraries that a script only uses if they are there, objects of test libraries, functions tried inside a `pcall`, and loops over empty lists are no longer reported.
 - **Corrected:** listeners of remotes that a script keeps in a table are heard.
 - The program is about 1 MB larger, because the checker knows more.
+- **Finds more:** fields that a class certainly doesn't have, if its own script makes all of its objects, names that a script itself sets as a global, and values that Luau's own functions can't take.
+- **New hints under "This line may not do what you meant":** `self._inital` where the script only sets `self._initial`, and conditions with Enum items that are always true, as in `kind ~= Enum.KeyCode.A or kind ~= Enum.KeyCode.B`.
+- **Fewer wrong errors:** functions that a script only uses after asking whether they are there, and scripts for other programs that run Luau.
+- **Corrected:** a function that saves isn't taken for a save where it is only made, and a save that keeps the higher number is no longer reported as one that can wipe data.
 - **Finds more in lists:** the checker goes through a loop with up to 64 rounds one by one. So it knows what a list has after `for i = 1, 10 do list[i] = i end`, what `table.remove` leaves, and that a search such as `find(items, "moon")` gives nothing.
 - **Finds more across scripts:** what is missing because a switch in another script is off, as in `if Config.Extra then sizes = Config.Sizes end` and then `sizes[1]`.
 - **Finds more:** wrong values for Roblox's own properties and methods, such as a camera where `Raycast` needs RaycastParams, `event:FireClient(player.Name)`, or a text as the parent. This comes from Roblox's own list of 1,360 methods.

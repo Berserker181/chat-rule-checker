@@ -23,6 +23,8 @@ pub struct Runs {
     pub is_started: bool,
     /// It starts right where it is, so nothing brings it to another side first.
     pub is_in_place: bool,
+    /// Some of the game can't be read, such as a model in an ".rbxm" file, and there can be scripts in it.
+    pub has_unseen: bool,
 }
 
 /// Modules in these places never reach a player, so only the server can use them.
@@ -62,6 +64,7 @@ impl Runs {
                 Side::Client => STARTS_ON_CLIENT.contains(&service),
                 Side::Unknown => false,
             }),
+            has_unseen: false,
         }
     }
 }

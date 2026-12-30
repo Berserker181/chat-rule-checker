@@ -8,6 +8,7 @@ mod calls;
 mod declared;
 mod infer;
 mod lists;
+mod near;
 mod needs;
 mod piling;
 pub(crate) mod roblox;
@@ -46,6 +47,7 @@ pub const RULES: &[(&str, &str)] = &[
     ("UninitializedLocal", "a variable that never gets a value"),
     ("AlwaysTrue", "a condition that does not depend on what it compares"),
     ("ImpossibleCondition", "a condition that can't be met, because of what holds on every path to it"),
+    ("MisspelledField", "a field of `self` that nothing sets, while one with nearly the same name is set"),
     ("ComparisonPrecedence", "a comparison that is grouped in an unexpected way"),
     ("MisleadingAndOr", "`a and b or c` where b is false or nil"),
     ("DuplicateCondition", "the same condition is checked twice"),
@@ -92,6 +94,9 @@ const TEST_GLOBALS: [&str; 19] = [
     "FIXME",
     "jest",
 ];
+
+/// Globals that other programs that run Luau give to their scripts. Who uses one writes for that program.
+const FOREIGN_GLOBALS: [&str; 1] = ["zune"];
 
 /// Finds the problems in a script, in the order of the source. As long as
 /// there are syntax errors, only those are reported.
@@ -376,6 +381,10 @@ struct Linter<'a> {
     assigned: HashSet<Rc<str>>,
     /// Globals that the script calls inside a `pcall`, to see whether they are there.
     tried: HashSet<Rc<str>>,
+    /// What only runs if a global has a value: "if __LEMUR__ then os.exit(1) end".
+    behind: Vec<(Rc<str>, Span)>,
+    /// Members that Roblox's libraries lack, such as "debug.getcoverage", and whether the code there only asks for one.
+    lacking: Vec<(String, Span, bool)>,
     /// The tables that are only ever lists.
     lists: OnceCell<HashSet<LocalId>>,
     /// Every name that the script uses for a field.
@@ -442,6 +451,8 @@ impl<'a> Linter<'a> {
             globals: Vec::new(),
             assigned: HashSet::new(),
             tried: HashSet::new(),
+            behind: Vec::new(),
+            lacking: Vec::new(),
             lists: OnceCell::new(),
             fields: HashSet::new(),
             methods: HashMap::new(),
@@ -832,6 +843,7 @@ impl<'a> Linter<'a> {
             StatKind::If { arms, otherwise } => {
                 for (index, (cond, block)) in arms.iter().enumerate() {
                     self.with_condition(cond, |lint| lint.conditional(block));
+                    self.note_behind(cond, block);
                     if let Some((first, _)) = arms[..index].iter().find(|(other, _)| infer::same(other, cond)) {
                         let line = self.lines.line(first.span.start);
                         let message = format!("This was already checked on line {line}, so this branch never runs");
@@ -1228,15 +1240,15 @@ impl<'a> Linter<'a> {
     }
 
     /// Does the code around a name only ask whether there is such a thing: "if name then", "name and", "typeof(name)"?
-    fn asks_if_there(&self, global: &GlobalUse) -> bool {
-        let span = global.span;
+    /// With `can_stop`, an assert about its type is no such question.
+    fn asks_if_there(&self, span: Span, can_stop: bool) -> bool {
         let before = self.source[..span.start as usize].trim_ascii_end();
         let after = self.source[span.end as usize..].trim_ascii_start();
         let is_word =
             |rest: Option<&[u8]>| rest.is_some_and(|rest| !rest.first().is_some_and(u8::is_ascii_alphanumeric));
         // "assert(typeof(name) == 'table')" stops then. In a function it is about a parameter. At the beginning of a
         // script it says what somebody else puts there.
-        let stops = global.function != 0
+        let stops = can_stop
             && [&b"assert(type("[..], b"assert(typeof("].iter().any(|call| before.ends_with(call))
             && after.starts_with(b")")
             && after[1..].trim_ascii_start().strip_prefix(b"==").is_some_and(|rest| {
@@ -1256,11 +1268,56 @@ impl<'a> Linter<'a> {
                 && after.starts_with(b")")
     }
 
+    /// Remembers the globals without which a block never runs.
+    fn note_behind(&mut self, cond: &Expr, block: &Block) {
+        match &cond.ungrouped().kind {
+            ExprKind::Global(name) => {
+                if let (Some(first), Some(last)) = (block.stats.first(), block.stats.last()) {
+                    let span = Span { start: first.span.start, end: last.span.end };
+                    self.behind.push((name.clone(), span));
+                }
+            }
+            ExprKind::Binary(BinOp::And, a, b) => {
+                self.note_behind(a, block);
+                self.note_behind(b, block);
+            }
+            _ => {}
+        }
+    }
+
+    /// Takes back what was found in code that only runs in another program, because Roblox doesn't have the global that it
+    /// asks for.
+    fn forget_other_programs(&mut self) {
+        let behind = std::mem::take(&mut self.behind);
+        let is_missing = |name: &Rc<str>| !self.api.globals.contains_key(&**name) && !self.assigned.contains(name);
+        let never: Vec<Span> = behind.into_iter().filter(|(name, _)| is_missing(name)).map(|(_, span)| span).collect();
+        if !never.is_empty() {
+            self.found.retain(|one| !never.iter().any(|at| at.start <= one.span.start && one.span.end <= at.end));
+        }
+    }
+
+    /// "if debug.getcoverage then debug.getcoverage() end" knows that it may not exist.
+    fn forget_asked_members(&mut self) {
+        let lacking = std::mem::take(&mut self.lacking);
+        let asked: HashSet<&str> = lacking.iter().filter(|one| one.2).map(|one| &*one.0).collect();
+        if !asked.is_empty() {
+            let known: HashSet<Span> = lacking.iter().filter(|one| asked.contains(&*one.0)).map(|one| one.1).collect();
+            self.found.retain(|one| one.rule != "UnknownMember" || !known.contains(&one.span));
+        }
+    }
+
     /// The checks that need to have seen every use of a global.
     fn finish(&mut self) {
+        self.forget_asked_members();
         let uses = std::mem::take(&mut self.globals);
         if self.dynamic {
             return;
+        }
+        if !self.only_errors && !self.is_second {
+            for (span, name, meant) in near::near_fields(self.ast) {
+                let message = format!("Nothing in this script sets '{name}', so it is nil; did you mean '{meant}'?");
+                self.warn("MisspelledField", span, message);
+            }
         }
         let mut first: HashMap<&str, &GlobalUse> = HashMap::new();
         let mut shared: HashSet<&str> = HashSet::new();
@@ -1273,8 +1330,11 @@ impl<'a> Linter<'a> {
         // TestEZ also has "fail", but only in its tests.
         let is_test = first.contains_key("it") || first.contains_key("describe");
         // "if saveinstance then saveinstance() end" knows that it may not exist.
-        let asked: HashSet<&str> =
-            uses.iter().filter(|global| self.asks_if_there(global)).map(|global| &*global.name).collect();
+        let asked: HashSet<&str> = uses
+            .iter()
+            .filter(|global| self.asks_if_there(global.span, global.function != 0))
+            .map(|global| &*global.name)
+            .collect();
         let mut unknown = Unknown::default();
         for global in &uses {
             self.steps.tick();
@@ -1291,6 +1351,7 @@ impl<'a> Linter<'a> {
                 }
             } else if !self.assigned.contains(name)
                 && !TEST_GLOBALS.contains(&name)
+                && !FOREIGN_GLOBALS.contains(&name)
                 && !(name == "fail" && is_test)
                 && !asked.contains(name)
                 && !self.tried.contains(name)
@@ -1305,6 +1366,7 @@ impl<'a> Linter<'a> {
                 self.warn("GlobalUsedAsLocal", start.span, message);
             }
         }
+        self.forget_other_programs();
     }
 
     fn unknown_global(&mut self, global: &GlobalUse, seen: &mut Unknown<'a>) {

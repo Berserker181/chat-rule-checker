@@ -110,8 +110,13 @@ fn comparison(expr: &Expr, wanted: BinOp) -> Option<(&Expr, &Expr)> {
     if *op != wanted {
         return None;
     }
-    let literal =
-        |e: &Expr| matches!(e.kind, ExprKind::Str(_) | ExprKind::Number(_) | ExprKind::Bool(_) | ExprKind::Nil);
+    let literal = |e: &Expr| match &e.kind {
+        ExprKind::Str(_) | ExprKind::Number(_) | ExprKind::Bool(_) | ExprKind::Nil => true,
+        // "Enum.UserInputType.Touch"
+        ExprKind::Field(list, ..) => matches!(&list.kind, ExprKind::Field(all, ..)
+            if matches!(&all.kind, ExprKind::Global(name) if &**name == "Enum")),
+        _ => false,
+    };
     match (literal(a), literal(b)) {
         (false, true) => Some((a, b)),
         (true, false) => Some((b, a)),

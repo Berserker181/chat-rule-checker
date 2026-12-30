@@ -24,7 +24,7 @@ use super::follow::{is_for_all, related, says_little};
 use super::known::Known;
 use super::learn::Learned;
 use super::links::{mention, Heard, Module, Typed};
-use super::places::Aims;
+use super::places::{is_in, Aims};
 use super::shape::{self, print};
 use super::timings::{self, Part};
 use super::util::{Map, Ordered, Quick, Set};
@@ -913,6 +913,12 @@ impl<'w, 'a> Ask<'w, 'a> {
         // Few scripts ask this.
         self.game.scripts.iter().any(|script| script.links.hears.iter().any(|reach| reach.hears(remote, way)))
     }
+    /// Whether somebody listens to a remote by the name that the script which makes it gives it for others.
+    pub fn is_heard_as_other(self, remote: &str) -> bool {
+        self.asker.note(HEARD, remote);
+        let renamed = self.game.scripts.iter().flat_map(|script| &script.links.renamed);
+        renamed.filter(|(text, _)| *text == remote).any(|(_, name)| self.heard(name).is_some())
+    }
     pub fn is_mentioned(self, name: &str) -> bool {
         self.stands(name, |all| all & mention::FIRED == 0 && all != mention::TYPED)
     }
@@ -971,6 +977,43 @@ impl<'w, 'a> Ask<'w, 'a> {
                 .any(|target| target.which != Which::ByName && self.unique(*target) == Some(module))
         };
         self.game.scripts.iter().any(wants)
+    }
+    /// Whether a script that starts by itself loads this module, itself or over other modules, also by loading everything
+    /// in its folder.
+    pub fn is_loaded(self, first: FileId) -> bool {
+        self.asker.note(REQUIRED, "");
+        let (mut seen, mut left) = (Set::default(), vec![first]);
+        while let Some(file) = left.pop() {
+            let script = &self.game.scripts[file as usize];
+            if script.links.starts || seen.len() > MOST {
+                return true;
+            }
+            let Some(module) = script.file.module.filter(|_| seen.insert(file)) else { continue };
+            self.asker.note(REQUIRED, module);
+            let is_it = |target: &Target<'a>| {
+                target.name == module && (target.which == Which::ByName || self.unique(*target) == Some(file))
+            };
+            let loads = |other: &Arc<Learned<'a>>| {
+                other.file.requires.0.iter().any(is_it) || is_in(&script.links.path, &other.links.folders)
+            };
+            left.extend((0..).zip(&self.game.scripts).filter(|(_, other)| loads(other)).map(|(at, _)| at));
+        }
+        false
+    }
+    /// Whether this is a module, or was never said to be anything else, and no other script loads it.
+    pub fn is_left_alone(self, file: FileId) -> bool {
+        let script = &self.game.scripts[file as usize];
+        self.asker.note(REQUIRED, "");
+        let Some(module) = script.file.module.filter(|_| !script.file.is_started) else { return false };
+        self.asker.note(REQUIRED, module);
+        let is_it = |target: &Target<'a>| {
+            target.name == module && (target.which == Which::ByName || self.unique(*target) == Some(file))
+        };
+        !self
+            .game
+            .scripts
+            .iter()
+            .any(|other| other.file.requires.0.iter().any(is_it) || is_in(&script.links.path, &other.links.folders))
     }
     fn leads_only_to(self, first: FileId, is_open: impl Fn(&super::links::Learned) -> bool) -> bool {
         let (mut seen, mut left) = (Set::default(), vec![first]);
@@ -1195,13 +1238,13 @@ fn parts(script: &Learned, number: usize, marks: &[u32]) -> Vec<(Cell, u64)> {
         }
     }
     for target in &file.requires.0 {
-        put!(REQUIRED, target.name, print(&target.which));
+        put!(REQUIRED, target.name, print(&(target.which, number, links.starts)));
     }
     for target in &links.wants {
         put!(REQUIRED, target.name, print(&("wants", target.which)));
     }
     if !links.folders.is_empty() {
-        put!(REQUIRED, "", print(&links.folders));
+        put!(REQUIRED, "", print(&(&links.folders, number, links.starts)));
     }
     for clean in &file.cleans {
         put!(REDUCERS, (), print(clean));
@@ -1229,6 +1272,9 @@ fn parts(script: &Learned, number: usize, marks: &[u32]) -> Vec<(Cell, u64)> {
     }
     for (remote, heard) in &links.heard {
         put!(HEARD, remote, print(heard));
+    }
+    for (remote, name) in &links.renamed {
+        put!(HEARD, remote, print(name));
     }
     for reach in &links.hears {
         put!(HEARD, (), print(reach));

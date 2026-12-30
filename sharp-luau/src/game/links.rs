@@ -20,6 +20,10 @@ use crate::picture::Sort;
 use crate::remotes::Reach;
 use crate::sources::{makes_store, Given, Kind as Thing};
 
+/// What Roblox's older chat listens to on the server, in "DefaultChatSystemChatEvents". No script of the game shows that.
+const CHAT_REQUESTS: [&str; 5] =
+    ["SayMessageRequest", "GetInitDataRequest", "MutePlayerRequest", "UnMutePlayerRequest", "SetBlockedUserIdsRequest"];
+
 /// What the places where a word stands say about whether the game has something with this name.
 pub mod mention {
     /// There can be such a thing: "routes = {}", "if self.routes then", "routes" in a text.
@@ -98,10 +102,16 @@ pub struct Learned<'a> {
     /// Functions that this script adds to a module. "" is any name.
     pub patched: Vec<(Target<'a>, &'a str)>,
     pub heard: Vec<(&'a str, Heard<'a>)>,
+    /// The remotes that it makes and gives out under another name: `{ ask = remote("Ask") }`.
+    pub renamed: Vec<(&'a str, &'a str)>,
     /// What it can hear without saying the name.
     pub hears: Vec<Reach>,
     /// The folders of which it loads modules without saying their names. Nothing for one that nobody knows.
     pub folders: Vec<Option<Box<str>>>,
+    /// The full name of the script.
+    pub path: Box<str>,
+    /// It runs by itself. What gives nothing back can't be meant as a module.
+    pub starts: bool,
     /// All words and texts of the script, and what the places where one stands say about whether there is such a thing.
     pub mentioned: Map<&'a str, u16>,
     /// It loads something that isn't in the game, or that nobody knows.
@@ -620,6 +630,7 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
     let is_remote = |at: At| p.text(at).is_some_and(is_class_of_remote);
     let only_makes = !file.hears_players && p.mentions.contains("Instance") && (1..=p.size()).any(is_remote);
     let handed = if only_makes { names_handed_on(p) } else { Vec::new() };
+    all.renamed = if only_makes { renamed(p) } else { Vec::new() };
     let mut fired: Set<&str> = Set::default();
     // setfenv(require(module), { log = print })()
     let lends = (1..=p.size()).any(|index| lends_names(p, index));
@@ -669,6 +680,8 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
     }
     all.lends = lends;
     all.folders = p.aims.folders().to_vec();
+    all.path = p.aims.path().into();
+    all.starts = file.is_started || p.return_at.is_none();
     all.needs_more = (1..=p.size()).any(|index| loads_unknown(p, index));
     all.loads_unknown = (1..=p.size()).any(|index| loads_unknown(p, index) && !answers_all(p, index));
     all.answers_all = (1..=p.size()).any(|index| answers_all(p, index));
@@ -678,6 +691,18 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
     }
     for name in fired {
         all.mentioned.entry(name).and_modify(|all| *all |= mention::FIRED);
+    }
+    all
+}
+
+/// The texts in what a field gets, with the name of the field: ("Ask", "ask") for `ask = remote("Ask")`.
+fn renamed<'a>(p: &Parsed<'a>) -> Vec<(&'a str, &'a str)> {
+    let mut all = Vec::new();
+    for equals in (2..p.size()).filter(|at| p.code(*at) == "=" && p.is_name(at - 1)) {
+        let is_field = p.is_part(equals - 1) || matches!(p.code(equals - 2), "{" | "," | ";");
+        let Some(value) = p.first_value(equals + 1, p.size()).filter(|_| is_field) else { continue };
+        let texts = (value.first..=value.last).filter_map(|at| p.text(at));
+        all.extend(texts.filter(|text| *text != p.code(equals - 1)).map(|text| (text, p.code(equals - 1))));
     }
     all
 }
@@ -1116,7 +1141,7 @@ impl<'a> Checking<'_, 'a> {
                 || is_never_run(p.name(first))
                 || (start + 1..=p.size()).take_while(is_same_line).any(|at| p.is_name(at) && is_never_run(p.name(at)))
         };
-        if !is_own() && comes_from_param() || is_of_self && self.is_of_framework(name) {
+        if !is_own() && comes_from_param() || is_of_self && self.is_of_framework(index - 2, name) {
             return;
         }
         // "expect(sum).to.equal(5)" of a test library that isn't in the game. Another rule tells who has no "expect".
@@ -1127,6 +1152,10 @@ impl<'a> Checking<'_, 'a> {
             p.assigned.contains(root)
                 || p.functions.iter().any(|func| func.owner.is_none() && func.name == Some(root.text))
         };
+        // The other half of the program knows what is in "os", and whether that line ever runs.
+        if !is_field && is_global && index == first + 2 && api().libraries.contains_key(root.text) && !is_made_here() {
+            return;
+        }
         let is_from_outside = is_global && !is_known_root() && !is_made_here();
         if !(is_field && is_of_self) && (is_from_outside || self.is_optional(first, index)) {
             return;
@@ -1339,22 +1368,34 @@ impl<'a> Checking<'_, 'a> {
         if called.len() < 3 || called == "typeof" || !is_called_as_part(p, index + 2) {
             return false;
         }
-        !game.is_given(called) && !is_of_roblox(called) && game.has_all(file) && !self.is_of_framework(called)
+        !game.is_given(called) && !is_of_roblox(called) && game.has_all(file) && !self.is_of_framework(index, called)
     }
 
     /// Can a framework that isn't in the game have put this function into the module? No script of the game loads the
-    /// module, so only somebody else can run its "function Shop:Start()", and other modules use the same function:
-    /// "self:DebugLog(text)".
-    fn is_of_framework(&self, called: &str) -> bool {
+    /// module, so only somebody else can run its "function Shop:Start()", with whatever is in "self" by then. Either
+    /// some files of the game can't be read, or other modules use the same function: "Shop:DebugLog(text)". `index` is the object.
+    fn is_of_framework(&self, index: At, called: &str) -> bool {
         let (p, game) = (self.p, self.game.expect("only called with a game"));
         let (Some(own), Some(at)) = (p.itself(), p.return_at) else { return false };
         let of_module = |func: &&Func<'a>| func.method && func.owner == Some(p.code(at + 1));
         let names: Vec<_> = p.functions.iter().filter(of_module).filter_map(|func| func.name).collect();
         let is_run_here = || names.iter().all(|name| game.is_run(name)) && game.may_load(&p.aims);
         // Tests of a class call its functions on what it made, also those that are gone.
-        let is_class = (2..p.size()).any(|index| p.code(index) == "__index" && p.code(index - 2) == p.code(at + 1));
+        // "setmetatable(Part, { __index = Shop })" once at the start only lends the functions.
+        let is_base = |index: At| p.code(index - 1) == "{" && (p.in_function(index) || p.code(index - 2) != ",");
+        let is_class = (3..p.size())
+            .filter(|index| p.code(*index) == "__index")
+            .any(|index| p.code(index - 2) == p.code(at + 1) || is_base(index) && p.code(index + 2) == p.code(at + 1));
+        // "self:GetController("Shop")", but not nearly the name of something that it has.
+        let is_plain = || p.assigned.get(p.name(at + 1)).is_some_and(|value| p.code(value.first) == "{");
+        let is_near = || names.iter().any(|name| difference(called, name) <= 2) || self.near_field(index + 2).is_some();
+        let is_put_in = || {
+            let is_of_module = self.file.has_unseen && p.code(index) == "self" && is_plain();
+            is_of_module && !is_near() && !game.is_loaded(self.file.script as FileId)
+        };
         let is_shared = || game.is_twice_of_self(called) || !is_class && game.is_mentioned_twice(called);
-        !names.is_empty() && !game.is_required(own) && is_shared() && !is_run_here()
+        let is_known_by_name = || !game.is_required(own) && is_shared() && !is_run_here();
+        !names.is_empty() && (is_known_by_name() || !is_class && is_put_in())
     }
 
     fn report_nowhere(&mut self, index: At, owner: &str, meant: Option<&str>) {
@@ -1663,9 +1704,10 @@ impl<'a> Checking<'_, 'a> {
         let Some((file, listener)) = names().find_map(|name| game.heard(name)) else {
             let sent = p.remotes.sent.iter().find(|sent| p.index_of(sent.at) == Some(index));
             let way = sent.map(|sent| &*sent.steps);
-            let is_heard = |name| game.hears(name, way) || game.is_mentioned(name);
+            let is_heard = |name| game.hears(name, way) || game.is_mentioned(name) || game.is_heard_as_other(name);
             let is_missing = is_known(p, index - 2) && !names().any(is_heard);
-            if is_missing && !is_called_otherwise(p, remote) && !asks_for_class(p, index - 2) {
+            let is_of_chat = || names().any(|name| CHAT_REQUESTS.contains(&name));
+            if is_missing && !is_of_chat() && !is_called_otherwise(p, remote) && !asks_for_class(p, index - 2) {
                 self.report(Problem::new("unheard-remote", p.line(index)));
             }
             return;

@@ -112,3 +112,49 @@ fn a_way_that_is_one_text_ends_at_the_remote() {
     assert_eq!(unheard(CLIENT, &listens(found)), [4]);
     assert_eq!(unheard(client, &listens(found)), [4]);
 }
+
+#[test]
+fn a_remote_that_a_module_makes_and_gives_out_under_another_name() {
+    let makes = "\
+local folder = Instance.new('Folder')
+local function remote(name)
+	local made = Instance.new('RemoteEvent')
+	made.Name = name
+	made.Parent = folder
+	return made
+end
+local Screens = { ask = remote('Ask') }
+Screens.say = remote('Say')
+return Screens";
+    let hears = |field: &str| {
+        format!("local Screens = require(script.Parent.Screens)\nScreens.{field}.OnServerEvent:Connect(print)")
+    };
+    let client = "\
+local folder = game.ReplicatedStorage:WaitForChild('Link')
+local ask, say = folder:WaitForChild('Ask'), folder:WaitForChild('Say')
+ask:FireServer(1)
+say:FireServer(1)";
+    fn script<'a>(path: &'a str, source: &'a str) -> Script<'a> {
+        Script { name: path.rsplit('.').next(), path: Some(path), source, ..Script::default() }
+    }
+    for (field, left) in [("ask", vec![4]), ("say", vec![3]), ("other", vec![3, 4])] {
+        let hears = hears(field);
+        let scripts = [
+            script("StarterPlayer.StarterPlayerScripts.Client", client),
+            script("ServerScriptService.Screens", makes),
+            script("ServerScriptService.Requests", &hears),
+        ];
+        let all = check(&scripts, &[]);
+        let lines = all.iter().filter(|found| found.rule.name == "unheard-remote").map(|found| found.place.line);
+        assert_eq!(lines.collect::<Vec<_>>(), left, "{field}");
+    }
+}
+
+#[test]
+fn the_older_chat_of_roblox_listens_by_itself() {
+    let client = "\
+local events = game.ReplicatedStorage:WaitForChild('DefaultChatSystemChatEvents')
+events.SayMessageRequest:FireServer('hello', 'All')
+events.SayMessage:FireServer('hello', 'All')";
+    assert_eq!(unheard(client, "print('hello')"), [3]);
+}

@@ -197,7 +197,14 @@ async function officialLuau() {
 	if (ask("rev-parse", "--show-cdup") !== "" || ask("rev-parse", "HEAD") !== commit) return { problem: `${source} is not a checkout of Luau's commit ${commit}` };
 	if (ask("status", "--porcelain", "--untracked-files=no")) return { problem: `${source} has changes. The comparison only means something with the official source` };
 	if (platform() === "win32" || spawnSync("make", ["--version"]).error) return { problem: "building official Luau takes make and a C++ compiler" };
-	const built = await step("build official Luau", "make", ["-j", `${cpus().length}`, "config=release", "luau"], { cwd: source, look: (output, result) => void Object.assign(result, { luau: commit, compiler: spawnSync("c++", ["--version"], { encoding: "utf8" }).stdout?.split("\n")[0] }) });
+	// Some compilers join a multiplication and an addition into one step on their own, and then "1 % 0.1" isn't what
+	// Roblox gives. What was built without saying so is built again.
+	const exact = "CXX=c++ -ffp-contract=off";
+	const how = join(source, "build", "release", "how.txt");
+	if (!existsSync(how) || readFileSync(how, "utf8") !== exact) spawnSync("make", ["config=release", "clean"], { cwd: source });
+	mkdirSync(dirname(how), { recursive: true });
+	writeFileSync(how, exact);
+	const built = await step("build official Luau", "make", ["-j", `${cpus().length}`, exact, "config=release", "luau"], { cwd: source, look: (output, result) => void Object.assign(result, { luau: commit, compiler: spawnSync("c++", ["--version"], { encoding: "utf8" }).stdout?.split("\n")[0] }) });
 	return built ? { program: join(source, "luau") } : { problem: "it could not be built" };
 }
 
@@ -304,7 +311,7 @@ async function readers(rounds, seed) {
 	const judge = join(target, "luau-judge");
 	const parts = ["compiler", "bytecode", "ast", "common"];
 	const includes = ["Ast", "Common", "Compiler", "Bytecode"].map((part) => `-I${join(luau, part, "include")}`);
-	const built = await step("build the judge", "c++", ["-O2", "-std=c++17", ...includes, join(root, "tests/ulua/judge.cpp"), ...parts.map((part) => join(luau, `build/release/libluau${part}.a`)), "-o", judge]);
+	const built = await step("build the judge", "c++", ["-O2", "-std=c++17", "-ffp-contract=off", ...includes, join(root, "tests/ulua/judge.cpp"), ...parts.map((part) => join(luau, `build/release/libluau${part}.a`)), "-o", judge]);
 	if (!built || !(await step("build both parsers", "cargo", ["build", "--release", "--features", "ulua", "--example", "readers"]))) return false;
 	const { projects, problems } = openProjects();
 	if (problems.length) note("get the public projects", "NOT RUN", problems.join("\n"));

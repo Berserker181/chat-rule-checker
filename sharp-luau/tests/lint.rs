@@ -70,6 +70,17 @@ const FINDS: &[(&str, Severity, &str)] = &[
     ("UninitializedLocal", Warning, "local x print(x) x = 1 print(x)"),
     ("AlwaysTrue", Warning, "return function(x) if x == 'a' or 'b' then print(x) end end"),
     ("AlwaysTrue", Warning, "return function(x) if x ~= 1 or x ~= 2 then print(x) end end"),
+    (
+        "AlwaysTrue",
+        Warning,
+        "return function(x) if x.Kind ~= Enum.KeyCode.A or x.Kind ~= Enum.KeyCode.B then print(x) end end",
+    ),
+    (
+        "MisspelledField",
+        Warning,
+        "local D = {} D.__index = D function D.new() local self = setmetatable({}, D) self._initial = 1 return self end \
+         function D:get() return self._inital end return D",
+    ),
     ("ComparisonPrecedence", Warning, "return function(x) return not x == 1 end"),
     ("MisleadingAndOr", Warning, "return function(x) return x and false or 1 end"),
     ("DuplicateCondition", Warning, "return function(x) if x == 1 then print(1) elseif x == 1 then print(2) end end"),

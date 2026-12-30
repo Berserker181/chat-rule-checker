@@ -478,6 +478,8 @@ pub struct File<'a> {
     pub side: Side,
     /// Roblox starts it by itself, so it isn't a module.
     pub is_started: bool,
+    /// Scripts of the game can be missing here.
+    pub has_unseen: bool,
     /// It starts right where it is, so nothing brings it to another side first.
     pub is_in_place: bool,
 }

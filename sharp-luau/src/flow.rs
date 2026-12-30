@@ -3744,7 +3744,19 @@ impl<'t, 'p> Walk<'t, 'p> {
                 match (&**name, &call.args[..]) {
                     ("tostring", [value]) => self.value(value, state, lost).shown(&self.calc),
                     ("pcall" | "xpcall" | "assert", _) => self.first_result(call, state),
-                    ("type" | "typeof", [_, ..]) => Value::kinds(TEXT),
+                    ("type" | "typeof", [value, ..]) => {
+                        let value = self.value(value, state, lost);
+                        let sorts = [
+                            (NILS, "nil"),
+                            (TRUE | FALSE, "boolean"),
+                            (NUMBER, "number"),
+                            (TEXT, "string"),
+                            (TABLE, "table"),
+                            (FUNCTION, "function"),
+                        ];
+                        let sort = sorts.iter().find(|(kinds, _)| !value.is_none() && value.is(*kinds));
+                        sort.map_or(Value::kinds(TEXT), |(_, name)| Value::text(name.as_bytes().into()))
+                    }
                     ("tick" | "time", _) => Value::kinds(NUMBER),
                     ("require", [module]) => {
                         let field = self.help.imports.as_ref().and_then(|all| all.get(&call.func.span.start));

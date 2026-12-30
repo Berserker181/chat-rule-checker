@@ -6,6 +6,7 @@ use super::checker::{Checking, Edit, Handler, Problem};
 use super::facts::{self, At, File, Harm, Id, Step, OWN};
 use super::follow::{Goal, Seen};
 use super::learn::Guards;
+use super::links::is_of_roblox;
 use super::parse::{is_frame_event, Parsed, Range};
 use super::side::Side;
 use super::timings::{self, Part};
@@ -94,8 +95,25 @@ impl<'a> Checking<'_, 'a> {
             let says_queue = |at: At| has_any(p.code(at), &["queue", "addrequest"]);
             p.code(open) == "(" && open > 1 && (p.chain_start(open - 1)..open).any(says_queue)
         };
+        // saves:submitAndWait(key, function() store:SetAsync(key, value) end): nobody knows which queue "saves" is, but
+        // everything in the game that is called like that catches what goes wrong.
+        let is_caught = |number: usize| {
+            let (open, func) = (p.outer_open(p.functions[number].start), &p.functions[number]);
+            if p.code(open) != "("
+                || open < 3
+                || func.start < open
+                || !p.is_part(open - 1)
+                || is_of_roblox(p.code(open - 1))
+            {
+                return false;
+            }
+            let found = world.candidates(&p.call_at(open - 1), OWN);
+            let guards = |game: Ask<'_, 'a>| game.count_named(&found, facts::GUARDS) == found.len();
+            !found.is_empty() && !found.exact && self.game.is_some_and(guards)
+        };
         for number in p.around(index) {
-            if guards.functions.contains(&number) || world.is_protected(own(number)) || is_queued(number) {
+            let is_run_safely = || is_queued(number) || is_caught(number);
+            if guards.functions.contains(&number) || world.is_protected(own(number)) || is_run_safely() {
                 return true;
             }
             if p.runs_alone(number) {
@@ -129,8 +147,20 @@ impl<'a> Checking<'_, 'a> {
         if p.code(ok) != "_" && p.code(ok - 1) != "local" {
             return !(1..=p.size()).any(|at| p.name(at) == p.name(ok) && !self.is_set_at(at));
         }
-        let last = p.enclosing(inside).map_or(p.size(), |func| func.last);
-        !(from..=last).any(|at| p.code(at) == p.code(ok))
+        // In a script with a mistake, nobody knows where a function ends.
+        let is_readable = !p.flow.functions.is_empty();
+        let end = p.enclosing(inside).map_or(p.size(), |func| func.last);
+        let (from, last) = if is_readable { (from, end) } else { (inside, p.size()) };
+        let is_asked = |name: At| (from..=last).any(|at| p.code(at) == p.code(name));
+        // "local _, problem = pcall(function() data = store:GetAsync(key) end)": what gives nothing back has a second
+        // value only if it failed.
+        let gives_nothing = || {
+            let given = p.arguments(inside + 1).first().and_then(|given| p.function_at(given.first));
+            given
+                .is_some_and(|number| !p.returns_from.values().any(|from| *from == number) && p.code(inside) == "pcall")
+        };
+        let problem = ok + 2;
+        !is_asked(ok) && !(p.code(ok + 1) == "," && is_asked(problem) && gives_nothing())
     }
 
     /// "xpcall(load, function() return { coins = 0 } end)": the second function decides what counts after a failure.
@@ -156,12 +186,30 @@ impl<'a> Checking<'_, 'a> {
         while matches!(p.code(next), "warn" | "print") && p.code(next + 1) == "(" {
             next = p.end_of(next + 1) + 1;
         }
-        let saves = |at: At| matches!(p.code(at), "SetAsync" | "UpdateAsync");
+        let saves = |at: At| self.overwrites(at);
         // A save inside the same pcall is skipped too. And somebody has to use what was loaded.
         let is_safe = (inside..=from).any(saves);
         let is_used = (inside..=from).any(|at| p.code(at) == "=")
             || (next..=last).any(|at| p.is_name(at) && p.name(at) == p.name(ok + 2));
         (is_used && next > at + 2 && p.code(next) == "end" && !is_safe && (1..=p.size()).any(saves)).then_some(at - 2)
+    }
+
+    /// Is this a save after which the old value is gone? "store:UpdateAsync(key, function(old) return math.max(old or 0,
+    /// score) end)" never makes it smaller, whatever was loaded before.
+    fn overwrites(&self, at: At) -> bool {
+        let p = self.p;
+        if p.code(at) != "UpdateAsync" {
+            return p.code(at) == "SetAsync";
+        }
+        let given = p.arguments(at + 1).get(1).and_then(|given| p.function_at(given.first));
+        let Some(number) = given else { return true };
+        let old = p.functions[number].param_name(1);
+        let keeps = |at: At| {
+            let is_max = p.code(at + 1) == "math" && p.code(at + 3) == "max" && p.code(at + 4) == "(";
+            is_max && (at + 5..p.end_of(at + 4)).any(|inner| p.name(inner) == old && !p.is_part(inner))
+        };
+        let mut returns = p.returns_from.iter().filter(|(_, from)| **from == number).peekable();
+        returns.peek().is_none() || !returns.all(|(at, _)| keeps(*at))
     }
 
     /// The block after the "then" of the condition that starts at `index`: its first and its last token.
@@ -188,7 +236,7 @@ impl<'a> Checking<'_, 'a> {
         let func = p.enclosing(inside)?;
         let is_ok = |at: &At| p.name(*at) == p.name(ok) && p.is_name(*at) && !p.is_part(*at);
         let is_theirs = |at: At| p.is_name(at) && has_any(p.code(at), &["player", "plr", "user"]);
-        let saves = |at: At| matches!(p.code(at), "SetAsync" | "UpdateAsync");
+        let saves = |at: At| self.overwrites(at);
         if !(func.start..=from).any(is_theirs) || (inside..=from).any(saves) || !(1..=p.size()).any(saves) {
             return None;
         }
