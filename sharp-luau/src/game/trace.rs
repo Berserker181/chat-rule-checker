@@ -9,7 +9,7 @@ use std::sync::Arc;
 use super::checks::{find_checks, Checked};
 use super::facts::{
     self, Asked, At, Back, Bits, Call, Calls, Checks, Cleaned, Does, File, How, Id, Key, Need, Proven, Reader, Step,
-    Text, HAS_LIMIT, HAS_OWNER, HAS_SIGN, IS_CLOSED, IS_LISTED, IS_OBJECT, OWN,
+    Text, Whose, HAS_LIMIT, HAS_OWNER, HAS_SIGN, IS_CLOSED, IS_LISTED, IS_OBJECT, OWN,
 };
 use super::follow::{shift_of, World};
 use super::parse::{is_connect, is_filter_name, not_operand, player_like, Func, Name, Parsed, Range};
@@ -63,6 +63,8 @@ pub struct Show<'a> {
     pub index: At,
     pub known: Value<'a>,
     pub maybe: bool,
+    /// See [`facts::End::to`].
+    pub to: Option<At>,
 }
 pub struct Amount<'a> {
     pub index: At,
@@ -76,6 +78,7 @@ pub struct Pass<'a> {
     pub argument: At,
     pub known: Value<'a>,
     pub checks: Checks<'a>,
+    pub whose: Vec<(At, Whose)>,
 }
 /// Something that the player picked is given to a function.
 pub struct Pick<'a> {
@@ -196,6 +199,9 @@ fn looks_for(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     matches!(lower.as_str(), "query" | "gettagged" | "view" | "each" | "all" | "getall")
 }
+/// Where an object of a class keeps a text of its own: "self.Text = text". Only this script knows it by that name.
+pub const OWN_TEXT: &str = "self:Text";
+
 /// Fields that every object has, so they say nothing about where a value came from.
 fn not_stored(name: &str) -> bool {
     matches!(
@@ -268,6 +274,10 @@ fn looks_up(name: &str) -> bool {
             | "find"
             | "rawget"
     )
+}
+/// These give numbers, whatever the text is.
+fn measures(name: &str) -> bool {
+    matches!(name, "len" | "byte" | "codepoint")
 }
 fn is_object_field(name: &str) -> bool {
     matches!(name, "Name" | "DisplayName" | "UserId" | "ClassName")
@@ -380,6 +390,15 @@ const THINGS: &[&str] = &[
     "effect",
     "property",
 ];
+
+/// Where an attribute is kept. A player's own device often asks its own player for one, and shows it to nobody else.
+fn attribute_key(name: &str, is_own: bool) -> Key {
+    format!("#{name}.{}", if is_own { "own" } else { "attribute" }).into()
+}
+/// Does the name of an attribute say that people read it?
+fn is_for_people(name: &str) -> bool {
+    names_text(name) || name.to_ascii_lowercase().ends_with("label")
+}
 
 pub fn getter_key(name: Option<&str>, method: Option<&str>) -> Key {
     format!("(){}.{}", name.unwrap_or(""), method.unwrap_or("")).into()
@@ -691,6 +710,9 @@ impl<'a> Tracer<'_, 'a> {
         if is_shared(p.code(last - 2)) {
             return Some(Key::from(format!("_G.{name}")).into());
         }
+        if name == "Text" && self.is_own_object(last - 2) {
+            return Some(Key::from(OWN_TEXT).into());
+        }
         (p.is_name(last) && !not_stored(name)).then(|| Key::from(name).into())
     }
 
@@ -757,7 +779,7 @@ impl<'a> Tracer<'_, 'a> {
             "max" => inner.done |= HAS_SIGN,
             _ => {}
         }
-        if matches!(caller, "tonumber" | "type" | "typeof") || looks_up(caller) {
+        if matches!(caller, "tonumber" | "type" | "typeof") || looks_up(caller) || measures(caller) {
             (inner.text, inner.unknown) = (false, false);
         }
         if is_name && !inner.unknown && !inner.amount && inner.last > index + 1 {
@@ -1005,6 +1027,14 @@ impl<'a> Tracer<'_, 'a> {
         got: &mut Option<(bool, bool, Vec<Key>)>,
     ) {
         let (p, world) = (self.p, self.world());
+        if let ("GetAttribute", Some(name), true) = (p.code(index), p.text(index + 2), outer.unknown) {
+            let got = got.get_or_insert_with(Default::default);
+            got.0 = true;
+            let holder = Range { first: index - 2, last: index - 2 };
+            let made = p.assigned.get(p.name(index - 2)).filter(|_| !p.is_part(index - 2)).unwrap_or(&holder);
+            got.2.push(attribute_key(name, p.code(made.last) == "LocalPlayer"));
+            return;
+        }
         let call = p.call_at(index);
         if self.game.is_none() {
             result.through.push(call.clone());
@@ -1186,6 +1216,11 @@ impl<'a> Tracer<'_, 'a> {
         } else if is_text == Some(false) {
             text = Text::No;
         }
+        // text:len() and amount * 2
+        let is_sum = |at: At| matches!(p.code(at), "+" | "-" | "*" | "/" | "//" | "%" | "^");
+        if after == ":" && measures(p.code(finish + 2)) || is_sum(finish + 1) || is_sum(index - 1) {
+            text = Text::No;
+        }
         let is_clean = |field: &str| {
             let cleaned = known.cleaned.iter().flat_map(|cleaned| cleaned.iter());
             cleaned.into_iter().any(|(part, how)| *part == field && matches!(how, How::Certain))
@@ -1249,7 +1284,7 @@ impl<'a> Tracer<'_, 'a> {
         all
     }
     fn show(&mut self, index: At, known: &Value<'a>) {
-        self.found.shows.push(Show { index, known: known.clone(), maybe: false });
+        self.found.shows.push(Show { index, known: known.clone(), maybe: false, to: None });
     }
     fn amount(&mut self, index: At, known: &Value<'a>, need: Need, keyed: bool) {
         let need = if known.sent { Need::Object } else { need };
@@ -1565,7 +1600,9 @@ impl<'a> Tracer<'_, 'a> {
         }
         if let Some(known) = &known {
             if matches!(value, "=" | "..=") {
-                if name == "Text" && known.text != Text::No
+                if self.is_own_object(target - 2) {
+                    self.store(index, self.key_of(target, true), Some(known));
+                } else if name == "Text" && known.text != Text::No
                     || name == "Name" && known.text == Text::Yes && self.is_team(target - 2)
                     || name == "DisplayName" && known.text == Text::Yes
                     || name == "Value" && known.text == Text::Yes && !self.is_in_script(target)
@@ -1599,6 +1636,14 @@ impl<'a> Tracer<'_, 'a> {
                 self.found.items.push(Harmed { index, picked: picked.unwrap_or_default(), key });
             }
         }
+    }
+
+    /// Is this a table that the script made for one of its classes, and nothing on screen?
+    /// function Footer.new(text) local self = setmetatable({}, Footer) self.Text = text
+    fn is_own_object(&self, at: At) -> bool {
+        let p = self.p;
+        let is_made = || p.assigned.get(p.name(at)).is_some_and(|value| p.code(value.first) == "setmetatable");
+        p.is_name(at) && !p.is_part(at) && (p.code(at) == "self" || is_made())
     }
 
     /// "script.Title.Value": nobody else sees what is in a script, unless it is read there.
@@ -1715,7 +1760,8 @@ impl<'a> Tracer<'_, 'a> {
                 picked = None;
             }
         }
-        for name in names {
+        let count = names.len();
+        for (at, name) in names.into_iter().enumerate() {
             self.declared.insert(name);
             match picked.clone() {
                 Some(picked) => self.chosen.insert(name, picked),
@@ -1726,9 +1772,14 @@ impl<'a> Tracer<'_, 'a> {
             } else {
                 self.kept.insert(name, Cow::Owned(marks.clone()));
             }
+            // for place, item in list do: the place says nothing of what is in the list, if the player didn't send the list.
+            let is_place = |known: &Known| at == 0 && count > 1 && (self.skip == 0 || known.params == 0);
             match &known {
                 Some(known) => {
+                    let (text, given) = if is_place(known) { (Text::No, Text::No) } else { (known.text, known.given) };
                     let known = Known {
+                        text,
+                        given,
                         field: true,
                         fields: Vec::new(),
                         parts: None,
@@ -1838,6 +1889,7 @@ impl<'a> Tracer<'_, 'a> {
         } else if !p.keeps_text(index) {
             let call = p.call_at(index);
             let to_self = self.sends_back(index, &arguments);
+            let mut whose = None;
             for (position, range) in (1..).zip(&arguments) {
                 // "..." fills this argument and the ones after it. The first is the player if it comes from Roblox.
                 let is_rest = p.single(*range) == "...";
@@ -1845,12 +1897,14 @@ impl<'a> Tracer<'_, 'a> {
                 let finish = position + if is_rest { 6 } else { 0 };
                 if let Some(mut known) = self.classify(*range) {
                     if to_self {
-                        Rc::make_mut(&mut known).text = Text::No;
+                        let known = Rc::make_mut(&mut known);
+                        (known.text, known.given) = (Text::No, Text::No);
                     }
                     let checks = self.checks_of(&known, index);
                     for argument in start..=finish {
                         let (call, known, checks) = (call.clone(), known.clone(), checks.clone());
-                        self.found.passes.push(Pass { index, call, argument, known, checks });
+                        let whose = whose.get_or_insert_with(|| self.whose(index, &arguments)).clone();
+                        self.found.passes.push(Pass { index, call, argument, known, checks, whose });
                     }
                 }
                 if let Some(picked) = self.is_chosen(range.last) {
@@ -1991,7 +2045,6 @@ impl<'a> Tracer<'_, 'a> {
         }
     }
 
-    /// remote:FireAllClients(text) and part:SetAttribute("Coins", amount)
     /// Is this a parameter of the function here, or of one around it?
     fn is_given(&self, index: At, name: Name<'a>) -> bool {
         self.func.has_param(name).is_some()
@@ -2013,22 +2066,134 @@ impl<'a> Tracer<'_, 'a> {
         p.code(index) == "FireClient" && receiver.is_some_and(is_self)
     }
 
+    /// What each argument of a call belongs to, with 0 for the object before a ":".
+    fn whose(&self, index: At, arguments: &[Range]) -> Vec<(At, Whose)> {
+        let p = self.p;
+        let object = (p.code(index - 1) == ":").then(|| (0, Range { first: p.path_start(index - 2), last: index - 2 }));
+        let all = object.into_iter().chain((1..).zip(arguments.iter().copied()));
+        all.filter_map(|(position, range)| Some((position, self.owner_of(range)?))).collect()
+    }
+
+    /// Whom the thing at the end of a path belongs to: "self", "session.Hands", a parameter, or a variable that only
+    /// holds what the game keeps for the player.
+    fn owner_of(&self, path: Range) -> Option<Whose> {
+        let (p, func) = (self.p, self.func);
+        if !p.is_name(path.last) || p.path_start(path.last) != path.first {
+            return None;
+        }
+        let name = p.name(path.first);
+        if let Some(position) = func.has_param(name) {
+            return Some(if position <= self.skip { Whose::Theirs } else { Whose::Param(position) });
+        } else if name.text == "self" && func.method {
+            return Some(Whose::Param(0));
+        }
+        if is_ours(p, func, self.skip, path.first, true) {
+            return Some(Whose::Theirs);
+        }
+        // local player = self.player
+        let made = p.assigned.get(name).filter(|made| name.variable > 0 && func.holds(made.first))?;
+        let is_path = p.is_name(made.last) && p.path_start(made.last) == made.first && made.first != made.last;
+        let is_only = || p.count_writes(func, name) == 1;
+        (is_path && p.name(made.first) != name && is_only()).then(|| self.owner_of(*made))?
+    }
+
+    /// The parameter that isn't a player if this place is reached:
+    /// if tostring(to):lower() == "all" then remote:FireAllClients(text) else remote:FireClient(to, text) end
+    fn never_with_player(&self, index: At) -> Option<Whose> {
+        let (p, func) = (self.p, self.func);
+        p.conditions(index).into_iter().filter(|(start, _)| func.holds(*start)).find_map(|(start, is_true)| {
+            let last = (start + 1..index).find(|at| p.code(*at) == "then")? - 1;
+            let (joined, other) = if is_true { ("and", "or") } else { ("or", "and") };
+            let mut first = start + 1;
+            for at in first..=last + 1 {
+                if p.code(at) == other {
+                    return None;
+                } else if at == last + 1 || p.code(at) == joined {
+                    if let Some(name) = self.rules_out_player(Range { first, last: at - 1 }, is_true) {
+                        return self.owner_of(Range { first: name, last: name });
+                    }
+                    first = at + 1;
+                }
+            }
+            None
+        })
+    }
+
+    /// The name that holds no player if this condition is true (or if it isn't).
+    fn rules_out_player(&self, condition: Range, is_true: bool) -> Option<At> {
+        let p = self.p;
+        let Range { mut first, mut last } = condition;
+        let mut is_nothing = !is_true;
+        if p.code(first) == "not" {
+            (first, is_nothing) = (first + 1, !is_nothing);
+        }
+        if first == last {
+            return (is_nothing && p.is_name(first)).then_some(first);
+        }
+        let is_same = match p.code(last - 1) {
+            "==" => !is_nothing,
+            "~=" => is_nothing,
+            _ => return None,
+        };
+        let value = p.text(last);
+        let is_none = p.code(last) == "nil";
+        last -= 2;
+        let mut is_type = false;
+        while p.code(last) == ")" {
+            let open = p.open_of(last)?;
+            if open + 1 == last && matches!(p.code(open - 1), "lower" | "upper") && p.code(open - 2) == ":" {
+                last = open - 3;
+            } else if matches!(p.code(open - 1), "tostring" | "lower" | "upper" | "type" | "typeof") {
+                is_type |= p.code(open - 1).starts_with("type");
+                (first, last) = (open + 1, last - 1);
+            } else {
+                return None;
+            }
+        }
+        let is_player = is_type && matches!(value, Some("Instance" | "userdata"));
+        let rules_out = if is_none || !is_player { is_same } else { !is_same };
+        (first == last && p.is_name(first) && (is_none || value.is_some()) && rules_out).then_some(first)
+    }
+
+    /// remote:FireAllClients(text) and part:SetAttribute("Coins", amount)
     fn send(&mut self, index: At, arguments: &[Range]) {
         let (p, func) = (self.p, self.func);
         let value = p.code(index);
         let first = usize::from(value != "FireAllClients");
-        let to_self = self.sends_back(index, arguments);
+        // remote:FireClient(self.player, text)
+        let receiver = arguments.first().filter(|_| value == "FireClient");
+        let owner = match receiver {
+            Some(receiver) => self.owner_of(*receiver),
+            None => self.never_with_player(index),
+        };
+        let to = if let Some(Whose::Param(position)) = owner { Some(position) } else { None };
+        let to_self = self.sends_back(index, arguments)
+            || owner == Some(Whose::Theirs) && receiver.is_none_or(|receiver| receiver.first < receiver.last);
         // What goes through a remote called "chat" is almost certainly text, whatever its name.
         let is_chat =
             value != "SetAttribute" && p.is_name(index - 2) && has_any(p.code(index - 2), &["chat", "message"]);
+        // Nobody sees an attribute, unless its name says that it is a text for people, or some script shows what it holds.
+        let attribute = p.text(index + 2).filter(|name| value == "SetAttribute" && !is_for_people(name));
+        let holder = Range { first: p.path_start(index - 2), last: index - 2 };
+        let is_theirs = attribute.is_some()
+            && (holder.first == holder.last && player_like(p.code(holder.last))
+                || self.owner_of(holder) == Some(Whose::Theirs));
         for range in arguments.iter().skip(first) {
             let Some(known) = self.classify(*range) else { continue };
-            if !to_self && known.text != Text::No {
+            if let (Some(name), true) = (attribute, known.text == Text::Yes) {
+                let mut kept = (*known).clone();
+                (kept.amount, kept.counts) = (false, false);
+                let kept = Rc::new(kept);
+                self.store(index, Some(attribute_key(name, false).into()), Some(&kept));
+                if !is_theirs {
+                    self.store(index, Some(attribute_key(name, true).into()), Some(&kept));
+                }
+            } else if !to_self && known.text != Text::No {
                 if known.text == Text::Yes || is_chat || known.params == 0 {
-                    self.show(index, &known);
+                    self.found.shows.push(Show { index, known: known.clone(), maybe: false, to });
                 } else if !known.stored.is_empty() || self.skip == 0 && value == "FireAllClients" {
                     // It isn't clear that this is text, unless some script stores or sends text here.
-                    self.found.shows.push(Show { index, known: known.clone(), maybe: true });
+                    self.found.shows.push(Show { index, known: known.clone(), maybe: true, to });
                 }
             }
             if value == "SetAttribute" {
@@ -2060,6 +2225,30 @@ struct Used<'a> {
     proven: Option<Proven<'a>>,
     /// Going by its name, it only says which of the game's things is meant.
     is_choice: bool,
+}
+
+/// Whether the name at `at` is the player, or a variable that only holds what "states[player]" or "getState(player)" gives,
+/// and if `by_id`, also "getState(player.UserId)".
+pub fn is_ours(p: &Parsed, func: &Func, skip: At, at: At, by_id: bool) -> bool {
+    // A function that somebody else calls gets the player by the name.
+    let is_player = |name: Name| {
+        name.variable > 0
+            && match func.has_param(name) {
+                Some(position) => position <= skip || skip == 0 && player_like(name.text),
+                None => false,
+            }
+    };
+    let name = p.name(at);
+    if is_player(name) {
+        return true;
+    }
+    let Some(made) = p.assigned.get(name).filter(|made| name.variable > 0 && func.holds(made.first)) else {
+        return false;
+    };
+    let Some(open) = p.open_of(made.last).filter(|open| matches!(p.code(*open), "[" | "(")) else { return false };
+    let is_path = (made.first..open).all(|index| p.is_name(index) || matches!(p.code(index), "." | ":"));
+    let last = if by_id && p.code(open + 3) == "UserId" { open + 4 } else { open + 2 };
+    is_path && last == made.last && is_player(p.name(open + 1)) && p.count_writes(func, name) == 1
 }
 
 /// The record of a function in the script that is being read.

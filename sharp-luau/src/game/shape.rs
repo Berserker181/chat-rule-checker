@@ -77,15 +77,16 @@ impl Hash for How<'_> {
 
 impl Hash for End<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let Self { harm, param, need, line: _, keyed, through, maybe, fields, proven } = self;
-        (harm, param, need, keyed, through, maybe, fields, proven).hash(state);
+        let Self { harm, param, need, line: _, keyed, through, maybe, fields, proven, to } = self;
+        (harm, param, need, keyed, through, maybe, fields, proven, to).hash(state);
     }
 }
 
 impl Hash for Pass<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let Self { call, argument, param, harm, line: _, checks, through, certain, fields, cleaned, proven } = self;
-        (call, argument, param, harm, checks, through, certain, fields, cleaned, proven).hash(state);
+        let Self { call, argument, param, harm, line: _, checks, through, certain, fields, cleaned, proven, whose } =
+            self;
+        (call, argument, param, harm, checks, through, certain, fields, cleaned, proven, whose).hash(state);
     }
 }
 
@@ -194,8 +195,10 @@ pub fn given(given: &Given, function: impl Fn(usize) -> u64) -> u64 {
 }
 
 pub fn dispatch(dispatch: &Dispatch) -> u64 {
-    let Dispatch { names, any, limited, checked, field } = dispatch;
-    print(&(sorted(names), any, limited, checked, field))
+    let Dispatch { names, any, limited, checked, field, folders } = dispatch;
+    let mut folders: Vec<_> = folders.iter().collect();
+    folders.sort_unstable();
+    print(&(sorted(names), any, limited, checked, field, folders))
 }
 
 /// A map has no order, so it gets one.

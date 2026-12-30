@@ -9,7 +9,7 @@ use super::rules;
 use super::side::Side;
 use super::timings::{self, Part};
 use super::token::Kind;
-use super::trace::{own, sort_of, trace, Harmed};
+use super::trace::{is_ours, own, sort_of, trace, Harmed};
 use super::util::{self, add, has_any, is_player_name, Map, Set};
 use super::whole::Ask;
 use crate::loops::Act;
@@ -99,8 +99,10 @@ struct Trust {
     is_admin: bool,
     /// That code checks the numbers first.
     is_checked: bool,
+    /// Whoever runs functions like this one for players has others in mind, so no text of a player gets here.
+    is_elsewhere: bool,
 }
-const NO_TRUST: Trust = Trust { skip: 1, limited: false, is_admin: false, is_checked: false };
+const NO_TRUST: Trust = Trust { skip: 1, limited: false, is_admin: false, is_checked: false, is_elsewhere: false };
 
 /// A function that handles an event: one in this script, or the name of one in another script.
 pub enum Handler {
@@ -304,7 +306,8 @@ impl<'a> Checking<'_, 'a> {
         for pass in found.passes.iter().filter(|pass| pass.known.params != 0) {
             let known = &pass.known;
             if known.given != Text::No {
-                let mut seen = Seen::new(known.given == Text::Yes, known.cleaned.clone());
+                let seen = Seen::new(known.given == Text::Yes, known.cleaned.clone());
+                let mut seen = seen.with_theirs(&pass.whose);
                 let way = self.world().reaches(&pass.call, pass.argument, Harm::Text, OWN, &mut seen);
                 if let Some((_, trail)) = way {
                     shows.push((pass.index, known, trail));
@@ -394,6 +397,9 @@ impl<'a> Checking<'_, 'a> {
         }
         self.check_table(number, trust);
 
+        if trust.is_elsewhere {
+            return;
+        }
         if shows.is_empty() {
             self.check_limit(number, trust);
             return;
@@ -478,7 +484,7 @@ impl<'a> Checking<'_, 'a> {
                     let world = self.world();
                     let limited = trust.limited || world.has(own(number), facts::LIMITS);
                     let is_admin = trust.is_admin || world.proves(own(number), Harm::Kick);
-                    self.check_handler(other, Trust { skip, limited, is_admin, is_checked: false });
+                    self.check_handler(other, Trust { skip, limited, is_admin, ..NO_TRUST });
                 }
             }
             if let (Some(&module), None) = (p.aliases.get(owner), looped) {
@@ -506,25 +512,10 @@ impl<'a> Checking<'_, 'a> {
                 _ => None,
             }
         });
-        let is_ours = |first: Option<Range>| first.is_some_and(|first| self.is_ours(func, skip, first));
-        given.next().is_some_and(is_ours) && given.all(is_ours)
-    }
-
-    /// Whether this is the player, or a variable that only holds what "states[player]" or "getState(player)" gives.
-    fn is_ours(&self, func: &Func<'a>, skip: At, value: Range) -> bool {
-        let p = self.p;
-        let is_player = |name: Name| name.variable > 0 && (1..=skip).any(|number| func.param_name(number) == name);
-        let name = p.single_name(value);
-        if is_player(name) {
-            return true;
-        }
-        let Some(made) = p.assigned.get(name).filter(|made| name.variable > 0 && func.holds(made.first)) else {
-            return false;
+        let is_ours = |first: Option<Range>| {
+            first.is_some_and(|first| first.first == first.last && is_ours(p, func, skip, first.first, false))
         };
-        let writes = (func.first..=func.last).filter(|index| p.name(*index) == name && p.code(index + 1) == "=");
-        let Some(open) = p.open_of(made.last).filter(|open| matches!(p.code(*open), "[" | "(")) else { return false };
-        let is_path = (made.first..open).all(|index| p.is_name(index) || matches!(p.code(index), "." | ":"));
-        writes.count() == 1 && is_path && open + 2 == made.last && is_player(p.name(open + 1))
+        given.next().is_some_and(is_ours) && given.all(is_ours)
     }
 
     /// The minute is for text that stays, such as names and signs. In a chat everybody writes as often as they like:
@@ -751,6 +742,7 @@ impl<'a> Checking<'_, 'a> {
         if dispatch.names.is_empty() && !dispatch.any || game.is_required(module) {
             return;
         }
+        let is_elsewhere = p.aims.is_for_devices() || !p.aims.is_in(&dispatch.folders);
         let is_gated = dispatch.field.is_some_and(|field| p.mentions.contains(field));
         for (number, func) in p.real_functions().iter().enumerate() {
             let is_shared = func.owner.is_some() || p.in_table(func.start);
@@ -762,6 +754,7 @@ impl<'a> Checking<'_, 'a> {
                     limited: dispatch.limited,
                     is_admin: dispatch.checked || is_gated,
                     is_checked: false,
+                    is_elsewhere,
                 };
                 self.check_handler(number, trust);
             }

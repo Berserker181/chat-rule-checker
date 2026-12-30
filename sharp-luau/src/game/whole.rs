@@ -381,6 +381,7 @@ impl<'a> Game<'a> {
         all.limited |= new.limited;
         all.checked |= new.checked;
         all.field = new.field.or(all.field);
+        all.folders.extend(new.folders.iter().cloned());
         self.closes |= script.closes;
         if script.links.lends {
             self.lenders.push(id);

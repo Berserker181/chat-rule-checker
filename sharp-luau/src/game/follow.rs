@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use super::facts::{
     self, Asked, At, Back, Call, Cleaned, Does, Facts, File, FileId, Harm, How, Id, Key, Listener, Need, Own, Proven,
-    Reader, Record, Step, Store, Target, Text, Which, OWN,
+    Reader, Record, Step, Store, Target, Text, Which, Whose, OWN,
 };
 use super::known::{call_does, seems_to};
 use super::parse::last_word;
-use super::trace::{bit, names_choice, names_text};
+use super::trace::{bit, names_choice, names_text, Params, OWN_TEXT};
 use super::util::{has_any, is_money, Set};
 use super::whole::{Ask, Head};
 use super::work;
@@ -90,7 +90,10 @@ pub struct Seen<'a> {
     pub matched: bool,
     cleaned: Option<Cleaned<'a>>,
     stores: Set<(Key, Harm)>,
-    params: Set<(Id, At, Harm)>,
+    params: Set<(Id, At, Harm, Params)>,
+    /// Which arguments of the function that is asked next belong to the player whose message it is, one bit for each,
+    /// from 0 for the object before a ":".
+    theirs: Params,
 }
 
 impl<'a> Seen<'a> {
@@ -98,6 +101,25 @@ impl<'a> Seen<'a> {
     pub fn new(certain: bool, cleaned: Option<Cleaned<'a>>) -> Self {
         Self { certain, cleaned, ..Self::default() }
     }
+    /// Says which arguments of the call that is asked about belong to the player whose message it is.
+    pub fn with_theirs(mut self, whose: &[(At, Whose)]) -> Self {
+        self.theirs = theirs(whose, 0);
+        self
+    }
+}
+
+/// The arguments that belong to the player whose message it is, if these parameters of the function around it do.
+fn theirs(whose: &[(At, Whose)], own: Params) -> Params {
+    let is_theirs = |whose: &Whose| match whose {
+        Whose::Theirs => true,
+        Whose::Param(param) => own & place(*param) != 0,
+    };
+    whose.iter().filter(|(_, whose)| is_theirs(whose)).fold(0, |all, (argument, _)| all | place(*argument))
+}
+
+/// The bit of an argument or a parameter, with 0 for the object before a ":".
+fn place(position: At) -> Params {
+    u32::try_from(position).ok().and_then(|shift| 1_u64.checked_shl(shift)).unwrap_or(0)
 }
 
 /// The best guess for a function that we can't read.
@@ -160,7 +182,7 @@ fn is_common(key: &str) -> bool {
 
 /// These are stored in one place for the whole game.
 pub fn is_for_all(key: &str) -> bool {
-    key.starts_with("()") || key.starts_with("_G.") || key.starts_with('&')
+    key.starts_with("()") || key.starts_with("_G.") || key.starts_with(['&', '#'])
 }
 
 /// Two scripts that use this name don't mean the same thing only because both use a third script.
@@ -614,6 +636,9 @@ impl<'w, 'a> World<'w, 'a> {
         }
         let game = self.game?;
         // Only the name of the field says that both scripts mean the same: "result" can be any text, and "kind" no amount.
+        if &**key == OWN_TEXT {
+            return None;
+        }
         let is_certain = key.contains(['.', '['])
             || match harm {
                 Harm::Text => names_text(key),
@@ -650,6 +675,7 @@ impl<'w, 'a> World<'w, 'a> {
     pub fn reaches(&self, call: &Call<'a>, argument: At, harm: Harm, file: FileId, seen: &mut Seen<'a>) -> Way {
         let is_only =
             |seen: &Seen, id: Id| -> Option<bool> { Some(seen.only.as_ref()?.contains(self.record(id).name?)) };
+        let given = std::mem::take(&mut seen.theirs);
         if let Some(key) = call.key.as_ref().filter(|_| argument > call.shift) {
             let own = self.elsewhere(file).map_or_else(
                 || self.own.listeners.get(key).map_or(&[][..], Vec::as_slice),
@@ -705,6 +731,11 @@ impl<'w, 'a> World<'w, 'a> {
                 continue;
             }
             let shift = shift_of(call, self.record(*id));
+            seen.theirs = match shift {
+                1 => given << 1,
+                -1 => given >> 1,
+                _ => given,
+            };
             way = self.param_reaches(*id, argument + shift, harm, seen, call.money, Some((call, shift)));
             seen.matched |= way.is_some() && is_only == Some(true);
             if way.is_some() == found.each {
@@ -737,6 +768,7 @@ impl<'w, 'a> World<'w, 'a> {
         work::count(|work| work.steps += 1);
         budget::tick();
         let (record, file) = (self.record(id), id.file);
+        let own = std::mem::take(&mut seen.theirs);
         if let Some(rest) = record.rest {
             param = param.min(rest);
         }
@@ -749,13 +781,14 @@ impl<'w, 'a> World<'w, 'a> {
             if !self.all_clean(&end.fields, safe.as_ref(), file)
                 && (money || !end.keyed)
                 && (!end.maybe || seen.certain)
+                && end.to.is_none_or(|to| own & place(to) == 0)
                 && !self.cleaned(&end.through, file, harm, Some(end.need))
                 && !self.is_proven(end.proven.as_ref(), file)
             {
                 return Some((end.need, vec![Step { file, line: end.line }]));
             }
         }
-        if !seen.params.insert((id, param, harm)) {
+        if !seen.params.insert((id, param, harm, own)) {
             return None;
         }
         let travels = travels_as(harm);
@@ -771,6 +804,7 @@ impl<'w, 'a> World<'w, 'a> {
             seen.cleaned = if is_whole { together(safe.as_ref(), pass.cleaned.as_ref()) } else { None };
             let before = seen.certain;
             seen.certain |= pass.certain;
+            seen.theirs = theirs(&pass.whose, own);
             let way = self.reaches(&pass.call, pass.argument, harm, file, seen);
             seen.certain = before;
             seen.cleaned.clone_from(&safe);

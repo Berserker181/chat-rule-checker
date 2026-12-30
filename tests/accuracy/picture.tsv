@@ -143,6 +143,8 @@ regressions/loops-that-end	freezing-loop	ServerScriptService.Stuck:2	while alway
 regressions/loops-that-end	freezing-loop	ServerScriptService.Same:1	while 1 == 1 do
 regressions/loops-that-end	freezing-loop	ServerScriptService.NotFalse:1	while not false do
 regressions/loops-that-end	stacking-loop	ServerScriptService.Glow:3	game:GetService("RunService").Heartbeat:Connect(function()
+regressions/modules-of-another-folder	unfiltered-text	ServerScriptService.Main:6	commands[name].run(player, text)
+regressions/modules-of-another-folder	unfiltered-text	ServerScriptService.Commands.Shout:3	workspace.Board.Label.Text = text
 regressions/modules-with-one-name	missing-function	ServerScriptService.Shop:4	print(Config.hatchTime("Egg"))
 regressions/modules-with-one-name	missing-function	ServerScriptService.Pets:4	print(Config.price("Egg"))
 regressions/modules-with-one-name	unfiltered-text	ServerScriptService.Signs:6	workspace.Sign.Label.Text = given
@@ -205,6 +207,17 @@ regressions/objects	missing-function	ServerScriptService.Carts:24	carts[player]:
 regressions/objects	wrong-call	ServerScriptService.Carts:25	carts[player].put("bread")
 regressions/old-names	failing-line	ServerScriptService.Old:12	Game:GetChildern()
 regressions/old-names	failing-line	ServerScriptService.Old:13	Gane.Players:GetPlayers()
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Asks:13	Api.hint("all", "System", text)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Asks:14	Api.say(nil, text)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Asks:15	Api.send("Result", target, "Done: " .. text)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Asks:17	other:notify(text)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Mailer:8	Footer.show(workspace.Sign.Label, message)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Marks:6	player:SetAttribute("Mood", mood)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Marks:12	target:SetAttribute("Curse", curse)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Marks:15	player:SetAttribute("StatusMessage", words)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Marks:23	workspace.Crate:SetAttribute("TitleText", tostring(place))
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Kitchen:15	Remotes.Cooked:FireAllClients(name)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Numbers:12	Remotes.Counted:FireAllClients(message:upper())
 regressions/only-these-words	unfiltered-text	ServerScriptService.Build:16	show(place)
 regressions/only-these-words	unfiltered-text	ServerScriptService.Build:27	show(kind)
 regressions/only-these-words	unfiltered-text	ServerScriptService.Build:33	show(kind)

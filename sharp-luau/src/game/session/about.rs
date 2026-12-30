@@ -85,7 +85,7 @@ impl<'a> Index<'a> {
         }
         let mut loads = Vec::new();
         let lines = LineMap::new(entry.source.as_bytes());
-        for need in &entry.needs {
+        for need in entry.needs.iter().filter(|need| !need.is_folder) {
             let name = need.steps.last().map_or("", |step| step.rsplit('.').next().unwrap_or_default());
             for at in &need.at {
                 let target = entry.aims.at(*at as usize);

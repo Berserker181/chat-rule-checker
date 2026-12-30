@@ -1358,7 +1358,7 @@ impl<'t> Look<'t> {
         if ways::is_nobody(&steps) {
             steps.clear();
         }
-        ways::add_need(&mut self.needs, Need { base, steps, is_certain, at: vec![at.start] })
+        ways::add_need(&mut self.needs, Need { base, steps, is_certain, is_folder: false, at: vec![at.start] })
     }
 
     /// The one name that this can be.
