@@ -428,6 +428,7 @@ impl Linter<'_> {
             ("number" | "string", Type::Nil) => !member.is_optional,
             ("number" | "string", _) => true,
             (_, Type::Nil) => false,
+            ("Font", Type::Object(ty, _)) => ty == "EnumItem" || is_fixed(ty) && ty != "Font",
             // An item can also be given by its name or number.
             (_, Type::Str | Type::Number) if wanted.starts_with("Enum.") => false,
             (_, Type::Object(ty, _)) if wanted.starts_with("Enum.") => is_fixed(ty),
@@ -579,6 +580,7 @@ impl Linter<'_> {
                     self.error("UnknownMember", span, format!("Strings have no method '{name}'{hint}"));
                 }
             }
+            _ if self.only_of_objects(&call.func, name, span) => {}
             _ => self.unknown_method(call, name, span),
         }
         let first = call.args.first();
@@ -602,6 +604,21 @@ impl Linter<'_> {
             "find" | "match" | "gmatch" | "gsub" if !matches!(ty, Type::Object(..)) => self.pattern(first),
             _ => {}
         }
+    }
+
+    /// "Random:NextInteger(1, 5)": the library has no such function, only an object of the type has the method.
+    fn only_of_objects(&mut self, library: &Expr, name: &Rc<str>, span: Span) -> bool {
+        let ExprKind::Global(library) = &library.kind else { return false };
+        let is_missing = self.is_builtin(library)
+            && self.api.libraries.get(&**library).is_some_and(|members| !members.contains_key(&**name));
+        if is_missing {
+            let hint = match self.api.member(library, name) {
+                Some(_) => format!("; only an object has it, such as one from '{library}.new(...)'"),
+                None => did_you_mean(closest(name, self.api.libraries[&**library].keys().copied())),
+            };
+            self.error("UnknownMember", span, format!("'{library}' has no function '{name}'{hint}"));
+        }
+        is_missing
     }
 
     fn object_method(&mut self, ty: &'static str, exact: bool, name: &Rc<str>, span: Span) {
@@ -865,7 +882,9 @@ impl Linter<'_> {
         }
         if let Some(first) = args.first().filter(|_| crate::needs::TAKES_TABLE.contains(&path)) {
             let ty = self.infer(first);
-            let is_other = matches!(ty, Type::Nil | Type::Bool | Type::Number | Type::Str | Type::Function);
+            let is_loops = !matches!(path, "pairs" | "ipairs" | "next");
+            let is_other = matches!(ty, Type::Nil | Type::Bool | Type::Number | Type::Str | Type::Function)
+                || is_loops && matches!(ty, Type::Object(..)) && self.is_no_table(first);
             // The interpreter says more, if it can run the call.
             if is_other && !self.flow.failures().iter().any(|(failing, _)| *failing == span) {
                 self.error(
@@ -877,6 +896,17 @@ impl Linter<'_> {
         }
         self.builtin_arguments(path, call, span);
         match path {
+            // assert(typeof(list) == "table")
+            "assert" => {
+                let Some(ExprKind::Binary(BinOp::Eq, asked, wanted)) = args.first().map(|arg| &arg.kind) else {
+                    return;
+                };
+                let (ExprKind::Call(asks), Some(text)) = (&asked.kind, literal(Some(wanted))) else { return };
+                let is_type = self.builtin_path(&asks.func).is_some_and(|path| matches!(&*path, "type" | "typeof"));
+                if let ([value], true) = (&asks.args[..], is_type && &**text != b"nil") {
+                    self.has_to_be_there(value);
+                }
+            }
             // "string.gsub" also gives the number of changes, so the text ends up where the place in the list belongs.
             "table.insert" if count == 2 && self.is_gsub(&args[1]) => {
                 let message = "'gsub' gives two values, so 'table.insert' takes the text for a number and fails; \

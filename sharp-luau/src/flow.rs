@@ -3773,12 +3773,23 @@ impl<'t, 'p> Walk<'t, 'p> {
                         }
                         _ => Value::kinds(NUMBER),
                     },
-                    ("math", "floor" | "ceil" | "round" | "abs" | "sqrt" | "max" | "min" | "clamp")
-                    | ("os", "clock" | "time") => Value::kinds(NUMBER),
-                    ("string", "format" | "sub" | "rep" | "lower" | "upper" | "reverse") | ("table", "concat") => {
-                        Value::kinds(TEXT)
-                    }
-                    ("table", "create" | "pack") => Value::kinds(TABLE),
+                    (
+                        "math",
+                        "floor" | "ceil" | "round" | "abs" | "sqrt" | "max" | "min" | "clamp" | "sin" | "cos" | "tan",
+                    )
+                    | ("math", "rad" | "deg" | "exp" | "log" | "pow" | "sign" | "fmod" | "noise")
+                    | ("os", "clock" | "time")
+                    | ("string", "len")
+                    | ("buffer", "len")
+                    | ("task", "wait") => Value::kinds(NUMBER),
+                    ("string", "format" | "sub" | "rep" | "lower" | "upper" | "reverse" | "char")
+                    | ("table", "concat")
+                    | ("buffer", "tostring" | "readstring")
+                    | ("coroutine", "status") => Value::kinds(TEXT),
+                    ("table", "create" | "pack") | ("string", "split") => Value::kinds(TABLE),
+                    ("buffer", "create" | "fromstring")
+                    | ("coroutine", "create" | "running")
+                    | ("task", "spawn" | "defer" | "delay") => Value::kinds(OTHER),
                     _ => Value::ALL,
                 },
                 // "Shop.find(item)", with a function of this script or of another one

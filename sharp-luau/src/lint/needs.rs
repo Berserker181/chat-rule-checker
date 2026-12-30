@@ -9,7 +9,7 @@ use super::{Linter, Use};
 use crate::ast::*;
 use crate::diag::Span;
 use crate::flow::Flow;
-use crate::needs::{counts, described, of_module, taken, wanted, Around, Look};
+use crate::needs::{counts, described, of_module, taken, wanted, wanted_by, Around, Look};
 use crate::possible::{Kinds, What, ANY, FALSE, FUNCTION, NILS, NUMBER, OTHER, TABLE, TEXT, TRUE};
 
 fn given_as(got: &Got) -> &'static str {
@@ -66,6 +66,48 @@ struct Later<'a> {
     /// Nobody knows what has the event, only that Roblox has one with this name.
     is_guess: bool,
 }
+
+/// Functions of Luau that give exactly one value.
+const GIVES_ONE: [&str; 38] = [
+    "type",
+    "typeof",
+    "tostring",
+    "tick",
+    "time",
+    "os.clock",
+    "os.date",
+    "os.time",
+    "math.abs",
+    "math.ceil",
+    "math.clamp",
+    "math.cos",
+    "math.floor",
+    "math.max",
+    "math.min",
+    "math.random",
+    "math.round",
+    "math.sign",
+    "math.sin",
+    "math.sqrt",
+    "string.char",
+    "string.format",
+    "string.len",
+    "string.lower",
+    "string.rep",
+    "string.reverse",
+    "string.split",
+    "string.sub",
+    "string.upper",
+    "table.clone",
+    "table.concat",
+    "table.create",
+    "table.pack",
+    "Vector3.new",
+    "Vector2.new",
+    "CFrame.new",
+    "Color3.new",
+    "Color3.fromRGB",
+];
 
 /// Events that give more than Roblox's list says about them.
 const GIVES_MORE: [&str; 38] = [
@@ -330,6 +372,14 @@ impl<'a> Linter<'a> {
         self.flow.value(expr).is_some_and(|value| value.is(OTHER) && matches!(value.what, What::Object(_, true)))
     }
 
+    /// Certainly something of Roblox, and no table of the script that only looks like it.
+    pub(super) fn is_no_table(&self, expr: &Expr) -> bool {
+        // "for _, player in Players:GetPlayers() do", or what an event gives
+        let is_listed =
+            matches!(expr.ungrouped().kind, ExprKind::Local(id) if matches!(self.facts[id].ty, Type::Object(..)));
+        is_listed && self.declared(expr).is_none() || self.kinds_of(expr) & TABLE == 0
+    }
+
     /// Checks what a built-in function gets.
     pub(super) fn builtin_arguments(&mut self, path: &str, call: &Call, span: Span) {
         for (at, arg) in call.args.iter().enumerate() {
@@ -353,7 +403,7 @@ impl<'a> Linter<'a> {
             if kinds & takes != 0 && !is_no_number || self.flow.failures().iter().any(|(failing, _)| *failing == span) {
                 continue;
             }
-            let message = format!("'{path}' needs {} here, but this is {}", wanted(takes), described(kinds));
+            let message = format!("'{path}' needs {} here, but this is {}", wanted_by(path, at), described(kinds));
             self.error("TypeMismatch", arg.span, message);
             return;
         }
@@ -416,6 +466,54 @@ impl<'a> Linter<'a> {
         }
     }
 
+    /// The most values that a call can give, if that is certain.
+    fn most_given(&self, call: &Call, depth: usize) -> Option<usize> {
+        if let Some((callee, _)) = self.callee(call) {
+            let mut most = Some(0);
+            super::any_return(&callee.body, &mut |values| {
+                most = most.zip(self.most_values(values, depth)).map(|(a, b)| a.max(b));
+                most.is_none()
+            });
+            return most;
+        }
+        let name = match &call.method {
+            Some((name, _)) if self.infer(&call.func) == Type::Str => format!("string.{name}"),
+            Some(_) => return None,
+            None => self.builtin_path(&call.func)?,
+        };
+        GIVES_ONE.contains(&&*name).then_some(1)
+    }
+
+    /// The same for all values in a row.
+    fn most_values(&self, values: &[Expr], depth: usize) -> Option<usize> {
+        match values.split_last() {
+            Some((last, rest)) => match &last.kind {
+                ExprKind::Call(call) if depth < 4 => Some(rest.len() + self.most_given(call, depth + 1)?),
+                ExprKind::Call(_) | ExprKind::Vararg => None,
+                _ => Some(values.len()),
+            },
+            None => Some(0),
+        }
+    }
+
+    /// "%s %s" with a call at the end, which can give more than one value but doesn't.
+    fn too_few_to_format(&self, call: &Call) -> Option<(Span, String)> {
+        let (template, values) = match &call.method {
+            Some((name, _)) if &**name == "format" => (&call.func, &call.args[..]),
+            None if self.builtin_path(&call.func).is_some_and(|path| path == "string.format") => {
+                call.args.split_first()?
+            }
+            _ => return None,
+        };
+        if !matches!(values.last()?.kind, ExprKind::Call(_)) {
+            return None;
+        }
+        let ExprKind::Str(text) = &template.ungrouped().kind else { return None };
+        let (wanted, given) = (crate::stdlib::format::count_values(text).ok()?, self.most_values(values, 0)?);
+        (given < wanted)
+            .then(|| (template.span, format!("This format string needs {wanted} values, but gets at most {given}")))
+    }
+
     /// What a call gives at this place.
     fn kinds_given(&self, call: &Call, at: usize) -> Kinds {
         match call.args.get(at) {
@@ -451,6 +549,7 @@ impl<'a> Linter<'a> {
             if let Some(later) = self.later(call) {
                 problems.extend(self.handed_over(&later, &mut look));
             }
+            problems.extend(self.too_few_to_format(call));
             let Some((callee, skip)) = self.callee(call) else {
                 self.elsewhere(call, span, &mut problems, &mut needed);
                 continue;

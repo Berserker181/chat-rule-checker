@@ -200,3 +200,84 @@ game:GetService("UserService"):GetUserInfosByUserIdsAsync(5) --!
 ---
 -- pivot
 workspace:PivotTo(Vector3.new()) --!
+---
+-- a buffer where a number belongs
+local function fill(b: buffer, value: string)
+	local bytes = buffer.fromstring(value)
+	buffer.fill(b, 2, bytes) --!
+	buffer.copy(b, 2, bytes)
+	buffer.writeu8(b, buffer.len(bytes), 1)
+end
+print(fill)
+---
+-- a function where a thread belongs
+local function run() print(1) end
+coroutine.resume(run) --!
+coroutine.resume(coroutine.create(run))
+task.cancel(run) --!
+task.cancel(task.delay(1, run))
+print(coroutine.status(run)) --!
+print(coroutine.status(coroutine.running()))
+---
+-- a function as metatable
+local function look(t, key) return rawget(t, key) end
+local list = setmetatable({}, look) --!
+local other = setmetatable({}, { __index = look })
+print(list, other, setmetatable({}, nil))
+---
+-- a player as the list
+local Players = game:GetService("Players")
+return function(but: { Player })
+	for _, player in Players:GetPlayers() do
+		if table.find(player, but) then print(1) end --!
+		if table.find(but, player) then print(2) end
+	end
+end
+---
+-- what only an object of the type has
+print(Random:NextInteger(1, 5)) --!
+print(Random.new():NextInteger(1, 5))
+print(Vector3:Dot(Vector3.one)) --!
+print(Vector3.one:Dot(Vector3.one))
+---
+-- the enum for a font
+local label = Instance.new("TextLabel")
+label.FontFace = Enum.Font.Code --!
+label.Font = Enum.Font.Code
+label.FontFace = Font.fromEnum(Enum.Font.Code)
+---
+-- a call that gives one value for two
+local function short(text, count)
+	if #text > count then
+		return text:sub(1, count) .. ".."
+	end
+	return text
+end
+local function both(text) return text, short(text, 1) end
+local function open(...) return ... end
+local function maybe(text) if text then return short(text, 1) end end
+return function(name)
+	print(("%s %s %s"):format("a", short(name, 5))) --!
+	print(string.format("%s %s", short(name, 5))) --!
+	print(string.format("%s %s", maybe(name))) --!
+	print(string.format("%s %s", tostring(name))) --!
+	print(string.format("%s %s", both(name)))
+	print(string.format("%s %s", open(name)))
+	print(string.format("%s %s", name()))
+	print(string.format("%s %s", name:sub(1, 5)))
+	print(string.format("%s %s", "a", short(name, 5)))
+end
+---
+-- a list where a module belongs
+local parts = {}
+print(require(parts)) --!
+---
+-- asked only to stop
+return function(Except)
+	assert(typeof(Excluded) == "table", "a table, please") --!
+	return Except
+end
+---
+-- asked, because it can be missing
+if typeof(gethui) == "function" then print(gethui()) end
+assert(typeof(gethwid) == "nil", "not here")

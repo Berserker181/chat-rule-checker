@@ -44,7 +44,8 @@ pub(crate) const TAKES_TABLE: [&str; 15] = [
 ];
 
 /// What the arguments of built-in functions can be, one letter for each: `n` is a number, `s` a text, `f` a function or
-/// a thread, `b` a buffer, `o` a number that can be left out, `l` the level of an error, and `?` anything.
+/// a thread, `b` a buffer, `o` a number that can be left out, `l` the level of an error,
+/// `t` a thread, `m` a metatable, `i` a module, and `?` anything.
 const TAKES: &[(&str, &str)] = &[
     ("error", "?l"),
     ("math.abs", "n"),
@@ -77,6 +78,12 @@ const TAKES: &[(&str, &str)] = &[
     ("table.create", "n"),
     ("task.delay", "of"),
     ("task.wait", "o"),
+    ("task.cancel", "t"),
+    ("coroutine.close", "t"),
+    ("coroutine.resume", "t"),
+    ("coroutine.status", "t"),
+    ("setmetatable", "?m"),
+    ("require", "i"),
     ("buffer.create", "n"),
     ("buffer.fromstring", "s"),
     ("buffer.len", "b"),
@@ -121,7 +128,9 @@ pub(crate) fn taken(path: &str, at: usize) -> Kinds {
         Some(b'n') => NUMBERS,
         Some(b's') => TEXTS,
         Some(b'f') => CALLED,
-        Some(b'b') => OTHER,
+        Some(b'b' | b't') => OTHER,
+        Some(b'm') => TABLE | NILS,
+        Some(b'i') => OTHER | TEXT | NUMBER,
         Some(b'o') => NUMBERS | NILS,
         // A text is what somebody wants to join to the message.
         Some(b'l') => NUMBER | NILS,
@@ -133,6 +142,15 @@ pub(crate) fn taken(path: &str, at: usize) -> Kinds {
 /// what happens to texts.
 pub(crate) fn counts(path: &str, at: usize) -> bool {
     path.starts_with(|first: char| first.is_ascii_lowercase()) && matches!(letter(path, at), Some(b'n' | b'o'))
+}
+
+/// What a built-in function takes at this place, in words.
+pub(crate) fn wanted_by(path: &str, at: usize) -> &'static str {
+    match letter(path, at) {
+        Some(b't') => "a thread",
+        Some(b'i') => "a module",
+        _ => wanted(taken(path, at)),
+    }
 }
 
 /// What fits, in words.

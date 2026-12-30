@@ -1212,6 +1212,16 @@ impl<'a> Linter<'a> {
         let after = self.source[span.end as usize..].trim_ascii_start();
         let is_word =
             |rest: Option<&[u8]>| rest.is_some_and(|rest| !rest.first().is_some_and(u8::is_ascii_alphanumeric));
+        // "assert(typeof(name) == 'table')" stops then.
+        let stops = [&b"assert(type("[..], b"assert(typeof("].iter().any(|call| before.ends_with(call))
+            && after.starts_with(b")")
+            && after[1..].trim_ascii_start().strip_prefix(b"==").is_some_and(|rest| {
+                let text = rest.trim_ascii_start();
+                matches!(text.first(), Some(b'"' | b'\'')) && !text[1..].starts_with(b"nil")
+            });
+        if stops {
+            return false;
+        }
         let follows = |word: &str| is_word(after.strip_prefix(word.as_bytes()));
         follows("then")
             || follows("and")
