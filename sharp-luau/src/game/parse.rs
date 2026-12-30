@@ -1739,6 +1739,18 @@ impl<'a> Parsed<'a> {
         self.code(start - 1) == "(" && matches!(self.code(start - 2), "pcall" | "xpcall")
     }
 
+    /// Is the value at `first` what "pcall" runs? "pcall(save)", but also "task.spawn(pcall, save)",
+    /// "coroutine.wrap(pcall)(save)" and "coroutine.resume(coroutine.create(pcall), save)".
+    pub fn is_for_pcall(&self, first: At) -> bool {
+        let is_pcall = |at: At| matches!(self.code(at), "pcall" | "xpcall") && !self.is_part(at);
+        match (self.code(first - 1), self.code(first - 2)) {
+            ("(", _) if is_pcall(first - 2) => true,
+            (",", _) if is_pcall(first - 2) => matches!(self.code(first - 3), "(" | ","),
+            ("(" | ",", ")") => is_pcall(first - 3) && self.code(first - 4) == "(",
+            _ => false,
+        }
+    }
+
     pub fn is_pause(&self, index: At) -> bool {
         self.is_name(index) && self.code(index + 1) == "(" && effects::pauses(self.code(index))
     }

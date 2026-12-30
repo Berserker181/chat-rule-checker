@@ -8,7 +8,7 @@ use super::facts::{
     Target, Text, HAS_OWNER, OWN,
 };
 use super::follow::World;
-use super::parse::{is_store_call, Parsed};
+use super::parse::{is_store_call, Parsed, Range};
 use super::timings::{self, Part};
 use super::trace::{each_param, trace, Harmed};
 use super::util::{self, is_player_name, Set};
@@ -259,6 +259,12 @@ impl<'a> Guards<'a> {
     pub fn find(p: &Parsed<'a>, world: World<'_, 'a>) -> Self {
         let mut all = Self::default();
         for index in 1..=p.size() {
+            // task.spawn(pcall, function() ... end)
+            if matches!(p.code(index), "," | "(") && p.is_for_pcall(index + 1) {
+                if let Some(given) = p.first_value(index + 1, p.size()) {
+                    all.guard_given(p, world.own, given);
+                }
+            }
             if !p.is_name(index) || p.code(index + 1) != "(" || p.code(index - 1) == "function" {
                 continue;
             }
@@ -270,6 +276,8 @@ impl<'a> Guards<'a> {
                 "andThen" | "AndThen" => p.code(index - 1) == ":",
                 _ => false,
             };
+            // Future.Try(function() ... end), if that library isn't in the game
+            let is_promise = is_promise || is_unseen_try(p, index, world);
             let last = if is_pcall || is_promise { index + 2 } else { p.end_of(index + 1).min(index + 10) };
             if !is_pcall && !(index + 2..=last).any(|inner| p.function_at(inner).is_some()) {
                 continue;
@@ -294,18 +302,25 @@ impl<'a> Guards<'a> {
                 }
             }
             for range in p.arguments(index + 1) {
-                if let Some(func) = p.function_at(range.first) {
+                if is_pcall {
+                    all.guard_given(p, world.own, range);
+                } else if let Some(func) = p.function_at(range.first) {
                     all.guard(world.own, func);
-                } else if is_pcall && p.is_name(range.last) {
-                    let given = p.code(range.last);
-                    all.names.insert(given);
-                    if let Some(func) = p.function_of(range.last) {
-                        all.guard(world.own, func);
-                    }
                 }
             }
         }
         all
+    }
+    /// The function that somebody gives to pcall.
+    fn guard_given(&mut self, p: &Parsed<'a>, file: &File<'a>, given: Range) {
+        if let Some(func) = p.function_at(given.first) {
+            self.guard(file, func);
+        } else if p.is_name(given.last) {
+            self.names.insert(p.code(given.last));
+            if let Some(func) = p.function_of(given.last) {
+                self.guard(file, func);
+            }
+        }
     }
     fn guard(&mut self, file: &File<'a>, func: usize) {
         if self.functions.insert(func) {
@@ -317,6 +332,11 @@ impl<'a> Guards<'a> {
             }
         }
     }
+}
+
+/// Is this a function called "try" that no script of the game has? To try something means to catch its errors.
+fn is_unseen_try(p: &Parsed, index: At, world: World) -> bool {
+    matches!(p.code(index), "try" | "Try") && p.is_part(index) && world.candidates(&p.call_at(index), OWN).is_empty()
 }
 
 /// All that one script tells about itself. It only depends on its text, its name and where it runs, so it stays true
@@ -378,7 +398,7 @@ pub fn learn<'a>(p: &Parsed<'a>, mut file: File<'a>) -> Learned<'a> {
             Some(func) => Listener::Here(func),
             None => Listener::There(p.call_at(given.range.last)),
         };
-        let catches = matches!(call.name, "pcall" | "xpcall");
+        let catches = matches!(call.name, "pcall" | "xpcall") || p.is_for_pcall(given.range.first);
         if catches || call.module.is_some() || call.receiver.is_none() {
             let to = if catches { None } else { Some(call.clone()) };
             all.handed.push(Given { to, what: what.clone() });
