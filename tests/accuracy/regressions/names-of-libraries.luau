@@ -11,3 +11,31 @@ for _, part in rounds:GetDecendants() do --! failing-line: confirmed | "GetDesce
 	print(part:FindFirstChildofClas("Decal")) --! failing-line: confirmed
 	print(part:WaitforChild("Decal")) --! failing-line: confirmed
 end
+--@@ ServerScriptService.Services.BeaconService (ModuleScript)
+local BeaconService = {}
+function BeaconService:OnLoad()
+	self:TellFramework("loaded") --! failing-line: fine | only something that isn't here can run OnLoad, and it adds this
+	self:CountBeacons() --! failing-line: confirmed | no other service has or uses this
+end
+return BeaconService
+--@@ ServerScriptService.Services.FerryService (ModuleScript)
+local FerryService = {}
+function FerryService:OnLoad()
+	self:TellFramework("loaded") --! failing-line: fine
+end
+return FerryService
+--@@ ServerScriptService.Services.LanternService (ModuleScript)
+local LanternService = {}
+function LanternService:Prepare()
+	self:LightAllOfThem() --! failing-line: confirmed | the script that loads this is here and adds nothing
+end
+return LanternService
+--@@ ServerScriptService.Services.CandleService (ModuleScript)
+local CandleService = {}
+function CandleService:Prepare()
+	self:LightAllOfThem() --! failing-line: confirmed
+end
+return CandleService
+--@@ ServerScriptService.Lanterns (Script)
+require(script.Parent.Services.LanternService):Prepare()
+require(script.Parent.Services.CandleService):Prepare()

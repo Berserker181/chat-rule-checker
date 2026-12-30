@@ -904,6 +904,11 @@ impl<'w, 'a> Ask<'w, 'a> {
         // Few scripts ask this, and one set with all names of the game takes longer than the rest of the game.
         self.game.scripts.iter().any(|script| script.links.mentioned.get(name).is_some_and(|all| says(*all)))
     }
+    /// Whether the name stands in more than one script.
+    pub fn is_mentioned_twice(self, name: &str) -> bool {
+        self.asker.note(MENTIONED, name);
+        self.game.scripts.iter().filter(|script| script.links.mentioned.contains_key(name)).nth(1).is_some()
+    }
     /// The only script that this module can be.
     pub fn file_of(self, module: Target<'a>) -> Option<FileId> {
         self.asker.note(GIVES, module.name);

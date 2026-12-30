@@ -1035,7 +1035,18 @@ impl<'a> Checking<'_, 'a> {
         if called.len() < 3 || called == "typeof" || !is_called_as_part(p, index + 2) {
             return false;
         }
-        !game.is_given(called) && !is_of_roblox(called) && game.has_all(file)
+        !game.is_given(called) && !is_of_roblox(called) && game.has_all(file) && !self.is_of_framework(called)
+    }
+
+    /// Can a framework that isn't in the game have put this function into the module? No script of the game loads the
+    /// module, so only somebody else can run its "function Shop:Start()", and other modules use the same function:
+    /// "self:DebugLog(text)".
+    fn is_of_framework(&self, called: &str) -> bool {
+        let (p, game) = (self.p, self.game.expect("only called with a game"));
+        let (Some(own), Some(at)) = (p.itself(), p.return_at) else { return false };
+        let of_module = |func: &&Func<'a>| func.method && func.owner == Some(p.code(at + 1));
+        let mut names = p.functions.iter().filter(of_module).filter_map(|func| func.name);
+        !game.is_required(own) && names.any(|name| !game.is_run(name)) && game.is_mentioned_twice(called)
     }
 
     fn report_nowhere(&mut self, index: At, owner: &str, meant: Option<&str>) {
