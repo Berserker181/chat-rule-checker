@@ -321,9 +321,12 @@ impl<'a> Checking<'_, 'a> {
         let is_made_up = |first: At, last: At| {
             (first..=last).any(|at| p.is_name(at) && has_any(p.code(at), &["mock", "fakedata", "fakestore"]))
         };
-        let first = p.chain_start(index);
+        let first = p.path_start(index);
+        // "Mock.New({ speed = 1 }):GetDataStore", but not "Stores.new(noMock):GetDataStore"
+        let own = |at: &At| p.outer_open(*at) == p.outer_open(index);
         let source = p.assigned.get(p.name(first));
-        is_made_up(first, index) || source.is_some_and(|value| is_made_up(value.first, value.last))
+        (first..=index).filter(own).any(|at| is_made_up(at, at))
+            || source.is_some_and(|value| is_made_up(value.first, value.last))
     }
 
     fn check_saves(&mut self, guards: &Guards<'a>) {
