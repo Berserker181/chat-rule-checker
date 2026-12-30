@@ -260,7 +260,13 @@ impl Linter<'_> {
             }
             _ => {}
         }
-        let Type::Object(ty, _) = self.infer_owner(object) else { return Type::Unknown };
+        let ty = match self.infer_owner(object) {
+            Type::Object(ty, _) => ty,
+            // A text has the functions of "string", and nothing else.
+            Type::Str if is_library_function("string", name) => return Type::Function,
+            Type::Str => return Type::Nil,
+            _ => return Type::Unknown,
+        };
         match self.api.member(ty, name) {
             Some(member) if member.is_method() => Type::Unknown,
             Some(member) => member.result.map_or(Type::Unknown, |result| self.object(result)),
@@ -276,8 +282,15 @@ impl Linter<'_> {
     /// What is in a list that a method of Roblox gives back, such as "Players:GetPlayers()".
     fn items(&self, list: &Expr) -> Type {
         let ExprKind::Call(call) = &list.ungrouped().kind else { return Type::Unknown };
-        let Some((method, _)) = &call.method else { return Type::Unknown };
-        let Type::Object(ty, _) = self.infer_owner(&call.func) else { return Type::Unknown };
+        let Some((method, _)) = &call.method else {
+            let is_split = self.builtin_path(&call.func).is_some_and(|path| path == "string.split");
+            return if is_split { Type::Str } else { Type::Unknown };
+        };
+        let ty = match self.infer_owner(&call.func) {
+            Type::Object(ty, _) => ty,
+            Type::Str if &**method == "split" => return Type::Str,
+            _ => return Type::Unknown,
+        };
         let result = self.api.member(ty, method).filter(|member| member.is_method()).and_then(|member| member.result);
         let item = result.and_then(|list| list.strip_prefix('{')?.strip_suffix('}'));
         item.map_or(Type::Unknown, |item| self.object(item))
@@ -353,8 +366,13 @@ impl Linter<'_> {
                 if matches!(&**method, "GetChildren" | "GetDescendants") && self.is_inside(&call.func) {
                     return Type::Table;
                 }
-                let text = matches!(&**method, "upper" | "lower" | "sub" | "gsub" | "rep" | "reverse" | "format");
-                return if receiver == Type::Str && text { Type::Str } else { Type::Unknown };
+                return match &**method {
+                    _ if receiver != Type::Str => Type::Unknown,
+                    "upper" | "lower" | "sub" | "gsub" | "rep" | "reverse" | "format" => Type::Str,
+                    "len" => Type::Number,
+                    "split" => Type::Table,
+                    _ => Type::Unknown,
+                };
             };
             return match &**method {
                 "GetService" | "FindService" => class().map_or(Type::Unknown, |class| Type::Object(class, true)),
@@ -379,11 +397,13 @@ impl Linter<'_> {
             },
             Some(
                 "tostring" | "debug.traceback" | "type" | "typeof" | "string.format" | "string.rep" | "string.sub"
-                | "table.concat",
+                | "string.lower" | "string.upper" | "string.gsub" | "string.reverse" | "table.concat",
             ) => Type::Str,
-            Some("math.floor" | "math.random" | "math.abs" | "math.sqrt" | "os.clock" | "os.time" | "tick") => {
-                Type::Number
-            }
+            Some("string.split") => Type::Table,
+            Some(
+                "string.len" | "math.floor" | "math.random" | "math.abs" | "math.sqrt" | "os.clock" | "os.time"
+                | "tick",
+            ) => Type::Number,
             Some(path) => match path.split_once('.') {
                 Some((ty, name))
                     if name.starts_with("new")
@@ -419,6 +439,9 @@ impl Linter<'_> {
     /// Reports operators that always fail on their operands.
     pub(super) fn operands(&mut self, op: BinOp, a: &Expr, b: &Expr, span: Span) {
         self.leans_on.set(None);
+        if !matches!(op, BinOp::And | BinOp::Or | BinOp::Eq | BinOp::Ne) {
+            [a, b].into_iter().for_each(|side| self.has_to_be_there(side));
+        }
         let before = self.found.len();
         self.look_at_operands(op, a, b, span);
         if self.found.len() == before && !matches!(op, BinOp::And | BinOp::Or | BinOp::Eq | BinOp::Ne) {

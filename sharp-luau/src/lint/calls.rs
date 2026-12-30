@@ -7,6 +7,7 @@ use super::roblox::{closest, MemberKind};
 use super::{arguments, deprecation, did_you_mean, Linter, Use};
 use crate::ast::*;
 use crate::diag::{Severity, Span};
+use crate::flow::is_library_function;
 use crate::possible::{What, FALSE, FUNCTION, NILS, NUMBER, OTHER, TABLE, TRUE};
 use crate::stdlib::{format::count_values, pattern};
 
@@ -140,6 +141,9 @@ impl Linter<'_> {
             ExprKind::Table(items) => self.table(items),
             ExprKind::Unary(op, inner) => {
                 self.expr(inner);
+                if *op != UnOp::Not {
+                    self.has_to_be_there(inner);
+                }
                 let ty = self.infer(inner);
                 let bad = match op {
                     UnOp::Not => false,
@@ -180,7 +184,10 @@ impl Linter<'_> {
     fn needed(&mut self, expr: &Expr) {
         match &expr.kind {
             ExprKind::Global(name) => self.use_global(name, expr.span, Use::Needed),
-            _ => self.expr(expr),
+            _ => {
+                self.expr(expr);
+                self.has_to_be_there(expr);
+            }
         }
     }
 
@@ -202,6 +209,7 @@ impl Linter<'_> {
             ExprKind::Index(object, key) => {
                 self.needed(object);
                 self.expr(key);
+                self.has_to_be_there(key);
                 self.indexed(object, None);
             }
             _ => {}
@@ -224,6 +232,7 @@ impl Linter<'_> {
                 }
                 TableItem::Keyed(key, value) => {
                     self.expr(key);
+                    self.has_to_be_there(key);
                     self.expr(value);
                     if self.infer(key) == Type::Nil {
                         self.error("TypeMismatch", key.span, "This key is nil, which a table cannot have");
@@ -327,8 +336,16 @@ impl Linter<'_> {
                 }
             }
         }
-        let Type::Object(ty, exact) = self.indexed(object, Some(name)) else {
-            return self.declared_field(object, name, span);
+        let (ty, exact) = match self.indexed(object, Some(name)) {
+            Type::Object(ty, exact) => (ty, exact),
+            Type::Str if access == Access::Assign => {
+                return self.error("TypeMismatch", span, "This is a text, which has no fields that can be changed");
+            }
+            Type::Str if access == Access::Call && !is_library_function("string", name) => {
+                let hint = did_you_mean(closest(name, self.api.libraries["string"].keys().copied()));
+                return self.error("UnknownMember", span, format!("Strings have no function '{name}'{hint}"));
+            }
+            _ => return self.declared_field(object, name, span),
         };
         let is_class = self.api.types[ty].is_class;
         // Any name can be put into one: "state.job = 5"
@@ -455,6 +472,7 @@ impl Linter<'_> {
         if self.meant_to_fail > 0 {
             self.excused.insert(span.start);
         }
+        self.tries_name(call);
         // expect(function() return position * nil end).to.throw()
         let wants_error = matches!(&call.func.kind, ExprKind::Global(name) if &**name == "expect");
         self.meant_to_fail += u32::from(wants_error);
@@ -469,6 +487,23 @@ impl Linter<'_> {
             } else {
                 self.own_call(call, span);
             }
+        }
+    }
+
+    /// "local ok, gui = pcall(function() return gethui() end)" asks whether there is such a function.
+    fn tries_name(&mut self, call: &Call) {
+        let is_pcall = matches!(&call.func.kind, ExprKind::Global(name) if matches!(&**name, "pcall" | "xpcall"));
+        let Some(ExprKind::Function(func)) = call.args.first().map(|arg| &arg.kind).filter(|_| is_pcall) else {
+            return;
+        };
+        let tried = match &func.body.stats[..] {
+            [Stat { kind: StatKind::Return(values), .. }] => values.first(),
+            [Stat { kind: StatKind::Call(call), .. }] => Some(call),
+            _ => None,
+        };
+        let Some(ExprKind::Call(tried)) = tried.map(|value| &value.ungrouped().kind) else { return };
+        if let (None, ExprKind::Global(name)) = (&tried.method, &tried.func.ungrouped().kind) {
+            self.tried.insert(name.clone());
         }
     }
 

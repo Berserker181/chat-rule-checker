@@ -148,6 +148,24 @@ fn parse_member(text: &'static str) -> Option<(&'static str, Member)> {
     Some((name, Member { kind, result, is_optional, gives, deprecated }))
 }
 
+/// The type of the first value that an event with this name gives, whatever has the event. An empty text is nothing.
+pub fn first_given(event: &str) -> Option<&'static str> {
+    static FIRST: OnceLock<HashMap<&'static str, Option<&'static str>>> = OnceLock::new();
+    let first = FIRST.get_or_init(|| {
+        let mut all: HashMap<&'static str, Option<&'static str>> = HashMap::new();
+        for (name, member) in api().types.values().flat_map(|ty| &ty.members) {
+            if member.kind == MemberKind::Event {
+                let first = member.gives.split(',').next().unwrap_or_default();
+                all.entry(name)
+                    .and_modify(|other| *other = other.filter(|other| *other == first))
+                    .or_insert(Some(first));
+            }
+        }
+        all
+    });
+    first.get(event).copied().flatten()
+}
+
 impl Api {
     /// The types that a method takes, with commas between them.
     pub fn takes(&self, ty: &str, method: &str) -> Option<&'static str> {

@@ -2377,6 +2377,17 @@ impl<'t, 'p> Walk<'t, 'p> {
             let shape = match &value.what {
                 What::Site(site) => state.table(*site),
                 What::Fresh(shape) => Some(shape),
+                // "Shop:open()" of another module: nobody changes what is known of it.
+                What::Import(import) if value.is(TABLE) => {
+                    let function = import.shape.field(&Key::Text(name.as_bytes().into()));
+                    if let Some(found) = found.as_mut().filter(|_| !function.is_any()) {
+                        found.fields.push((span.end, function.clone()));
+                    }
+                    if let Some(returns) = self.returns_of(function) {
+                        self.gave.borrow_mut().insert(end, returns);
+                    }
+                    return;
+                }
                 _ => None,
             };
             // Nobody follows this one any more.

@@ -36,8 +36,6 @@ const LEFT_OUT: &[&str] = &[
     "an optional value inside another function",
     // Nil is allowed there, so leaving it out works.
     "a result that can be missing",
-    // Reading a field of a text gives nil, and only the next step fails.
-    "what a loop gives",
     // The rest.
     "a function without types that gives back something else",
     "a list of any types with a wrong one",

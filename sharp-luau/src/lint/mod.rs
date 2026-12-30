@@ -352,12 +352,20 @@ struct Linter<'a> {
     globals: Vec<GlobalUse>,
     /// Globals that the script itself assigns.
     assigned: HashSet<Rc<str>>,
+    /// Globals that the script calls inside a `pcall`, to see whether they are there.
+    tried: HashSet<Rc<str>>,
     /// Every name that the script uses for a field.
     fields: HashSet<Rc<str>>,
     methods: HashMap<(LocalId, Rc<str>), Method<'a>>,
+    /// Every name that something other than "function table.name()" gives a value to.
+    given: HashSet<Rc<str>>,
+    /// The variables that hold an object of a class, with the class: "self" in "function Door:open()".
+    objects: HashMap<LocalId, LocalId>,
     /// The local functions that nobody replaces.
     local_functions: HashMap<LocalId, &'a Function>,
-    /// All functions by their numbers. Only in the second look.
+    /// All functions by their numbers, once the script was gone through.
+    numbered: Vec<Option<&'a Function>>,
+    /// The same, but only in the second look.
     written: Vec<Option<&'a Function>>,
     /// This look also believes the types that somebody wrote. Everything that it finds is only a hint.
     is_second: bool,
@@ -409,9 +417,13 @@ impl<'a> Linter<'a> {
             function_count: 0,
             globals: Vec::new(),
             assigned: HashSet::new(),
+            tried: HashSet::new(),
             fields: HashSet::new(),
             methods: HashMap::new(),
+            given: HashSet::new(),
+            objects: HashMap::new(),
             local_functions: HashMap::new(),
+            numbered: Vec::new(),
             written: Vec::new(),
             is_second: false,
             types: Types::new(ast),
@@ -451,6 +463,52 @@ impl<'a> Linter<'a> {
             }
             _ => {}
         });
+        self.find_objects();
+    }
+
+    /// Which variables hold objects of a class of this script: "function Door:open()", "function Door.open(self)" and
+    /// "local self = setmetatable({}, Door)".
+    fn find_objects(&mut self) {
+        let ast = self.ast;
+        let mut found = HashMap::new();
+        // The tables that have "Door.__index = Door". Another table of functions can be for something that calls them in
+        // its own way.
+        let mut classes = HashSet::new();
+        ast.main.body.each_stat(&mut |stat| match &stat.kind {
+            StatKind::Assign { targets, values } => {
+                let (Some(target), Some(value)) = (targets.first(), values.first()) else { return };
+                let ExprKind::Field(class, name, _) = &target.kind else { return };
+                if let (ExprKind::Local(class), "__index", true) =
+                    (&class.kind, &**name, infer::same(class, value.ungrouped()))
+                {
+                    classes.insert(*class);
+                }
+            }
+            StatKind::Function { target, func } => {
+                let ExprKind::Field(class, ..) = &target.kind else { return };
+                let (ExprKind::Local(class), Some(first)) = (&class.kind, func.params.first()) else { return };
+                if func.is_method || &*ast.locals[*first].name == "self" {
+                    found.insert(*first, (*class, func.is_method));
+                }
+            }
+            StatKind::Local { vars, values } => {
+                let (Some(var), Some(ExprKind::Call(call))) =
+                    (vars.first(), values.first().map(|value| &value.ungrouped().kind))
+                else {
+                    return;
+                };
+                let is_made = matches!(&call.func.kind, ExprKind::Global(name) if &**name == "setmetatable");
+                if let (true, Some(ExprKind::Local(class))) = (is_made, call.args.get(1).map(|class| &class.kind)) {
+                    found.insert(*var, (*class, false));
+                }
+            }
+            _ => {}
+        });
+        found.retain(|object, (class, is_method)| {
+            let is_changed = ast.locals[*object].assigned() || ast.locals[*class].assigned();
+            !is_changed && (*is_method || classes.contains(class))
+        });
+        self.objects = found.into_iter().map(|(object, (class, _))| (object, class)).collect();
     }
 
     /// Goes through the script.
@@ -514,6 +572,9 @@ impl<'a> Linter<'a> {
             StatKind::Assign { targets, .. } => {
                 for target in targets {
                     self.survey_target(target);
+                    if let ExprKind::Field(_, name, _) = &target.kind {
+                        self.given.insert(name.clone());
+                    }
                     if let ExprKind::Global(name) = &target.kind {
                         *writes.entry(name.clone()).or_default() += 1;
                     }
@@ -542,6 +603,7 @@ impl<'a> Linter<'a> {
             ExprKind::Table(items) => {
                 for item in items {
                     if let TableItem::Named(name, ..) = item {
+                        self.given.insert(name.clone());
                         self.fields.insert(name.clone());
                     }
                 }
@@ -760,7 +822,10 @@ impl<'a> Linter<'a> {
             }
             StatKind::NumericFor { var, from, to, step, body } => {
                 self.note_types(&[*var], &[]);
-                [Some(from), Some(to), step.as_ref()].into_iter().flatten().for_each(|value| self.expr(value));
+                for value in [Some(from), Some(to), step.as_ref()].into_iter().flatten() {
+                    self.expr(value);
+                    self.has_to_be_there(value);
+                }
                 self.for_range(from, to, step.as_ref());
                 let depth = self.scope.len();
                 if !self.ast.locals[*var].assigned() {
@@ -773,6 +838,7 @@ impl<'a> Linter<'a> {
             StatKind::GenericFor { vars, values, body } => {
                 values.iter().for_each(|value| self.expr(value));
                 if let [value] = values.as_slice() {
+                    self.has_to_be_there(value);
                     self.iterated(value);
                 }
                 self.note_items(vars, values);
@@ -1189,6 +1255,7 @@ impl<'a> Linter<'a> {
                 && !TEST_GLOBALS.contains(&name)
                 && !(name == "fail" && is_test)
                 && !asked.contains(name)
+                && !self.tried.contains(name)
             {
                 self.unknown_global(global, &mut unknown);
             }

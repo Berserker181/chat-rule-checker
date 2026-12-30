@@ -165,10 +165,12 @@ pub(crate) fn described(kinds: Kinds) -> &'static str {
 }
 
 /// What one parameter has to be, and the place that says so.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Need {
     pub kinds: Kinds,
     pub at: Span,
+    /// The first member that it has to have, if the function certainly asks for one: "queue" in "self.queue[1]".
+    pub member: Option<Rc<str>>,
 }
 
 type Needs = Rc<[Option<Need>]>;
@@ -177,8 +179,9 @@ type Needs = Rc<[Option<Need>]>;
 pub(crate) trait Around<'a> {
     fn ast(&self) -> &'a Ast;
     fn flow(&self) -> &Flow;
-    /// The function of this script that a call without an object certainly leads to.
-    fn callee(&self, call: &Call) -> Option<&'a Function>;
+    /// The function of this script that a call certainly leads to, and how many of its parameters the call fills before
+    /// the ones in its brackets.
+    fn callee(&self, call: &Call) -> Option<(&'a Function, usize)>;
     /// The name of a built-in function, if nobody replaces it.
     fn builtin(&self, func: &Expr) -> Option<String>;
     fn is_signal(&self, _: &Expr) -> bool {
@@ -249,6 +252,7 @@ impl<'l, 'a, A: Around<'a>> Look<'l, 'a, A> {
             Part::Target(expr) => {
                 if let ExprKind::Field(object, ..) | ExprKind::Index(object, _) = &expr.kind {
                     self.note(object, TABLE | OTHER, func, needs);
+                    self.note_member(object, expr, func, needs);
                     goes_on &= self.expr(object, func, needs);
                 }
             }
@@ -275,7 +279,10 @@ impl<'l, 'a, A: Around<'a>> Look<'l, 'a, A> {
             return false;
         }
         match &expr.kind {
-            ExprKind::Field(object, ..) | ExprKind::Index(object, _) => self.note(object, FIELDS, func, needs),
+            ExprKind::Field(object, ..) | ExprKind::Index(object, _) => {
+                self.note(object, FIELDS, func, needs);
+                self.note_member(object, expr, func, needs);
+            }
             ExprKind::Unary(UnOp::Neg, inner) => self.note(inner, COUNTED, func, needs),
             ExprKind::Unary(UnOp::Len, inner) => self.note(inner, FIELDS, func, needs),
             ExprKind::Binary(op, a, b) if !matches!(op, BinOp::And | BinOp::Or | BinOp::Eq | BinOp::Ne) => {
@@ -302,27 +309,41 @@ impl<'l, 'a, A: Around<'a>> Look<'l, 'a, A> {
             if let (true, Some(callback)) = (is_signal, call.args.first()) {
                 self.note(callback, FUNCTION, func, needs);
             }
-            return;
+        } else {
+            self.note(&call.func, FUNCTION | TABLE | OTHER, func, needs);
         }
-        self.note(&call.func, FUNCTION | TABLE | OTHER, func, needs);
-        if let Some(path) = self.script.builtin(&call.func) {
+        if let Some(path) = self.script.builtin(&call.func).filter(|_| call.method.is_none()) {
             for (at, arg) in call.args.iter().enumerate() {
                 self.note(arg, taken(&path, at), func, needs);
             }
             return;
         }
-        if let Some(callee) = self.script.callee(call) {
-            for (arg, need) in call.args.iter().zip(self.of(callee).iter()) {
+        if let Some((callee, skip)) = self.script.callee(call) {
+            for (arg, need) in call.args.iter().zip(self.of(callee).iter().skip(skip)) {
                 if let Some(need) = need {
                     self.note(arg, need.kinds, func, needs);
                 }
             }
             return;
         }
+        if call.method.is_some() {
+            return;
+        }
         if let Some(value) = self.script.flow().value(&call.func) {
             for (arg, kinds) in call.args.iter().zip(of_module(value)) {
                 self.note(arg, *kinds, func, needs);
             }
+        }
+    }
+
+    /// Reading this member of a parameter needs one that has it.
+    fn note_member(&self, object: &Expr, whole: &Expr, func: &Function, needs: &mut [Option<Need>]) {
+        let (ExprKind::Local(id), ExprKind::Field(_, name, _)) = (&object.ungrouped().kind, &whole.kind) else {
+            return;
+        };
+        let at = func.params.iter().position(|param| param == id);
+        if let Some(need) = at.and_then(|at| needs[at].as_mut()).filter(|need| need.member.is_none()) {
+            need.member = Some(name.clone());
         }
     }
 
@@ -340,7 +361,7 @@ impl<'l, 'a, A: Around<'a>> Look<'l, 'a, A> {
         {
             return;
         }
-        let need = needs[at].get_or_insert(Need { kinds, at: expr.span });
+        let need = needs[at].get_or_insert(Need { kinds, at: expr.span, member: None });
         if need.kinds & kinds != 0 {
             need.kinds &= kinds;
         }
@@ -407,12 +428,12 @@ impl<'a> Around<'a> for Plain<'a> {
     fn flow(&self) -> &Flow {
         self.flow
     }
-    fn callee(&self, call: &Call) -> Option<&'a Function> {
+    fn callee(&self, call: &Call) -> Option<(&'a Function, usize)> {
         let id = match (&call.method, &call.func.kind) {
             (None, ExprKind::Local(id)) => *self.locals.get(id)?,
             _ => return None,
         };
-        self.functions[id]
+        Some((self.functions[id]?, 0))
     }
     fn builtin(&self, func: &Expr) -> Option<String> {
         let global = |expr: &Expr| match &expr.kind {

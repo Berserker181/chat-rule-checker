@@ -1814,7 +1814,7 @@ impl<'t> Make<'t> {
         let needs = plain.functions[id].map_or(Vec::new(), |func| {
             let needs = Needs::new(&*plain).of(func);
             let count = needs.iter().rposition(Option::is_some).map_or(0, |last| last + 1);
-            needs[..count].iter().map(|need| need.map_or(ANY, |need| need.kinds)).collect()
+            needs[..count].iter().map(|need| need.as_ref().map_or(ANY, |need| need.kinds)).collect()
         });
         if needs.is_empty() && on_self.is_none() && returns.first.iter().all(Value::is_any) {
             return None;
