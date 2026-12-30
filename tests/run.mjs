@@ -7,7 +7,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, platform, release, tmpdir, totalmem } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CAUSES, TARGETS, certainty, enoughFor, interval, judge, percent, readJudged, readFixed, readLabels, readUnseen, shares, standing, target } from "./accuracy/measure.mjs";
 import { fetchProject, findingsOf, listOf, readProjects } from "./accuracy/projects.mjs";
