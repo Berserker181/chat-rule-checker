@@ -12,3 +12,7 @@ failing-line	0	7
 broken-script	11	1
 failing-line	13	28
 wrong-call	1	0
+== 2026-12-30, version 9364ff0: 28 corrections in other public projects with an open licence
+broken-script	2	0
+failing-line	12	13
+missing-function	1	0
