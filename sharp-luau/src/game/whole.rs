@@ -1009,9 +1009,11 @@ impl<'w, 'a> Ask<'w, 'a> {
         let is_it = |target: &Target<'a>| {
             target.name == module && (target.which == Which::ByName || self.unique(*target) == Some(file))
         };
-        !self.game.scripts.iter().any(|other| {
-            other.file.requires.0.iter().any(is_it) || is_in(&script.links.path, &other.links.folders)
-        })
+        !self
+            .game
+            .scripts
+            .iter()
+            .any(|other| other.file.requires.0.iter().any(is_it) || is_in(&script.links.path, &other.links.folders))
     }
     fn leads_only_to(self, first: FileId, is_open: impl Fn(&super::links::Learned) -> bool) -> bool {
         let (mut seen, mut left) = (Set::default(), vec![first]);

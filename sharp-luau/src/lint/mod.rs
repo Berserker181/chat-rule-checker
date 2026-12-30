@@ -360,6 +360,8 @@ struct Linter<'a> {
     tried: HashSet<Rc<str>>,
     /// What only runs if a global has a value: "if __LEMUR__ then os.exit(1) end".
     behind: Vec<(Rc<str>, Span)>,
+    /// Members that Roblox's libraries lack, such as "debug.getcoverage", and whether the code there only asks for one.
+    lacking: Vec<(String, Span, bool)>,
     /// The tables that are only ever lists.
     lists: OnceCell<HashSet<LocalId>>,
     /// Every name that the script uses for a field.
@@ -427,6 +429,7 @@ impl<'a> Linter<'a> {
             assigned: HashSet::new(),
             tried: HashSet::new(),
             behind: Vec::new(),
+            lacking: Vec::new(),
             lists: OnceCell::new(),
             fields: HashSet::new(),
             methods: HashMap::new(),
@@ -1257,8 +1260,19 @@ impl<'a> Linter<'a> {
         }
     }
 
+    /// "if debug.getcoverage then debug.getcoverage() end" knows that it may not exist.
+    fn forget_asked_members(&mut self) {
+        let lacking = std::mem::take(&mut self.lacking);
+        let asked: HashSet<&str> = lacking.iter().filter(|one| one.2).map(|one| &*one.0).collect();
+        if !asked.is_empty() {
+            let known: HashSet<Span> = lacking.iter().filter(|one| asked.contains(&*one.0)).map(|one| one.1).collect();
+            self.found.retain(|one| one.rule != "UnknownMember" || !known.contains(&one.span));
+        }
+    }
+
     /// The checks that need to have seen every use of a global.
     fn finish(&mut self) {
+        self.forget_asked_members();
         let uses = std::mem::take(&mut self.globals);
         if self.dynamic {
             return;

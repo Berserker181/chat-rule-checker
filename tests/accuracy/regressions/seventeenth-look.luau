@@ -134,3 +134,23 @@ game.Players.PlayerRemoving:Connect(function(player)
 		end)
 	end)
 end)
+--@@ ServerScriptService.Measure (ModuleScript)
+local Measure = {}
+function Measure.of(run)
+	local canMeasure = type(debug.iscoverageenabled) == "function"
+	if not canMeasure or not debug.iscoverageenabled() then --! failing-line: fine | the script asks first whether there is one
+		return nil
+	end
+	return run
+end
+function Measure.sum(list)
+	local total = 0
+	for _, one in list do
+		total += math.weigh(one) --! failing-line: confirmed | nobody asks for this one
+	end
+	return total
+end
+return Measure
+--@@ ServerScriptService.UsesMeasure (Script)
+local Measure = require(script.Parent.Measure)
+print(Measure.of(print), Measure.sum({ 1, 2 }))

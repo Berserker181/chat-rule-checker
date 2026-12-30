@@ -168,12 +168,8 @@ fn a_text_is_followed_only_so_far() {
             code += &format!("local function say{step}(message)\n\tsay{}(message)\nend\n", step - 1);
         }
         code += &format!("remote.OnServerEvent:Connect(function(player, message)\n\tsay{steps}(message)\nend)");
-        let script = Script {
-            name: Some("Chat"),
-            path: Some("ServerScriptService.Chat"),
-            source: &code,
-            ..Script::default()
-        };
+        let script =
+            Script { name: Some("Chat"), path: Some("ServerScriptService.Chat"), source: &code, ..Script::default() };
         check(&[script], &[]).iter().filter(|one| one.rule.name == "unfiltered-text").count()
     };
     assert_eq!((found(1), found(5), found(15)), (1, 1, 0));

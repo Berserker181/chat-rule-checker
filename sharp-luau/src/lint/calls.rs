@@ -297,6 +297,10 @@ impl Linter<'_> {
                     return;
                 }
                 if let Some(members) = self.api.libraries.get(&**library) {
+                    if !members.contains_key(&**name) {
+                        let asks = self.asks_if_there(Span { start: object.span.start, end: span.end });
+                        self.lacking.push((format!("{library}.{name}"), span, asks));
+                    }
                     match members.get(&**name) {
                         _ if access == Access::Assign => {
                             self.error(
@@ -310,6 +314,7 @@ impl Linter<'_> {
                         }
                         Some(None) => {}
                         None if self.only_errors && access != Access::Call => {}
+                        None if !self.flow.paths.is_reached(span.start) => {} // Code that never runs never fails.
                         None => {
                             let hint = did_you_mean(closest(name, members.keys().copied()));
                             let severity = if access == Access::Call { Severity::Error } else { Severity::Warning };

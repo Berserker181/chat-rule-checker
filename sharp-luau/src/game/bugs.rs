@@ -156,7 +156,8 @@ impl<'a> Checking<'_, 'a> {
         // value only if it failed.
         let gives_nothing = || {
             let given = p.arguments(inside + 1).first().and_then(|given| p.function_at(given.first));
-            given.is_some_and(|number| !p.returns_from.values().any(|from| *from == number) && p.code(inside) == "pcall")
+            given
+                .is_some_and(|number| !p.returns_from.values().any(|from| *from == number) && p.code(inside) == "pcall")
         };
         let problem = ok + 2;
         !is_asked(ok) && !(p.code(ok + 1) == "," && is_asked(problem) && gives_nothing())
