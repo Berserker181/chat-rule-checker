@@ -310,6 +310,11 @@ fn before_value(code: &str) -> bool {
             | "or"
             | "not"
             | "#"
+            | "in"
+            | "if"
+            | "elseif"
+            | "while"
+            | "until"
     )
 }
 pub fn not_operand(name: &str) -> bool {
@@ -514,7 +519,9 @@ fn match_blocks<'a>(tokens: &[Token<'a>]) -> Blocks {
                 }
                 "if" => {
                     // "x = if a then b else c" is a value and has no "end".
-                    if before_value(previous) || value_if.contains(&index) || previous == "then" && frame.values > 0 {
+                    let is_field = previous == ";" && frame.kind == "{";
+                    let is_answer = value_if.contains(&index) || previous == "then" && frame.values > 0;
+                    if before_value(previous) || is_field || is_answer {
                         frame.values += 1;
                     } else {
                         stack.push(Frame { index, kind: "block", values: 0, owner: None, bracket });

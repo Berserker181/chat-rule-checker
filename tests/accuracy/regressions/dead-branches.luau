@@ -40,3 +40,36 @@ if call == nil then
 	print("nothing to call")
 end
 call() --! failing-line: confirmed
+--@@ ServerScriptService.Orders (Script)
+local RunService = game:GetService("RunService")
+local orders = {}
+local function updateSpeed(player)
+	local state = orders[player]
+	for _, order in if state then state.list else {} do
+		print(order)
+	end
+	while if state then state.busy else false do
+		task.wait(1)
+	end
+	repeat
+		task.wait(1)
+	until if state then state.done else true
+	local all = { first = 1; if state then 2 else 3 }
+	if if state then state.fast else false then
+		print(all)
+	end
+	print(player.Name)
+end
+local Orders = {}
+function Orders.start()
+	RunService.Heartbeat:Connect(function(step) --! stacking-loop: fine | "updateSpeed" ended before this function
+		print(step)
+	end)
+end
+game.Players.PlayerAdded:Connect(function(player)
+	orders[player] = { list = player:GetChildren(), busy = #player.Name > 9, done = player.Neutral, fast = #player.Name > 3 }
+	player.CharacterAdded:Connect(function()
+		task.defer(updateSpeed, player)
+	end)
+end)
+Orders.start()
