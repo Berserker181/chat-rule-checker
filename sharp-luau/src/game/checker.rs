@@ -51,9 +51,6 @@ impl Problem {
 /// public projects, no such warning about text that went farther was right: something on the way checks the value or
 /// makes another one of it. For hits, kicks and what is deleted, the long ways were right.
 const FARTHEST: usize = 3;
-/// And this many with such a name. After that, the way leads through helpers that everything goes through, such as one
-/// that makes JSON, and what comes out of them belongs to somebody else.
-const LOST: usize = 10;
 const HARMS: [Harm; 6] = [Harm::Text, Harm::Amount, Harm::Hit, Harm::Item, Harm::Kick, Harm::Delete];
 fn rule_for(harm: Harm) -> &'static str {
     match harm {
@@ -181,8 +178,7 @@ impl<'a> Checking<'_, 'a> {
 
     /// Each rule is reported once for each line.
     pub fn report(&mut self, problem: Problem) {
-        let steps = if problem.rule == "unfiltered-text" { problem.trail.len() } else { 0 };
-        if steps > LOST || steps > FARTHEST && !self.says_text(problem.line) {
+        if problem.rule == "unfiltered-text" && problem.trail.len() > FARTHEST && !self.says_text(problem.line) {
             return;
         }
         if self.seen.insert((problem.rule, problem.line)) {
