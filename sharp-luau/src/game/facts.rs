@@ -279,6 +279,17 @@ pub struct End<'a> {
     pub proven: Option<Proven<'a>>,
     /// The parts of a table that end up here: action.name is "name", and "*" means all of it.
     pub fields: Vec<&'a str>,
+    /// It only gets to the player that this parameter holds, with 0 for the "self" of a method:
+    /// function Profile:Notify(text) remote:FireClient(self.player, text) end
+    pub to: Option<At>,
+}
+
+/// What stands for the player whose message it is, or for something that belongs to them, among what a call is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Whose {
+    /// Theirs, if this parameter is. The "self" of a method is 0.
+    Param(At),
+    Theirs,
 }
 
 /// A place where a parameter is handed to another function.
@@ -295,6 +306,8 @@ pub struct Pass<'a> {
     pub fields: Vec<&'a str>,
     pub cleaned: Option<Cleaned<'a>>,
     pub proven: Option<Proven<'a>>,
+    /// Which arguments belong to somebody, with 0 for the object before a ":".
+    pub whose: Vec<(At, Whose)>,
 }
 
 /// A place where a parameter is put away for later.
@@ -486,4 +499,6 @@ pub struct Dispatch<'a> {
     /// How it checks who may run a command: always, or only if the command has this field.
     pub checked: bool,
     pub field: Option<&'a str>,
+    /// The full names of the folders with the commands. Nothing for one that nobody knows.
+    pub folders: Set<Option<Box<str>>>,
 }

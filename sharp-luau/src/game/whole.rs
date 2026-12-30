@@ -24,6 +24,7 @@ use super::follow::{is_for_all, related, says_little};
 use super::known::Known;
 use super::learn::Learned;
 use super::links::{mention, Heard, Module, Typed};
+use super::places::Aims;
 use super::shape::{self, print};
 use super::timings::{self, Part};
 use super::util::{Map, Ordered, Quick, Set};
@@ -381,6 +382,7 @@ impl<'a> Game<'a> {
         all.limited |= new.limited;
         all.checked |= new.checked;
         all.field = new.field.or(all.field);
+        all.folders.extend(new.folders.iter().cloned());
         self.closes |= script.closes;
         if script.links.lends {
             self.lenders.push(id);
@@ -811,6 +813,11 @@ impl<'w, 'a> Ask<'w, 'a> {
         self.asker.note(REQUIRED, module.name);
         [Which::ByName, module.which].iter().any(|which| self.game.required.contains(&(module.name, *which)))
     }
+    /// Whether any script loads modules without saying their names that this one can be among.
+    pub fn may_load(self, module: &Aims) -> bool {
+        self.asker.note(REQUIRED, "");
+        self.game.scripts.iter().any(|script| module.is_in(&script.links.folders))
+    }
     pub fn is_asset_number(self, name: &str) -> bool {
         self.asker.note(NUMBER, name);
         self.game.asset_numbers.contains(name)
@@ -919,6 +926,12 @@ impl<'w, 'a> Ask<'w, 'a> {
     pub fn is_mentioned_twice(self, name: &str) -> bool {
         self.asker.note(MENTIONED, name);
         self.game.scripts.iter().filter(|script| script.links.mentioned.contains_key(name)).nth(1).is_some()
+    }
+    /// Whether two scripts call something with this name on themselves.
+    pub fn is_twice_of_self(self, name: &str) -> bool {
+        self.asker.note(MENTIONED, name);
+        let says = self.game.scripts.iter().filter_map(|script| script.links.mentioned.get(name));
+        says.filter(|all| *all & mention::OF_SELF != 0).nth(1).is_some()
     }
     /// The only script that this module can be.
     pub fn file_of(self, module: Target<'a>) -> Option<FileId> {
@@ -1182,6 +1195,9 @@ fn parts(script: &Learned, number: usize, marks: &[u32]) -> Vec<(Cell, u64)> {
     }
     for target in &links.wants {
         put!(REQUIRED, target.name, print(&("wants", target.which)));
+    }
+    if !links.folders.is_empty() {
+        put!(REQUIRED, "", print(&links.folders));
     }
     for clean in &file.cleans {
         put!(REDUCERS, (), print(clean));

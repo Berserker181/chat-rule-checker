@@ -215,7 +215,11 @@ impl<'t> Reader<'t> {
                 (None, ExprKind::Field(object, ..)) => self.used.push(object),
                 _ => {}
             },
-            ExprKind::Field(object, name, _) if &**name == "leaderstats" => self.used.push(object),
+            ExprKind::Field(object, name, _)
+                if matches!(&**name, "leaderstats" | "OnServerEvent" | "OnServerInvoke") =>
+            {
+                self.used.push(object);
+            }
             ExprKind::Function(func) => self.see_params(func),
             ExprKind::Let(var, _) => self.get(*var, Get::Several),
             _ => {}

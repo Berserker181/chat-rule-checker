@@ -65,6 +65,7 @@ fn record_flow<'a>(
                 maybe: sink.maybe,
                 fields: known.fields.clone(),
                 proven: known.proven.clone(),
+                to: sink.to,
             });
         }
         for key in &known.stored {
@@ -90,6 +91,7 @@ fn record_flow<'a>(
                 maybe: false,
                 fields: known.fields.clone(),
                 proven: None,
+                to: None,
             });
         }
         for key in known.stored.iter().filter(|_| !sink.keyed) {
@@ -118,6 +120,7 @@ fn record_flow<'a>(
                     maybe: false,
                     fields: Vec::new(),
                     proven: None,
+                    to: None,
                 });
             }
             let Some(key) = key else { continue };
@@ -173,6 +176,7 @@ fn record_flow<'a>(
                         fields: known.fields.clone(),
                         cleaned: known.cleaned.clone(),
                         proven: known.proven.clone().filter(|_| is_text),
+                        whose: if is_text { pass.whose.clone() } else { Vec::new() },
                     });
                 }
             }
@@ -192,6 +196,7 @@ fn record_flow<'a>(
                 fields: Vec::new(),
                 cleaned: None,
                 proven: None,
+                whose: Vec::new(),
             });
         }
     }
@@ -488,6 +493,12 @@ fn learn_dispatch<'a>(p: &Parsed<'a>, file: &File<'a>, all: &mut Dispatch<'a>) {
                     all.names.insert(callee);
                 }
             }
+        }
+    }
+    if all.any || !all.names.is_empty() {
+        all.folders.extend(p.aims.folders().iter().cloned());
+        if all.folders.is_empty() {
+            all.folders.insert(None);
         }
     }
 }

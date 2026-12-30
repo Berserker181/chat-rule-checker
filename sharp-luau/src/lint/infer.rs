@@ -158,6 +158,8 @@ impl Linter<'_> {
                     }
                     _ => Type::Object(class, is_exact),
                 },
+                // After "if Service then", the module gives something else than it does now.
+                _ if self.flow.is_borrowed(*id) => self.type_here(expr),
                 ty => ty,
             },
             ExprKind::Global(name) if self.is_builtin(name) => match &**name {

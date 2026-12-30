@@ -62,6 +62,8 @@ enum Rounds {
     Known { all: Vec<Vec<(usize, Value)>>, is_ordered: bool, list: Option<(u32, Rc<Shape>)> },
     /// It goes around as long as a condition says so.
     Open,
+    /// The list is empty.
+    Nothing,
 }
 
 /// What one round did.
@@ -144,7 +146,9 @@ impl Walk<'_, '_> {
     /// Goes through a loop round by round. Writes down in `ends` what comes out, or gives false if that can't be done.
     fn unroll(&self, number: u32, one: &Loop, entry: &State, ends: &mut Ends, effort: &mut Effort) -> bool {
         let route = &self.paths.functions[number as usize];
-        let Some(rounds) = self.rounds_of(one, entry) else { return false };
+        let Some(rounds) = self.rounds_of(one, entry).filter(|rounds| !matches!(rounds, Rounds::Nothing)) else {
+            return false;
+        };
         let mut head = entry.clone();
         self.forget_inner(one, &mut head);
         let entry = head.clone();
@@ -215,6 +219,7 @@ impl Walk<'_, '_> {
                     add(Round { ends: Vec::new(), exits: vec![(last, Some(head))], again: None }, &mut all);
                 }
             }
+            Rounds::Nothing => return false,
             Rounds::Open => {
                 for count in 0.. {
                     if count == LONGEST_OPEN {
@@ -321,6 +326,12 @@ impl Walk<'_, '_> {
         }
     }
 
+    /// Whether no run comes into this loop, because there is nothing in its list so far. Whoever writes a loop for it still
+    /// means something, so what comes after it doesn't build on that.
+    pub(super) fn is_idle(&self, one: &Loop, entry: &State) -> bool {
+        matches!(self.rounds_of(one, entry), Some(Rounds::Nothing))
+    }
+
     /// Which rounds a loop has when it begins like this, or nothing if that isn't certain.
     fn rounds_of(&self, one: &Loop, state: &State) -> Option<Rounds> {
         if state.is_waiting {
@@ -394,7 +405,9 @@ impl Walk<'_, '_> {
             }
         }
         let length = shape.length();
-        if is_list && length != Some(items.len()) || items.is_empty() || items.len() > LONGEST {
+        if items.is_empty() && shape.class.is_none() {
+            return Some(Rounds::Nothing);
+        } else if is_list && length != Some(items.len()) || items.is_empty() || items.len() > LONGEST {
             return None;
         }
         let is_ordered = length == Some(items.len());

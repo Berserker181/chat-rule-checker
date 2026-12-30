@@ -144,7 +144,7 @@ pub struct Handed {
 pub struct Parsed<'a> {
     pub source: &'a str,
     pub module: Option<&'a str>,
-    aims: Aims<'a>,
+    pub aims: Aims<'a>,
     /// Its code was left out, because nobody writes code like that and it would take for ever.
     pub too_deep: bool,
     steps: Steps,
@@ -694,6 +694,11 @@ impl<'a> Parsed<'a> {
         let next = self.token(index + 1).map_or(self.source.len(), Token::start);
         let types = self.types.iter().map(|place| (place.start as usize, place.end as usize));
         types.filter(|(from, to)| *from >= end && *to <= next).map(|(_, to)| to).max().unwrap_or(end)
+    }
+
+    /// How often a function gives this variable a value.
+    pub fn count_writes(&self, func: &Func, name: Name) -> usize {
+        (func.first..=func.last).filter(|index| self.name(*index) == name && self.code(index + 1) == "=").count()
     }
 
     /// The module that a range stands for, if it is just a name for one.

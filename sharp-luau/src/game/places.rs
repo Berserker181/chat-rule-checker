@@ -66,12 +66,32 @@ pub struct Aims<'a> {
     /// The number of the script itself.
     pub own: u32,
     requires: Vec<(u32, Target<'a>)>,
+    /// Its full name.
+    path: Box<str>,
+    /// The full names of the folders whose modules it requires in loops. Nothing for one that nobody knows.
+    folders: Vec<Option<Box<str>>>,
 }
 
 impl<'a> Aims<'a> {
     /// Nothing but its own number is known.
     pub fn nothing(number: usize) -> Self {
-        Self { own: number as u32, requires: Vec::new() }
+        Self { own: number as u32, ..Self::default() }
+    }
+
+    /// The folders whose modules it requires in loops.
+    pub fn folders(&self) -> &[Option<Box<str>>] {
+        &self.folders
+    }
+
+    /// Whether the script is in one of these folders, or could be.
+    pub fn is_in<'f>(&self, folders: impl IntoIterator<Item = &'f Option<Box<str>>>) -> bool {
+        let holds = |folder: &str| self.path.strip_prefix(folder).is_some_and(|rest| rest.starts_with('.'));
+        folders.into_iter().any(|folder| folder.as_deref().is_none_or(holds))
+    }
+
+    /// Whether the script only gets to the devices of the players, and never runs on the server.
+    pub fn is_for_devices(&self) -> bool {
+        matches!(root(&self.path), "StarterPlayer" | "StarterGui" | "ReplicatedFirst")
     }
 
     /// What the "require" at a place in the text leads to. Nothing if only its name is known.
@@ -234,8 +254,13 @@ impl<'a> Places<'a> {
 
     /// What each "require" of the script with this number leads to.
     pub fn aims(&self, needs: &[Need], number: usize, own: Option<&str>) -> Aims<'a> {
-        let mut requires = Vec::new();
+        let (mut requires, mut folders) = (Vec::new(), Vec::new());
         for need in needs {
+            if need.is_folder {
+                let end = if need.base == Base::Unknown { None } else { self.end(need, own) };
+                folders.push(end.filter(|end| end.is_known && self.has_tree).map(|end| end.path.into()));
+                continue;
+            }
             let meaning = self.mean(need, own);
             let target = match meaning.maybe[..] {
                 // The script itself says what it is called.
@@ -248,6 +273,6 @@ impl<'a> Places<'a> {
             requires.extend(need.at.iter().map(|at| (*at, target)));
         }
         requires.sort_unstable_by_key(|(at, _)| *at);
-        Aims { own: number as u32, requires }
+        Aims { own: number as u32, requires, path: own.unwrap_or_default().into(), folders }
     }
 }

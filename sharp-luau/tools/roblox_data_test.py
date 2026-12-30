@@ -133,6 +133,10 @@ class Generator(unittest.TestCase):
         self.assertIn("G Wait!task.wait", lines)
         self.assertIn("D Vector3 ^X=number :Dot=number", lines)
 
+    def test_what_both_say_wrong(self):
+        lines, _ = made(rows="add\tVector3 ^X=string\tdump\tseen in a game")
+        self.assertIn("D Vector3 ^X=string", lines)
+
     def test_what_a_new_version_changes(self):
         old = "G wait\nE Shape Ball Box\nC Part - - .Size .Color .Old!\nC Seat Part - .Sit"
         new = "G wait!task.wait\nE Shape Ball Wedge\nC Part - - .Size!Scale .Glow .Old\nC Truss Part - .Style"

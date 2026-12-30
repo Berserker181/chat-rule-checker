@@ -32,14 +32,18 @@ pub struct Need {
     pub steps: Vec<Arc<str>>,
     /// It is Luau's own "require", and not a function of the script with that name.
     pub is_certain: bool,
+    /// It isn't a module but the folder of all that are required in a loop, or of the one whose name nobody knows:
+    /// for _, module in script.Shops:GetChildren() do require(module) end
+    /// Without steps, nobody knows which folder that is.
+    pub is_folder: bool,
     /// The places of the calls that require it.
     pub at: Vec<u32>,
 }
 
 /// Puts it together with the same one, if that is there already. Gives its number.
 pub fn add_need(all: &mut Vec<Need>, need: Need) -> usize {
-    let is_same =
-        |other: &Need| (other.base, &other.steps, other.is_certain) == (need.base, &need.steps, need.is_certain);
+    let what = |one: &Need| (one.base, one.is_certain, one.is_folder);
+    let is_same = |other: &Need| what(other) == what(&need) && other.steps == need.steps;
     if let Some(same) = all.iter().position(is_same) {
         let places = &mut all[same].at;
         for at in need.at {

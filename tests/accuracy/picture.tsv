@@ -68,6 +68,11 @@ regressions/fifth-look	old-chat-call	StarterPlayer.StarterPlayerScripts.Says:5	S
 regressions/fifth-look	feb-2027	ServerScriptService.Creeper:9	character.Head.Neck.C0 = CFrame.new(0, 1, 0)
 regressions/fifth-look	unprotected-save	ServerScriptService.Repeats:18	store:UpdateAsync("all", function(old)
 regressions/fifth-look	failing-line	ServerScriptService.Shown:3	print(getui())
+regressions/filled-in-later	failing-line	ServerScriptService.Board:3	print(Panel.is_shut())
+regressions/filled-in-later	failing-line	ServerScriptService.Plain:3	print(hasPromise, Promise.resolveNone(5))
+regressions/filled-in-later	failing-line	ServerScriptService.Walk:8	door:setAttribute("Reached", false)
+regressions/filled-in-later	failing-line	ServerScriptService.Walk:9	door:WaitforChild("Prompt")
+regressions/filled-in-later	failing-line	ServerScriptService.Sums:6	print(sums.of(1).equalTwo(2))
 regressions/five-kinds-of-loops	freezing-loop	ServerScriptService.Spinner:1	while true do
 regressions/five-kinds-of-loops	freezing-loop	ServerScriptService.WaitsElsewhere:1	while true do
 regressions/five-kinds-of-loops	freezing-loop	ServerScriptService.NeverChanges:4	repeat
@@ -103,6 +108,7 @@ regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:30	store:Se
 regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:37	store:SetAsync("job", 1)
 regressions/guarded-saves	ignored-load-error	ServerScriptService.CheckedNowhere:4	ready, notes = pcall(function()
 regressions/guarded-saves	unprotected-save	ServerScriptService.StoreChecks:6	other:SetAsync("count", 1)
+regressions/guarded-values-of-modules	failing-line	ServerScriptService.Main:6	studio:Leave()
 regressions/joints	feb-2027	ServerScriptService.Ragdoll:4	if joint:IsA("Motor6D") then
 regressions/joints	feb-2027	ServerScriptService.Hammer:6	local waist = character.UpperTorso:FindFirstChildWhichIsA("Motor6D")
 regressions/joints	feb-2027	StarterPlayer.StarterCharacterScripts.Fall:4	if joint:IsA("Motor6D") then
@@ -137,10 +143,16 @@ regressions/library-environments	hidden-code	ServerScriptService.Loads:1	local r
 regressions/library-environments	hidden-code	ServerScriptService.LoadsSafely:1	local ok, fn = pcall(loadstring, script.Code.Value)
 regressions/library-environments	failing-line	ReplicatedStorage.Spec.Vectors:9	return Vector3.new(1, 2, 3) * nil
 regressions/limits-on-copies	client-amount	ServerScriptService.Casino:61	player.leaderstats.Coins.Value += math.floor(value)
+regressions/listeners-in-table-fields	unheard-remote	ReplicatedStorage.Shop:20	assets.sell:FireServer(id)
+regressions/lists-without-entries	failing-line	ServerScriptService.Queue:8	print(1 - ticks[one])
+regressions/lists-without-entries	failing-line	ServerScriptService.Filled:6	print(1 - ticks[one.rate])
+regressions/lists-without-entries	failing-line	ServerScriptService.Places:4	print(CFrame.new().PointToObjectSpace(point))
 regressions/loops-that-end	freezing-loop	ServerScriptService.Stuck:2	while always do
 regressions/loops-that-end	freezing-loop	ServerScriptService.Same:1	while 1 == 1 do
 regressions/loops-that-end	freezing-loop	ServerScriptService.NotFalse:1	while not false do
 regressions/loops-that-end	stacking-loop	ServerScriptService.Glow:3	game:GetService("RunService").Heartbeat:Connect(function()
+regressions/modules-of-another-folder	unfiltered-text	ServerScriptService.Main:6	commands[name].run(player, text)
+regressions/modules-of-another-folder	unfiltered-text	ServerScriptService.Commands.Shout:3	workspace.Board.Label.Text = text
 regressions/modules-with-one-name	missing-function	ServerScriptService.Shop:4	print(Config.hatchTime("Egg"))
 regressions/modules-with-one-name	missing-function	ServerScriptService.Pets:4	print(Config.price("Egg"))
 regressions/modules-with-one-name	unfiltered-text	ServerScriptService.Signs:6	workspace.Sign.Label.Text = given
@@ -203,6 +215,17 @@ regressions/objects	missing-function	ServerScriptService.Carts:24	carts[player]:
 regressions/objects	wrong-call	ServerScriptService.Carts:25	carts[player].put("bread")
 regressions/old-names	failing-line	ServerScriptService.Old:12	Game:GetChildern()
 regressions/old-names	failing-line	ServerScriptService.Old:13	Gane.Players:GetPlayers()
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Asks:13	Api.hint("all", "System", text)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Asks:14	Api.say(nil, text)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Asks:15	Api.send("Result", target, "Done: " .. text)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Asks:17	other:notify(text)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Mailer:8	Footer.show(workspace.Sign.Label, message)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Marks:6	player:SetAttribute("Mood", mood)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Marks:12	target:SetAttribute("Curse", curse)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Marks:15	player:SetAttribute("StatusMessage", words)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Marks:23	workspace.Crate:SetAttribute("TitleText", tostring(place))
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Kitchen:15	Remotes.Cooked:FireAllClients(name)
+regressions/only-the-sender-sees-it	unfiltered-text	ServerScriptService.Numbers:12	Remotes.Counted:FireAllClients(message:upper())
 regressions/only-these-words	unfiltered-text	ServerScriptService.Build:16	show(place)
 regressions/only-these-words	unfiltered-text	ServerScriptService.Build:27	show(kind)
 regressions/only-these-words	unfiltered-text	ServerScriptService.Build:33	show(kind)
@@ -226,6 +249,7 @@ regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:9	
 regressions/second-look	missing-function	ServerScriptService.Station:5	Trains.stop()
 regressions/second-look	failing-line	ServerScriptService.Maybe:7	sendall()
 regressions/second-look	invoke-client	ServerScriptService.Asks:8	local answer = remotes.AskName:InvokeClient(player)
+regressions/services-of-others	failing-line	ServerScriptService.Services:3	print(game.GetService("Players"))
 regressions/seventh-look	may-2027	ServerScriptService.OwnChat:10	player.Chatted:Connect(print)
 regressions/seventh-look	may-2027	ServerScriptService.OwnChat:11	player.Chatted:Once(print)
 regressions/seventh-look	may-2027	ServerScriptService.OwnChat:12	print(player.Chatted:Wait())
@@ -238,6 +262,11 @@ regressions/sixteenth-look	failing-line	ReplicatedStorage.Screen:19	graph:walkAl
 regressions/sixteenth-look	failing-line	ReplicatedStorage.Screen:20	return Screen.make(graph)
 regressions/sixth-look	failing-line	ReplicatedStorage.Frames:13	none[name] = true
 regressions/sixth-look	unprotected-save	ServerStorage.Session:14	self.DataStore:SetAsync(key, value)
+regressions/started-from-outside	failing-line	ServerScriptService.Levels:4	self:LoadLevel(1)
+regressions/started-from-outside	failing-line	ServerScriptService.Services.Shop:3	self:OpenDoors()
+regressions/started-from-outside	failing-line	ServerScriptService.Services.Bank:3	self:OpenDoors()
+regressions/started-from-outside	failing-line	ReplicatedStorage.Cleaner:13	self:AddOne(one)
+regressions/started-from-outside	missing-function	ServerScriptService.CleanerTest:4	cleaner:AddOne(3)
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:8	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:13	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:18	Text = text,

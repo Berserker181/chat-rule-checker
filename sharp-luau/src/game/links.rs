@@ -36,6 +36,8 @@ pub mod mention {
     pub const TYPED: u8 = 32;
     /// This script changes which names a function of another one knows, and this can be one of them.
     pub const LENT: u8 = 64;
+    /// A module calls it on itself: "self:DebugLog(text)".
+    pub const OF_SELF: u8 = 128;
 }
 
 /// A function that a module gives to other scripts. We can't always see its parameters.
@@ -96,6 +98,8 @@ pub struct Learned<'a> {
     pub heard: Vec<(&'a str, Heard<'a>)>,
     /// What it can hear without saying the name.
     pub hears: Vec<Reach>,
+    /// The folders of which it loads modules without saying their names. Nothing for one that nobody knows.
+    pub folders: Vec<Option<Box<str>>>,
     /// All words and texts of the script, and what the places where one stands say about whether there is such a thing.
     pub mentioned: Map<&'a str, u8>,
     /// It loads something that isn't in the game, or that nobody knows.
@@ -404,7 +408,8 @@ fn is_called_as_part(p: &Parsed, index: At) -> bool {
 
 fn mention_at(p: &Parsed, index: At) -> u8 {
     if is_called_as_part(p, index) {
-        mention::PART
+        let is_of_self = p.code(index - 1) == ":" && p.code(index - 2) == "self" && !p.is_part(index - 2);
+        mention::PART | if is_of_self { mention::OF_SELF } else { 0 }
     } else if is_needed_part(p, index) {
         mention::NEEDED
     } else if p.is_name(index) && !p.is_part(index) && p.code(index + 1) == "(" && p.code(index - 1) != "function" {
@@ -611,6 +616,7 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
         }
     }
     all.lends = lends;
+    all.folders = p.aims.folders().to_vec();
     all.needs_more = (1..=p.size()).any(|index| loads_unknown(p, index));
     all.loads_unknown = (1..=p.size()).any(|index| loads_unknown(p, index) && !answers_all(p, index));
     all.answers_all = (1..=p.size()).any(|index| answers_all(p, index));
@@ -665,7 +671,9 @@ fn learn_listener<'a>(p: &Parsed<'a>, index: At, all: &mut Learned<'a>) {
         params: func.map_or_else(Vec::new, |func| p.functions[func].params.clone()),
         call: is_elsewhere.then(|| p.call_at(at + 2)),
     };
-    all.heard.extend(last_name(remote).map(|name| (name, heard.clone())));
+    // "assets.buy.OnServerEvent" after 'assets.buy = folder:WaitForChild("BuyItem")' is heard by both names.
+    let field = p.name_ending(index - 2).filter(|field| *field != remote);
+    all.heard.extend(last_name(remote).into_iter().chain(field).map(|name| (name, heard.clone())));
     all.heard.push((remote, heard));
 }
 
@@ -898,7 +906,11 @@ impl<'a> Checking<'_, 'a> {
         if p.code(index - 1) == "." {
             let has_all = of_every_object().any(|(name, member)| *name == called && member.is_method());
             // A library that isn't there can have "Net.FireAllClients(...)".
-            let is_there = has_all || api().methods.contains_key(called) && !self.needs_more();
+            // "game.GetService(...)": nobody can have put another one there.
+            let is_of_game =
+                || p.name(index - 2).variable == 0 && !p.is_part(index - 2) && matches!(object, "game" | "workspace");
+            let knows_all = || is_of_game() || !self.needs_more() && game.has_all(self.file.script as FileId);
+            let is_there = has_all || api().methods.contains_key(called) && knows_all();
             if !is_there || !lacks_object(p, called, index + 1) || game.is_given(called) {
                 return;
             }
@@ -915,11 +927,20 @@ impl<'a> Checking<'_, 'a> {
             return;
         }
         let methods = of_every_object().filter(|(_, member)| member.is_method()).map(|(name, _)| *name);
-        let near = roblox::closest(called, methods.clone()).filter(|meant| is_misspelled(called, meant));
-        let Some(meant) = near.or_else(|| methods.filter(|meant| leaves_out_words(called, meant)).min()) else {
-            return;
+        let meant_by = |called: &str| {
+            let near = roblox::closest(called, methods.clone()).filter(|meant| is_misspelled(called, meant));
+            near.or_else(|| methods.clone().filter(|meant| leaves_out_words(called, meant)).min())
         };
-        if !game.is_given(called) {
+        let Some(meant) = meant_by(called) else { return };
+        // "t:setAttribute(path, true)" next to "t:respawn()" is a function of a library that isn't in the game.
+        let mut others = (1..=p.size())
+            .filter(|at| p.is_name(index - 2) && p.name(*at) == p.name(index - 2) && !p.is_part(*at))
+            .filter(|at| p.code(at + 1) == ":" && p.code(at + 3) == "(")
+            .map(|at| p.code(at + 2));
+        let is_near =
+            |name: &str| is_of_roblox(name) || roblox::closest(name, names_of_roblox().iter().copied()).is_some();
+        let is_of_library = |name: &str| !game.is_given(name) && !is_near(name) && meant_by(name).is_none();
+        if !game.is_given(called) && !others.any(is_of_library) {
             let why =
                 format!("Nothing has a function called \"{called}\", so this line stops the script with an error.");
             let todo = format!("Did you mean \"{meant}\"?");
@@ -1032,7 +1053,19 @@ impl<'a> Checking<'_, 'a> {
                 || is_never_run(p.name(first))
                 || (start + 1..=p.size()).take_while(is_same_line).any(|at| p.is_name(at) && is_never_run(p.name(at)))
         };
-        if !is_own() && comes_from_param() {
+        if !is_own() && comes_from_param() || is_of_self && self.is_of_framework(name) {
+            return;
+        }
+        // "expect(sum).to.equal(5)" of a test library that isn't in the game. Another rule tells who has no "expect".
+        let root = p.name(first);
+        let is_global = p.is_name(first) && root.variable == 0 && !p.is_part(first) && !root.text.is_empty();
+        let is_known_root = || root.text == "self" || api().globals.contains_key(root.text);
+        let is_made_here = || {
+            p.assigned.contains(root)
+                || p.functions.iter().any(|func| func.owner.is_none() && func.name == Some(root.text))
+        };
+        let is_from_outside = is_global && !is_known_root() && !is_made_here();
+        if !(is_field && is_of_self) && (is_from_outside || self.is_optional(first, index)) {
             return;
         }
         // "local service = game:GetService("NewestService")" can have what the list doesn't know yet.
@@ -1052,6 +1085,19 @@ impl<'a> Checking<'_, 'a> {
         let why = format!("Nothing in the game has a {what}\"{name}\", so this line stops the script with an error.");
         let todo = meant.map(|meant| format!("Did you mean \"{meant}\"?"));
         self.report(Problem { why: Some(why), todo, ..Problem::new(rule, p.line(index)) });
+    }
+
+    /// Does this object come from a call that also says whether there is one, and does somebody ask for that before
+    /// `index`? "local found, Promise = findPromise()", and then "if found then Promise.resolve() end".
+    fn is_optional(&self, object: At, index: At) -> bool {
+        let p = self.p;
+        let is_declared = |at: &At| p.name(*at) == p.name(object) && p.code(at - 1) == "," && p.code(at + 1) == "=";
+        let Some(at) = (1..index).find(is_declared) else { return false };
+        let answer = at - 2;
+        p.code(answer - 1) == "local"
+            && p.first_value(at + 2, p.size()).is_some_and(|value| p.code(value.last) == ")")
+            && (at..index)
+                .any(|ask| p.name(ask) == p.name(answer) && matches!(p.code(ask - 1), "if" | "elseif" | "not" | "and"))
     }
 
     /// "self.draw()" in a function of a class whose "function Screen:draw()" uses the object.
@@ -1182,8 +1228,12 @@ impl<'a> Checking<'_, 'a> {
         let (p, game) = (self.p, self.game.expect("only called with a game"));
         let (Some(own), Some(at)) = (p.itself(), p.return_at) else { return false };
         let of_module = |func: &&Func<'a>| func.method && func.owner == Some(p.code(at + 1));
-        let mut names = p.functions.iter().filter(of_module).filter_map(|func| func.name);
-        !game.is_required(own) && names.any(|name| !game.is_run(name)) && game.is_mentioned_twice(called)
+        let names: Vec<_> = p.functions.iter().filter(of_module).filter_map(|func| func.name).collect();
+        let is_run_here = || names.iter().all(|name| game.is_run(name)) && game.may_load(&p.aims);
+        // Tests of a class call its functions on what it made, also those that are gone.
+        let is_class = (2..p.size()).any(|index| p.code(index) == "__index" && p.code(index - 2) == p.code(at + 1));
+        let is_shared = || game.is_twice_of_self(called) || !is_class && game.is_mentioned_twice(called);
+        !names.is_empty() && !game.is_required(own) && is_shared() && !is_run_here()
     }
 
     fn report_nowhere(&mut self, index: At, owner: &str, meant: Option<&str>) {
@@ -1540,13 +1590,17 @@ fn asks_for_class(p: &Parsed, object: At) -> bool {
 /// Something of Roblox with this name. A module can stand in for an object, or for a library:
 /// local table = require(script.Table)
 pub(super) fn is_of_roblox(name: &str) -> bool {
+    names_of_roblox().contains(name)
+}
+
+fn names_of_roblox() -> &'static HashSet<&'static str> {
     // Hundreds of classes have members, and every call in a game asks for its name.
     static NAMES: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         let members = api().types.values().flat_map(|class| class.members.keys());
         let own = members.copied().chain(api().hidden.keys().copied());
         own.chain(api().libraries.values().flat_map(|members| members.keys().copied())).collect()
     });
-    NAMES.contains(name)
+    &NAMES
 }
 
 /// "BuildClient" can make "FailAsync" out of "Fail" and "Async".

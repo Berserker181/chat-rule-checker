@@ -415,6 +415,11 @@ impl<'t> Walk<'t> {
             self.asked(call, &mut all);
         }
         tells(expr, answer, &mut |subject, fact| {
+            // if type(PRICES[name]) ~= "number" then return end
+            if matches!(fact, Fact::Type(sort, true) if !matches!(sort, "nil" | "boolean")) {
+                add(&mut all, &self.proves(subject, true, state).unwrap_or_default());
+                return;
+            }
             let Some(key) = self.key(subject) else { return };
             let proof = match fact {
                 // Nil and false aren't texts.

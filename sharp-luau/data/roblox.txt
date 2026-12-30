@@ -818,7 +818,7 @@ D EnumItem ^Name=string ^Value=number ^EnumType=Enum :IsA=boolean
 D Enums :GetEnums
 D Faces .Top=boolean .Bottom=boolean .Left=boolean .Right=boolean .Back=boolean .Front=boolean
 D FloatCurveKey .Interpolation=Enum.KeyInterpolationMode .Time=number .Value=number .RightTangent=number .LeftTangent=number
-D Font .Family=Content .Weight=Enum.FontWeight .Style=Enum.FontStyle .Bold=boolean
+D Font .Family=string .Weight=Enum.FontWeight .Style=Enum.FontStyle .Bold=boolean
 D Instance
 D InstanceHandle :Get=Instance? :Wait=Instance?
 D NumberRange ^Min=number ^Max=number

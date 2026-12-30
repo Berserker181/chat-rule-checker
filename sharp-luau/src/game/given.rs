@@ -628,7 +628,7 @@ weigh!(Meant { maybe } is_certain);
 weigh!(Linked { result } print);
 weigh!(Result { mistakes, gift });
 weigh!(Offer { gift, needs, touches, reads, results, calls, selves, quiet, runs, writes, aliases } is_loader, is_asker, is_runner, is_wild);
-weigh!(Need { steps, at } base, is_certain);
+weigh!(Need { steps, at } base, is_certain, is_folder);
 weigh!(Gifts { fields, class } is_open, is_frozen, place, has_modules, has_readers, print);
 weigh!(Field { gift } place);
 weigh!(Snippet { source, known, own, lines, gives } script, print);

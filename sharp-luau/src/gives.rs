@@ -1358,7 +1358,7 @@ impl<'t> Look<'t> {
         if ways::is_nobody(&steps) {
             steps.clear();
         }
-        ways::add_need(&mut self.needs, Need { base, steps, is_certain, at: vec![at.start] })
+        ways::add_need(&mut self.needs, Need { base, steps, is_certain, is_folder: false, at: vec![at.start] })
     }
 
     /// The one name that this can be.
@@ -1717,6 +1717,8 @@ impl<'t> Make<'t> {
 
     fn value(&mut self, expr: &Expr) -> Gift {
         let value = match &expr.ungrouped().kind {
+            // "render = nil :: any" says that somebody else fills this in, also if nobody here does.
+            ExprKind::Nil if self.ast.casts.contains_key(&expr.ungrouped().span) => Value::ALL,
             ExprKind::Nil => Value::kinds(NIL),
             ExprKind::Bool(is) => Value::bool(*is),
             ExprKind::Number(number) => Value::number(*number),

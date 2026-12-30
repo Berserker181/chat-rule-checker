@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 
 use super::facts::{
     Asked, Back, Call, Checks, Dispatch, Does, End, File, Given, How, Id, Key, Listener, Pass, Reader, Record,
-    Requires, Store, Target, Which,
+    Requires, Store, Target, Which, Whose,
 };
 use super::learn::Learned;
 use super::links::{self, Def, Heard, Module, Typed};
@@ -26,7 +26,7 @@ pub trait Weigh {
 macro_rules! weighs_nothing {
     ($($kind:ty),*) => { $(impl Weigh for $kind { fn inside(&self, _: &mut Seen) -> usize { 0 } })* };
 }
-weighs_nothing!(&str, usize, isize, u8, u16, u32, u64, bool, Id, Target<'_>, Which, Reach);
+weighs_nothing!(&str, usize, isize, u8, u16, u32, u64, bool, Id, Target<'_>, Which, Whose, Reach);
 
 impl Weigh for String {
     fn inside(&self, _: &mut Seen) -> usize {
@@ -142,8 +142,8 @@ pub(super) use {weigh, weighs_nothing};
 weigh!(Call<'_> { key, options, strings } name, module, receiver, colon, own, root, guess, money, shift, line, any, argument, certain);
 weigh!(Checks<'_> { open } bits);
 weigh!(Asked<'_> { call } argument, is_result);
-weigh!(End<'_> { through, fields, proven } harm, param, need, line, keyed, maybe);
-weigh!(Pass<'_> { call, checks, through, fields, cleaned, proven } argument, param, harm, line, certain);
+weigh!(End<'_> { through, fields, proven } harm, param, need, line, keyed, maybe, to);
+weigh!(Pass<'_> { call, checks, through, fields, cleaned, proven, whose } argument, param, harm, line, certain);
 weigh!(Store<'_> { key, checks, through, fields, proven } key_param, param, harm, line, unsure);
 weigh!(Reader<'_> { through, does, proven } line);
 weigh!(Back<'_> { stored, parts } text, amount, done);
@@ -152,7 +152,7 @@ weigh!(Record<'_> { params, calls, once, ends, passes, stores, registers, weak_c
 weigh!(File<'_> { records, siblings, twins, requires, extends, cleans, listeners, readers }
     module, number, script, reduces, watches, whole, hears_players, limited, side, is_started, is_in_place);
 weigh!(Given<'_> { to, what });
-weigh!(Dispatch<'_> { names } any, limited, checked, field);
+weigh!(Dispatch<'_> { names, folders } any, limited, checked, field);
 impl Weigh for Typed<'_> {
     fn inside(&self, seen: &mut Seen) -> usize {
         if let Self::Of(_, name) = self {
@@ -171,7 +171,7 @@ impl Weigh for crate::sources::Given {
 
 weigh!(Def<'_> { params } method);
 weigh!(Heard<'_> { params, call });
-weigh!(links::Learned<'_> { module, patched, heard, mentioned, hears, wants } needs_more, loads_unknown, answers_all, lends);
+weigh!(links::Learned<'_> { module, patched, heard, mentioned, hears, wants, folders } needs_more, loads_unknown, answers_all, lends);
 weigh!(Learned<'_> { file, protected, handed, before, dispatch, links } closes);
 weigh!(Place { code, says } script, line);
 weigh!(Edit { text, old } start, end, line);

@@ -18,7 +18,7 @@ use crate::proofs::Proofs;
 use crate::remotes::Remotes;
 use crate::sources::Sources;
 use crate::types::{Meant, Thing, Types};
-use crate::ways::{self, Need, Ways};
+use crate::ways::{self, Base, Need, Ways};
 
 /// Why a call, a module or a value can't be followed any further. There are no other reasons: what isn't followed has
 /// one of these, so nobody has to guess what "unknown" means.
@@ -223,8 +223,12 @@ impl Picture {
         mentions.sort_unstable();
         mentions.dedup(); // "x += 1" reads and writes.
         budget::between();
-        let mut origins =
-            Origins { of: vec![Origin::Nothing; ast.locals.len()], calls: Vec::new(), makers: Vec::new() };
+        let mut origins = Origins {
+            of: vec![Origin::Nothing; ast.locals.len()],
+            calls: Vec::new(),
+            loops: Vec::new(),
+            makers: Vec::new(),
+        };
         {
             // Both visitors add to the same lists, one after the other.
             let shared = RefCell::new(&mut origins);
@@ -233,8 +237,8 @@ impl Picture {
                 .walk(&mut |stat| shared.borrow_mut().see_stat(stat), &mut |expr| shared.borrow_mut().see_expr(expr));
         }
         budget::between();
-        let Origins { of, calls, makers } = origins;
-        let (needs, ups) = needs(&calls, &of, flow);
+        let Origins { of, calls, loops, makers } = origins;
+        let (needs, ups) = needs(&calls, &of, &loops, flow);
         let value = |id: LocalId| if let Origin::Value(value) = of[id] { Some(value) } else { None };
         let remotes = Arc::new(Remotes::new(ast, flow, &value));
         budget::between();
@@ -273,21 +277,116 @@ impl Picture {
 }
 
 /// The modules that these calls require.
-fn needs<'t>(calls: &[&'t Call], of: &[Origin<'t>], flow: &Flow) -> (Vec<Need>, Vec<Need>) {
+fn needs<'t>(
+    calls: &[&'t Call],
+    of: &[Origin<'t>],
+    loops: &[(&'t [LocalId], &'t [Expr])],
+    flow: &Flow,
+) -> (Vec<Need>, Vec<Need>) {
     let value = |id: LocalId| if let Origin::Value(value) = of[id] { Some(value) } else { None };
     let ways = Ways { value: &value, name: &|expr| ways::name(expr, flow) };
     let (mut all, mut ups) = (Vec::new(), Vec::new());
+    let is_require = |expr: &Expr| matches!(&expr.kind, ExprKind::Global(name) if &**name == "require");
     for call in calls {
-        let is_require = matches!(&call.func.kind, ExprKind::Global(name) if &**name == "require");
-        let (true, Some(module)) = (is_require && call.method.is_none(), call.args.first()) else { continue };
         let mut steps = Vec::new();
+        // "pcall(require, module)" loads a module without a way that the rest could follow.
+        if let Some(handed) = call.args.iter().position(is_require) {
+            let base =
+                call.args.get(handed + 1).map_or(Base::Unknown, |module| folder_behind(module, &ways, &mut steps));
+            let at = vec![call.args[handed].span.start];
+            ways::add_need(&mut all, Need { base, steps, is_certain: true, is_folder: true, at });
+            continue;
+        }
+        let (true, Some(module)) = (is_require(&call.func) && call.method.is_none(), call.args.first()) else {
+            continue;
+        };
+        let at = vec![call.func.span.start];
+        if let Some(folder) = looped_over(module, loops) {
+            let base = folder.map_or(Base::Unknown, |folder| folder_of(folder, loops, &ways, &mut steps, 0));
+            ways::add_need(&mut all, Need { base, steps, is_certain: true, is_folder: true, at });
+            continue;
+        }
         let base = ways.to(module, &mut steps, 0);
+        if base == Base::Unknown && steps.is_empty() && !is_foreign(module) {
+            let base = folder_behind(module, &ways, &mut steps);
+            ways::add_need(&mut all, Need { base, steps, is_certain: true, is_folder: true, at });
+            continue;
+        }
         let list = if ways::is_nobody(&steps) { &mut ups } else { &mut all };
         if !steps.is_empty() {
-            ways::add_need(list, Need { base, steps, is_certain: true, at: vec![call.func.span.start] });
+            ways::add_need(list, Need { base, steps, is_certain: true, is_folder: false, at });
         }
     }
     (all, ups)
+}
+
+/// If this is what a loop is at, the list that it goes through. Nothing in there if nobody sees that list.
+fn looped_over<'t>(expr: &Expr, loops: &[(&'t [LocalId], &'t [Expr])]) -> Option<Option<&'t Expr>> {
+    let ExprKind::Local(id) = &expr.ungrouped().kind else { return None };
+    let (_, exprs) = loops.iter().find(|(vars, _)| vars.contains(id))?;
+    // for _, module in pairs(list) do, for _, module in next, list do
+    let is_step = |expr: &Expr| matches!(&expr.kind, ExprKind::Global(name) if &**name == "next");
+    let list = exprs.iter().find(|expr| !is_step(expr));
+    Some(list.and_then(|list| match &list.kind {
+        ExprKind::Call(call) if call.method.is_none() => match &call.func.kind {
+            ExprKind::Global(name) if matches!(&**name, "pairs" | "ipairs") => call.args.first(),
+            _ => None,
+        },
+        _ => Some(list),
+    }))
+}
+
+/// Whether this module can't be one of the game: `require(1234567)` and `require("@lune/fs")`.
+fn is_foreign(module: &Expr) -> bool {
+    matches!(module.ungrouped().kind, ExprKind::Number(_) | ExprKind::Str(_))
+}
+
+/// The way to the folder that has this module, for one whose own name nobody has to know: `script.Shops[name]` and
+/// `script.Shops:FindFirstChild(name)`.
+fn folder_behind<'t>(module: &'t Expr, ways: &Ways<'_, 't>, steps: &mut Vec<Arc<str>>) -> Base {
+    let folder = match &module.ungrouped().kind {
+        ExprKind::Index(folder, _) | ExprKind::Field(folder, ..) => folder,
+        ExprKind::Call(call) => match &call.method {
+            Some((name, _)) if matches!(&**name, "FindFirstChild" | "WaitForChild") => &call.func,
+            _ => return Base::Unknown,
+        },
+        ExprKind::Local(id) => match (ways.value)(*id).map(Expr::ungrouped) {
+            Some(value) if !matches!(value.kind, ExprKind::Local(_)) => return folder_behind(value, ways, steps),
+            _ => return Base::Unknown,
+        },
+        _ => return Base::Unknown,
+    };
+    ways.to(folder, steps, 0)
+}
+
+/// The way to the folder whose objects are in this list: `script.Shops:GetChildren()`.
+fn folder_of<'t>(
+    list: &'t Expr,
+    loops: &[(&'t [LocalId], &'t [Expr])],
+    ways: &Ways<'_, 't>,
+    steps: &mut Vec<Arc<str>>,
+    depth: u32,
+) -> Base {
+    let list = list.ungrouped();
+    if depth == NEAR {
+        return Base::Unknown;
+    }
+    if let ExprKind::Local(id) = &list.kind {
+        return (ways.value)(*id).map_or(Base::Unknown, |list| folder_of(list, loops, ways, steps, depth + 1));
+    }
+    let ExprKind::Call(call) = &list.kind else { return Base::Unknown };
+    if !matches!(call.method.as_ref(), Some((name, _)) if matches!(&**name, "GetChildren" | "GetDescendants")) {
+        return Base::Unknown;
+    }
+    // for _, folder in script.Shops:GetChildren() do for _, module in folder:GetChildren() do
+    if let Some(outer) = looped_over(&call.func, loops) {
+        return outer.map_or(Base::Unknown, |outer| folder_of(outer, loops, ways, steps, depth + 1));
+    }
+    let base = ways.to(&call.func, steps, 0);
+    if base == Base::Unknown {
+        steps.clear();
+    }
+    base
 }
 
 /// Whether a function always gives back nothing or something that it has just made.
@@ -340,6 +439,8 @@ enum Origin<'t> {
 struct Origins<'t> {
     of: Vec<Origin<'t>>,
     calls: Vec<&'t Call>,
+    /// The variables of each loop, and what it goes over.
+    loops: Vec<(&'t [LocalId], &'t [Expr])>,
     /// All functions. Those that make something are sought when all variables are known.
     makers: Vec<&'t Function>,
 }
@@ -389,7 +490,10 @@ impl<'t> Origins<'t> {
             }
             StatKind::Compound { target: Expr { kind: ExprKind::Local(id), .. }, .. } => self.add(*id, Origin::Running),
             StatKind::NumericFor { var, .. } => self.add(*var, Origin::Running),
-            StatKind::GenericFor { vars, .. } => vars.iter().for_each(|var| self.add(*var, Origin::Running)),
+            StatKind::GenericFor { vars, values, .. } => {
+                vars.iter().for_each(|var| self.add(*var, Origin::Running));
+                self.loops.push((vars, values));
+            }
             _ => {}
         }
     }
