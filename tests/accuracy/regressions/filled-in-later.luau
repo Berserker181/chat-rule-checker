@@ -32,3 +32,22 @@ require(game.ReplicatedStorage.Cleaner):Add(5)
 local findPromise = require(game.ReplicatedStorage.FindPromise)
 local hasPromise, Promise = findPromise()
 print(hasPromise, Promise.resolveNone(5)) --! failing-line: confirmed | nothing here has this function
+--@@ ServerScriptService.Walk (ModuleScript)
+return function(suite)
+	suite:Test("walks to the door", function(t)
+		t:setAttribute("Workspace.Door", "Reached", false) --! failing-line: fine | the same library has respawn
+		t:respawnFirst()
+	end)
+	suite:Test("opens the door", function(door)
+		door:setAttribute("Reached", false) --! failing-line: confirmed | nothing says that this isn't a part
+		door:WaitforChild("Prompt") --! failing-line: confirmed | and neither does another mistake
+	end)
+end
+--@@ ServerScriptService.Sums (ModuleScript)
+return function()
+	it("adds", function()
+		expect(1 + 1).to.equalTwo(2) --! failing-line: fine | who runs this gives it "it" and "expect"
+	end)
+	local sums = {}
+	print(sums.of(1).equalTwo(2)) --! failing-line: confirmed | this table is made here
+end

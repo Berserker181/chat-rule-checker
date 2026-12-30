@@ -70,6 +70,9 @@ regressions/fifth-look	unprotected-save	ServerScriptService.Repeats:18	store:Upd
 regressions/fifth-look	failing-line	ServerScriptService.Shown:3	print(getui())
 regressions/filled-in-later	failing-line	ServerScriptService.Board:3	print(Panel.is_shut())
 regressions/filled-in-later	failing-line	ServerScriptService.Plain:3	print(hasPromise, Promise.resolveNone(5))
+regressions/filled-in-later	failing-line	ServerScriptService.Walk:7	door:setAttribute("Reached", false)
+regressions/filled-in-later	failing-line	ServerScriptService.Walk:8	door:WaitforChild("Prompt")
+regressions/filled-in-later	failing-line	ServerScriptService.Sums:6	print(sums.of(1).equalTwo(2))
 regressions/five-kinds-of-loops	freezing-loop	ServerScriptService.Spinner:1	while true do
 regressions/five-kinds-of-loops	freezing-loop	ServerScriptService.WaitsElsewhere:1	while true do
 regressions/five-kinds-of-loops	freezing-loop	ServerScriptService.NeverChanges:4	repeat

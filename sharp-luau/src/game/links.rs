@@ -838,11 +838,19 @@ impl<'a> Checking<'_, 'a> {
             return;
         }
         let methods = of_every_object().filter(|(_, member)| member.is_method()).map(|(name, _)| *name);
-        let near = roblox::closest(called, methods.clone()).filter(|meant| is_misspelled(called, meant));
-        let Some(meant) = near.or_else(|| methods.filter(|meant| leaves_out_words(called, meant)).min()) else {
-            return;
+        let meant_by = |called: &str| {
+            let near = roblox::closest(called, methods.clone()).filter(|meant| is_misspelled(called, meant));
+            near.or_else(|| methods.clone().filter(|meant| leaves_out_words(called, meant)).min())
         };
-        if !game.is_given(called) {
+        let Some(meant) = meant_by(called) else { return };
+        // "t:setAttribute(path, true)" next to "t:respawn()" is a function of a library that isn't in the game.
+        let mut others = (1..=p.size())
+            .filter(|at| p.is_name(index - 2) && p.name(*at) == p.name(index - 2) && !p.is_part(*at))
+            .filter(|at| p.code(at + 1) == ":" && p.code(at + 3) == "(")
+            .map(|at| p.code(at + 2));
+        let is_near = |name: &str| roblox::closest(name, names_of_roblox().iter().copied()).is_some();
+        let is_of_library = |name: &str| !game.is_given(name) && !is_near(name) && meant_by(name).is_none();
+        if !game.is_given(called) && !others.any(is_of_library) {
             let why =
                 format!("Nothing has a function called \"{called}\", so this line stops the script with an error.");
             let todo = format!("Did you mean \"{meant}\"?");
@@ -945,7 +953,16 @@ impl<'a> Checking<'_, 'a> {
         if !is_field && !is_own() && comes_from_param() || is_of_self && self.is_of_framework(name) {
             return;
         }
-        if !is_field && self.is_optional(first, index) {
+        // "expect(sum).to.equal(5)" of a test library that isn't in the game. Another rule tells who has no "expect".
+        let root = p.name(first);
+        let is_global = p.is_name(first) && root.variable == 0 && !p.is_part(first) && !root.text.is_empty();
+        let is_known_root = || root.text == "self" || api().globals.contains_key(root.text);
+        let is_made_here = || {
+            p.assigned.contains(root)
+                || p.functions.iter().any(|func| func.owner.is_none() && func.name == Some(root.text))
+        };
+        let is_from_outside = is_global && !is_known_root() && !is_made_here();
+        if !is_field && (is_from_outside || self.is_optional(first, index)) {
             return;
         }
         // "local service = game:GetService("NewestService")" can have what the list doesn't know yet.
@@ -1427,13 +1444,17 @@ fn asks_for_class(p: &Parsed, object: At) -> bool {
 /// Something of Roblox with this name. A module can stand in for an object, or for a library:
 /// local table = require(script.Table)
 fn is_of_roblox(name: &str) -> bool {
+    names_of_roblox().contains(name)
+}
+
+fn names_of_roblox() -> &'static HashSet<&'static str> {
     // Hundreds of classes have members, and every call in a game asks for its name.
     static NAMES: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         let members = api().types.values().flat_map(|class| class.members.keys());
         let own = members.copied().chain(api().hidden.keys().copied());
         own.chain(api().libraries.values().flat_map(|members| members.keys().copied())).collect()
     });
-    NAMES.contains(name)
+    &NAMES
 }
 
 /// "BuildClient" can make "FailAsync" out of "Fail" and "Async".
