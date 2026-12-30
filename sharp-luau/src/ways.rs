@@ -32,7 +32,7 @@ pub struct Need {
     pub steps: Vec<Arc<str>>,
     /// It is Luau's own "require", and not a function of the script with that name.
     pub is_certain: bool,
-    /// It isn't a module but the folder of all that are required in a loop:
+    /// It isn't a module but the folder of all that are required in a loop, or of the one whose name nobody knows:
     /// for _, module in script.Shops:GetChildren() do require(module) end
     /// Without steps, nobody knows which folder that is.
     pub is_folder: bool,

@@ -318,8 +318,12 @@ impl<'a> Index<'a> {
     /// What each "require" of a script leads to.
     fn loads(&self, entry: &Entry<'a>) -> Vec<(u32, Load)> {
         let mut all = Vec::new();
-        for (need, is_up) in
-            entry.needs.iter().map(|need| (need, false)).chain(entry.ups.iter().map(|need| (need, true)))
+        for (need, is_up) in entry
+            .needs
+            .iter()
+            .filter(|need| !need.is_folder)
+            .map(|need| (need, false))
+            .chain(entry.ups.iter().map(|need| (need, true)))
         {
             for at in &need.at {
                 let load = match entry.aims.at(*at as usize).map(|target| target.which).filter(|_| !is_up) {
@@ -346,7 +350,7 @@ impl<'a> Index<'a> {
             source: entry.item.source.clone(),
             names: names.get(&entry.item.number).cloned().unwrap_or_default(),
             loads: self.loads(entry),
-            needs: entry.needs.iter().chain(&entry.ups).cloned().collect(),
+            needs: entry.needs.iter().filter(|need| !need.is_folder).chain(&entry.ups).cloned().collect(),
         }
     }
 
