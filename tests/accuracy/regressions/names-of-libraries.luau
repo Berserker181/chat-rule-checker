@@ -39,3 +39,24 @@ return CandleService
 --@@ ServerScriptService.Lanterns (Script)
 require(script.Parent.Services.LanternService):Prepare()
 require(script.Parent.Services.CandleService):Prepare()
+--@@ ReplicatedStorage.module (ModuleScript)
+return {
+	hello = function(name)
+		return "Hello " .. name
+	end,
+}
+--@@ ReplicatedStorage.Importer (ModuleScript)
+local Importer = {}
+function Importer.import(caller, module, ...)
+	for _, name in { ... } do
+		module = module:WaitForChild(name)
+	end
+	return require(module)
+end
+return Importer
+--@@ StarterPlayer.StarterPlayerScripts.View (LocalScript)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Importer = require(ReplicatedStorage:WaitForChild("Importer"))
+local View = Importer.import(script, ReplicatedStorage.Packages, "View")
+View.mount(View.createElement("Frame")) --! missing-function: fine | the module that is asked for, and not the one called "module"
+require(ReplicatedStorage.module).goodbye("you") --! failing-line: confirmed

@@ -156,6 +156,7 @@ regressions/names-of-libraries	failing-line	ServerScriptService.Rounds:9	print(p
 regressions/names-of-libraries	failing-line	ServerScriptService.Services.BeaconService:4	self:CountBeacons()
 regressions/names-of-libraries	failing-line	ServerScriptService.Services.LanternService:3	self:LightAllOfThem()
 regressions/names-of-libraries	failing-line	ServerScriptService.Services.CandleService:3	self:LightAllOfThem()
+regressions/names-of-libraries	failing-line	StarterPlayer.StarterPlayerScripts.View:5	require(ReplicatedStorage.module).goodbye("you")
 regressions/names-of-your-own	invoke-client	ReplicatedStorage.Bridge:7	return self.remote:InvokeClient(player, ...)
 regressions/names-of-your-own	may-2027	ServerScriptService.Talk:7	player.Chatted:Connect(print)
 regressions/names-of-your-own	client-kick	ServerScriptService.Bans:9	Players:BanAsync({ UserIds = { id }, Duration = 60, DisplayReason = "Speed", PrivateReason...

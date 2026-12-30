@@ -1380,9 +1380,15 @@ impl<'a> Parsed<'a> {
         let target = match self.aims.at(start) {
             Some(aim) if aim.which == Which::Nowhere => name.map(|name| Target::of(name, Which::Nowhere)),
             Some(aim) => Some(aim),
+            // function load(module) return require(module) end
+            None if last == index + 2 && self.is_param(self.name(last)) => None,
             None => name.map(Target::by_name),
         };
         (target, last)
+    }
+
+    fn is_param(&self, name: Name) -> bool {
+        self.functions.iter().any(|func| func.has_param(name).is_some())
     }
 
     fn find_require(&mut self, index: At, file: &mut File<'a>) {
