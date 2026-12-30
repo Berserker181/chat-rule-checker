@@ -2,7 +2,7 @@
 
 The version is in the plugin under **Help > Copy details for help**. Everything before 2.1.0 called itself 2.0.
 
-## Next version
+## 2.4.0-dev (next version, not released yet)
 
 - **Four checks now only say "Maybe":** player text without a filter, scrambled code, functions that don't exist, and "." mixed up with ":". In public projects they were wrong more often than right. They are counted apart: "3 problems, 2 maybe".
 - **Finds more:** fields and functions that nothing in the whole game ever gives, as in `self._changed:Disconnect()` and `graph:GetNodes()`, a module that calls a function it doesn't have itself, and `self.draw()` where `draw` needs the object.
