@@ -3383,3 +3383,66 @@ for _, module in game.ServerScriptService:GetChildren() do
 	end
 end
 return all
+=== a remote that a function makes later: without it the line fails too
+Main:4
+--- Main
+local remote = nil
+game.Players.PlayerAdded:Connect(function(player)
+	local name = player.Name
+	remote:FireClient(name, 1)
+end)
+local function start()
+	remote = Instance.new("RemoteEvent")
+end
+start()
+=== the same if it can be a table with this function too
+nothing
+--- Main
+local remote = nil
+game.Players.PlayerAdded:Connect(function(player)
+	local name = player.Name
+	remote:FireClient(name, 1)
+end)
+local function start(isTest)
+	remote = if isTest then { FireClient = print } else Instance.new("RemoteEvent")
+end
+start(game.PlaceId == 0)
+=== the same if the line can do with nil
+nothing
+--- Main
+local remote = nil
+game.Players.PlayerAdded:Connect(function(player)
+	player:SetAttribute("Remote", remote)
+	print(remote == nil, remote and remote.Name)
+	if remote then
+		remote:FireClient(player, 1)
+	end
+end)
+local function start()
+	remote = Instance.new("RemoteEvent")
+end
+start()
+=== a field that no object of Roblox can have, of something that is only there sometimes
+Main:6
+--- Main
+local guest = nil
+local function make()
+	guest = Instance.new("Model")
+end
+local function mark(bar)
+	guest._bar = bar
+end
+game.Players.PlayerAdded:Connect(mark)
+make()
+=== what a field of such an object has
+Main:6
+--- Main
+local human = nil
+local function find()
+	human = workspace:FindFirstChildWhichIsA("Humanoid", true)
+end
+local function sit()
+	human.RootPart:_sitDown()
+end
+game.Players.PlayerAdded:Connect(sit)
+find()

@@ -199,14 +199,31 @@ impl Linter<'_> {
         }
     }
 
+    /// The type of a value that something is taken from. If it can be nil too, the line fails either way.
+    pub(super) fn infer_owner(&self, expr: &Expr) -> Type {
+        match (self.infer(expr), self.flow.value(expr)) {
+            (Type::Unknown, Some(value))
+                if value.can(OTHER) && value.is(OTHER | NIL) && self.declared(expr).is_none() =>
+            {
+                match &value.what {
+                    What::Object(class, is_exact) => self.class_of(class, *is_exact),
+                    _ => Type::Unknown,
+                }
+            }
+            (ty, _) => ty,
+        }
+    }
+
+    fn class_of(&self, class: &str, is_exact: bool) -> Type {
+        let known = self.api.types.get_key_value(class);
+        known.map_or(Type::Unknown, |(class, _)| Type::Object(class, is_exact))
+    }
+
     /// What a variable or a field is at this place, after all that happened before.
     fn type_here(&self, expr: &Expr) -> Type {
         let Some(value) = self.flow.value(expr) else { return Type::Unknown };
         match &value.what {
-            What::Object(class, is_exact) if value.is(OTHER) => {
-                let known = self.api.types.get_key_value(&**class);
-                known.map_or(Type::Unknown, |(class, _)| Type::Object(class, *is_exact))
-            }
+            What::Object(class, is_exact) if value.is(OTHER) => self.class_of(class, *is_exact),
             _ if value.is(NILS) => Type::Nil,
             _ if value.is(TRUE | FALSE) => Type::Bool,
             _ if value.is(NUMBER) => Type::Number,
@@ -242,7 +259,7 @@ impl Linter<'_> {
             }
             _ => {}
         }
-        let Type::Object(ty, _) = self.infer(object) else { return Type::Unknown };
+        let Type::Object(ty, _) = self.infer_owner(object) else { return Type::Unknown };
         match self.api.member(ty, name) {
             Some(member) if member.is_method() => Type::Unknown,
             Some(member) => member.result.map_or(Type::Unknown, |result| self.object(result)),
@@ -259,7 +276,7 @@ impl Linter<'_> {
     fn items(&self, list: &Expr) -> Type {
         let ExprKind::Call(call) = &list.ungrouped().kind else { return Type::Unknown };
         let Some((method, _)) = &call.method else { return Type::Unknown };
-        let Type::Object(ty, _) = self.infer(&call.func) else { return Type::Unknown };
+        let Type::Object(ty, _) = self.infer_owner(&call.func) else { return Type::Unknown };
         let result = self.api.member(ty, method).filter(|member| member.is_method()).and_then(|member| member.result);
         let item = result.and_then(|list| list.strip_prefix('{')?.strip_suffix('}'));
         item.map_or(Type::Unknown, |item| self.object(item))
@@ -329,7 +346,7 @@ impl Linter<'_> {
             _ => None,
         };
         if let Some((method, _)) = &call.method {
-            let receiver = self.infer(&call.func);
+            let receiver = self.infer_owner(&call.func);
             let Type::Object(ty, _) = receiver else {
                 // "workspace.Doors" is something in the workspace, whatever it is.
                 if matches!(&**method, "GetChildren" | "GetDescendants") && self.is_inside(&call.func) {

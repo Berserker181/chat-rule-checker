@@ -3540,7 +3540,7 @@ impl<'t, 'p> Walk<'t, 'p> {
             },
             _ if object.is_none() => Value::NONE,
             _ => match (&object.what, key) {
-                (What::Object(class, _), Some(Key::Text(name))) if object.is(OTHER) => {
+                (What::Object(class, _), Some(Key::Text(name))) if object.can(OTHER) && object.is(OTHER | NIL) => {
                     std::str::from_utf8(&name).map_or(Value::ALL, |name| member_of(class, name))
                 }
                 _ => Value::ALL,
@@ -3604,15 +3604,16 @@ impl<'t, 'p> Walk<'t, 'p> {
             (ExprKind::Global(_), Some((method, _))) if &**method == "GetService" => {
                 named(call.args.first()).filter(|_| self.is_builtin(&call.func, "game")).map_or(Value::ALL, Value::new)
             }
-            (_, Some((method, _))) => match object {
+            // Without the object the call fails, and nothing comes after it.
+            (_, Some((method, _))) => match object.filter(|object| object.can(OTHER) && object.is(OTHER | NIL)) {
                 // The name says of which class it is. One that isn't on the list is newer than the list.
-                Some(Value { what: What::Object(..), kinds: OTHER, .. })
+                Some(Value { what: What::Object(..), .. })
                     if matches!(call.args.first().map(|arg| &arg.kind), Some(ExprKind::Str(name)) if !is_class(name))
                         && NAMES_CLASS.contains(&&**method) =>
                 {
                     Value::ALL
                 }
-                Some(Value { what: What::Object(class, _), kinds: OTHER, .. }) => result_of(&class, method),
+                Some(Value { what: What::Object(class, _), .. }) => result_of(&class, method),
                 _ => Value::ALL,
             },
             (ExprKind::Global(name), None) if !self.acts.replaced.contains(&**name) => {

@@ -35,7 +35,7 @@ pub(super) enum Signature<'a> {
 
 impl<'a> Linter<'a> {
     /// What the written types say about a value. Only in the second look.
-    fn declared(&self, expr: &Expr) -> Option<Meant<'a>> {
+    pub(super) fn declared(&self, expr: &Expr) -> Option<Meant<'a>> {
         if let Some(note) = self.ast.casts.get(&expr.span) {
             return Some(note.into());
         }

@@ -255,7 +255,7 @@ impl Linter<'_> {
     /// Reports indexing a value that has no members.
     fn indexed(&mut self, object: &Expr, member: Option<&str>) -> Type {
         self.leans_on.set(None);
-        let ty = self.infer(object);
+        let ty = self.infer_owner(object);
         if matches!(ty, Type::Nil | Type::Bool | Type::Number | Type::Function) {
             let name = member.map_or("a member".into(), |name| format!("'{name}'"));
             let what = match &object.kind {
@@ -398,7 +398,7 @@ impl Linter<'_> {
         }
         let ExprKind::Field(object, name, _) = &target.kind else { return };
         self.declared_field_value(object, name, value);
-        let Type::Object(owner, _) = self.infer(object) else { return };
+        let Type::Object(owner, _) = self.infer_owner(object) else { return };
         let (Some(member), given) = (self.api.member(owner, name), self.infer(value)) else { return };
         let is_fixed = |ty: &str| FIXED.contains(&ty) || ty == "Font";
         let is_class = |ty: &str| self.api.types.get(ty).is_some_and(|ty| ty.is_class);
@@ -477,7 +477,7 @@ impl Linter<'_> {
         if args.first().is_some_and(|first| same(first, object)) {
             return;
         }
-        match self.infer(object) {
+        match self.infer_owner(object) {
             Type::Object(ty, _) => {
                 // "Player.Move(player, direction)" gives the object itself.
                 let gives_object = args.first().is_some_and(|first| match self.infer(first) {
