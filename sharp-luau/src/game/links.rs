@@ -1218,6 +1218,18 @@ impl<'a> Checking<'_, 'a> {
     fn check_gives_nothing(&mut self) {
         let (p, own) = (self.p, self.file.script as FileId);
         let (Some(game), Some(_)) = (self.game, p.module) else { return };
+        if self.file.is_started {
+            if game.is_wanted(own) {
+                let why = "This is no ModuleScript, so each script that requires it stops with an error.";
+                let todo = "Make it a ModuleScript that gives something back, or don't require it.";
+                self.report(Problem {
+                    why: Some(why.into()),
+                    todo: Some(todo.into()),
+                    ..Problem::new("failing-line", 1)
+                });
+            }
+            return;
+        }
         let gives =
             |at: At| p.token(at + 1).is_some() && !matches!(p.code(at + 1), ";" | "end" | "else" | "elseif" | "until");
         // "export function open() end" gives something as well.
@@ -1228,7 +1240,7 @@ impl<'a> Checking<'_, 'a> {
             Some(gives) => !gives && !returns.any(|gives| gives),
             None => !p.flow.functions.is_empty() && p.flow.ends_by_itself(0),
         };
-        if self.file.is_started || !ends || (1..=p.size()).any(exports) || !game.is_wanted(own) {
+        if !ends || (1..=p.size()).any(exports) || !game.is_wanted(own) {
             return;
         }
         let line = p.line(p.size()).max(1);

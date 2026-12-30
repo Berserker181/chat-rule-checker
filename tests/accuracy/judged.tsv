@@ -178,7 +178,10 @@ calama-tycoon	failing-line	src.client:323
 calama-tycoon	failing-line	src.client:58
 calama-tycoon	failing-line	src.server.TerrainGen:10
 calama-tycoon	failing-line	src.server.TerrainGen:43
+calama-tycoon	failing-line	src.server.TerrainGen:73
+calama-tycoon	failing-line	src.server.TycoonManager:298
 calama-tycoon	failing-line	src.server.TycoonSetup:267
+calama-tycoon	failing-line	src.server.TycoonSetup:271
 cat-cafe-rng	failing-line	src.visual.CatModels:1038
 cat-cafe-rng	failing-line	src.visual.CatModels:1066
 cat-cafe-rng	failing-line	src.visual.CatModels:1092
@@ -192,6 +195,7 @@ cat-cafe-rng	failing-line	src.visual.CatModels:2324
 cat-cafe-rng	failing-line	src.visual.CatModels:884
 cat-cafe-rng	failing-line	src.visual.CatModels:907
 cat-cafe-rng	failing-line	src.visual.CatModels:910
+cat-cafe-rng	failing-line	tests.run:102
 cat-cafe-rng	hidden-code	src.server.MapKit:95
 cmdr	may-2027	Cmdr.BuiltInCommands.Utility.bind:86
 game-studio-tycoon	unfiltered-text	src.server.Services.DevelopmentService:102
@@ -713,6 +717,7 @@ vesteria	failing-line	src.ServerScriptService.contents.manager_orb:121
 vesteria	failing-line	src.ServerScriptService.contents.manager_orb:133
 vesteria	failing-line	src.ServerScriptService.contents.manager_orb:138
 vesteria	failing-line	src.StarterGui.dialogue:588
+vesteria	failing-line	src.StarterGui.inventory:700
 vesteria	failing-line	src.StarterPlayer.StarterPlayerScripts.contents.coreRenderServices.bow_manager:112
 vesteria	failing-line	src.StarterPlayer.StarterPlayerScripts.contents.coreRenderServices.bow_manager:113
 vesteria	failing-line	src.StarterPlayer.StarterPlayerScripts.contents.coreRenderServices.bow_manager:266

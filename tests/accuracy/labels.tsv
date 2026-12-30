@@ -199,3 +199,8 @@ inflate-every-second	ignored-load-error	*	right		after a failed load the player 
 ability-codex	failing-line	src.shared.packages.roact-spring.Signal:117	right		"function Signal()" put a function into Signal, and that can not get a metatable
 rented	failing-line	arc.Game.Workspace.Modules.Values:66	right		Values has FetchRel and no FetchGet, nor has any other script
 jojo-stand-legacy	failing-line	src.server.BasicCombat.StandModules.StickyFingers.AbilityRegistry:83	right		ZipperPull(standModel) reads standModel.Parent at once, and gets nothing here
+calama-tycoon	failing-line	src.server.TerrainGen:73	right		init requires it, and it gives nothing back
+calama-tycoon	failing-line	src.server.TycoonManager:298	right		init requires it, and it gives nothing back
+calama-tycoon	failing-line	src.server.TycoonSetup:271	right		init requires it, and it gives nothing back
+cat-cafe-rng	failing-line	tests.run:102	right		tests/long requires it, and it gives nothing back
+vesteria	failing-line	src.StarterGui.inventory:700	right		nothing sets unspentAbilityPoints

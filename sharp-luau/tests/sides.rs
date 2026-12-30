@@ -43,6 +43,31 @@ fn a_player_can_not_do_what_the_server_does() {
     assert!(lines("Script", "ServerScriptService.Shop", FOR_SERVER).is_empty());
 }
 
+#[test]
+fn only_a_module_can_be_required() {
+    let main = "require(script.Shop)\nrequire(script.Items)";
+    let runs = |class| Runs::new(class, None, None, Some("ServerScriptService"));
+    let script = |path, class, source| Script { name: Some(path), path: Some(path), source, runs: runs(class) };
+    let game = |class| {
+        let all = [
+            Script { name: Some("Main"), ..script("ServerScriptService.Main", "Script", main) },
+            Script { name: Some("Shop"), ..script("ServerScriptService.Main.Shop", class, "print(1)\nreturn {}") },
+            Script { name: Some("Items"), ..script("ServerScriptService.Main.Items", "ModuleScript", "return {}") },
+        ];
+        check(&all, &[]).iter().map(|one| (one.place.script, one.place.line, one.rule.name)).collect::<Vec<_>>()
+    };
+    assert_eq!(game("Script"), [(1, 1, "failing-line")]);
+    assert!(game("ModuleScript").is_empty());
+}
+
+/// "script" can be a variable, and then a script that requires it doesn't require itself.
+#[test]
+fn another_script_with_the_name_script() {
+    let main = "local script = game.ReplicatedStorage.Kit\nrequire(script)";
+    assert!(lines("LocalScript", "StarterGui.Main", main).is_empty());
+    assert_eq!(lines("LocalScript", "StarterGui.Main", "require(script)"), [1]);
+}
+
 /// A loader can bring these to the other side first.
 #[test]
 fn what_may_be_moved_first_is_no_mistake() {

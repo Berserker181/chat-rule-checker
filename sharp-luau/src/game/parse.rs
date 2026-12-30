@@ -1376,7 +1376,8 @@ impl<'a> Parsed<'a> {
     /// The module that "require(...)" at `index` loads, and where its argument ends.
     pub fn required_at(&self, index: At) -> (Option<Target<'a>>, At) {
         let last = self.end_of(index + 1) - 1;
-        if last == index + 2 && self.code(last) == "script" {
+        // local script = game.ReplicatedStorage.Kit
+        if last == index + 2 && self.code(last) == "script" && self.name(last).variable == 0 {
             return (self.itself(), last);
         }
         let name = match self.text(last) {
