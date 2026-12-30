@@ -15,6 +15,29 @@ const USES: usize = 2000;
 /// What is in larger tables isn't looked at.
 const MANY: usize = 250;
 
+/// How far a table was followed.
+struct Followed<T> {
+    /// How many uses may still be looked at.
+    left: usize,
+    /// Which variables, or results of functions (`true`), are being looked at with what. Following them once more, as
+    /// after `a = b` and `b = a`, tells nothing new.
+    open: Vec<(LocalId, bool, T)>,
+}
+
+impl<T: PartialEq> Followed<T> {
+    fn new() -> Self {
+        Self { left: USES, open: Vec::new() }
+    }
+    fn enter(&mut self, id: LocalId, is_result: bool, what: T) -> bool {
+        let next = (id, is_result, what);
+        let is_new = !self.open.contains(&next);
+        if is_new {
+            self.open.push(next);
+        }
+        is_new
+    }
+}
+
 /// `make(5)` with a function in a variable, or `make(5)()`.
 pub fn is_own_call(call: &Call) -> bool {
     call.method.is_none() && matches!(call.func.kind, ExprKind::Local(_) | ExprKind::Call(_))
@@ -1140,21 +1163,28 @@ impl<'t> Acts<'t> {
             return None;
         }
         let mut tree = Tree::new(table);
-        let mut left = USES;
+        let mut left = Followed::new();
         for (_, names, how, goes) in of_variable(&self.paths, id) {
             self.use_it(&mut tree, names, *how, *goes, &mut left);
         }
         tree.shape(value)
     }
 
-    /// Follows who else gets this table, or a part of it. `left` is how many uses may still be looked at.
-    fn use_it(&self, tree: &mut Tree<'t>, names: &[Option<Key>], how: Use, goes: Goes, left: &mut usize) {
+    /// Follows who else gets this table, or a part of it.
+    fn use_it(
+        &self,
+        tree: &mut Tree<'t>,
+        names: &[Option<Key>],
+        how: Use,
+        goes: Goes,
+        left: &mut Followed<*const Tree<'t>>,
+    ) {
         let Tree::Table(fields, is_whole) = tree else { return };
-        if *left == 0 {
+        if left.left == 0 {
             *tree = Tree::Open(true);
             return;
         }
-        *left -= 1;
+        left.left -= 1;
         match (names, how) {
             ([], Use::Looked) if matches!(goes, Goes::Copy) => {
                 fields.iter_mut().for_each(|(_, one)| self.use_it(one, &[], Use::Leaks, Goes::Anywhere, left));
@@ -1178,11 +1208,13 @@ impl<'t> Acts<'t> {
                     }
                 }
                 Goes::Result(function) => match self.names.get(&function) {
-                    Some(id) => {
+                    Some(id) if left.enter(*id, true, tree) => {
                         for (_, names, how, goes) in of_variable(&self.results, *id) {
                             self.use_it(tree, names, *how, *goes, left);
                         }
+                        left.open.pop();
                     }
+                    Some(_) => {}
                     None => *tree = Tree::Open(true),
                 },
                 _ => *tree = Tree::Open(true),
@@ -1212,24 +1244,25 @@ impl<'t> Acts<'t> {
         if let Some(is) = self.alone.borrow().get(&param) {
             return *is;
         }
-        let is = !self.is_strange && !self.can_get_inside(param, 0, &mut USES.clone());
+        let is = !self.is_strange && !self.can_get_inside(param, 0, &mut Followed::new());
         self.alone.borrow_mut().insert(param, is);
         is
     }
 
     /// `depth` says how far inside of the table the values of this variable are: 0 is the table itself.
-    fn can_get_inside(&self, id: LocalId, depth: usize, left: &mut usize) -> bool {
+    fn can_get_inside(&self, id: LocalId, depth: usize, left: &mut Followed<usize>) -> bool {
         if !self.holds[id] || self.ast.locals[id].is_exported {
             return true;
         }
-        of_variable(&self.paths, id).any(|path| self.is_inside(path, depth, left))
+        left.enter(id, false, depth.min(2))
+            && of_variable(&self.paths, id).any(|path| self.is_inside(path, depth, left))
     }
 
-    fn is_inside(&self, (_, names, how, goes): &Path, depth: usize, left: &mut usize) -> bool {
-        if *left == 0 {
+    fn is_inside(&self, (_, names, how, goes): &Path, depth: usize, left: &mut Followed<usize>) -> bool {
+        if left.left == 0 {
             return true;
         }
-        *left -= 1;
+        left.left -= 1;
         let depth = depth + names.len();
         match (how, goes) {
             (Use::Looked, Goes::Copy) => true,
@@ -1241,23 +1274,24 @@ impl<'t> Acts<'t> {
                 let param = self.callee[*id].and_then(|function| self.params[function].get(*place));
                 param.is_none_or(|param| self.can_get_inside(*param, depth, left))
             }
-            (Use::Kept | Use::Leaks, Goes::Result(function)) => self
-                .names
-                .get(function)
-                .is_none_or(|id| of_variable(&self.results, *id).any(|path| self.is_inside(path, depth, left))),
+            (Use::Kept | Use::Leaks, Goes::Result(function)) => self.names.get(function).is_none_or(|id| {
+                left.enter(*id, true, depth.min(2))
+                    && of_variable(&self.results, *id).any(|path| self.is_inside(path, depth, left))
+            }),
             _ => true,
         }
     }
 
     /// Another variable has this table too.
-    fn give_to(&self, tree: &mut Tree<'t>, id: LocalId, left: &mut usize) {
+    fn give_to(&self, tree: &mut Tree<'t>, id: LocalId, left: &mut Followed<*const Tree<'t>>) {
         if !self.holds[id] || self.ast.locals[id].is_exported {
             // Nobody wrote down what happens to it.
             *tree = Tree::Open(true);
-            return;
-        }
-        for (_, names, how, goes) in of_variable(&self.paths, id) {
-            self.use_it(tree, names, *how, *goes, left);
+        } else if left.enter(id, false, tree) {
+            for (_, names, how, goes) in of_variable(&self.paths, id) {
+                self.use_it(tree, names, *how, *goes, left);
+            }
+            left.open.pop();
         }
     }
 }

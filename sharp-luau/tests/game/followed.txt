@@ -1,5 +1,3 @@
-Small games, each with the lines that stop a script. The first line of a case is its name, the second one has the lines.
-What official Luau says about the ones with one script was written down first.
 === a result that depends on the argument
 Main:10
 --- Main
@@ -3446,3 +3444,24 @@ local function sit()
 end
 game.Players.PlayerAdded:Connect(sit)
 find()
+=== a table that goes round in circles
+Main:7
+--- Main
+local all = { door = 5 }
+local function swap(list)
+	local other = list
+	list = other
+	return other
+end
+print(swap(all), all.door:open())
+=== a table that goes round in circles and changes on the way
+nothing
+--- Main
+local all = { door = 5 }
+local function swap(list)
+	local other = list
+	list = other
+	other.door = { open = print }
+	return other
+end
+print(swap(all), all.door:open())
