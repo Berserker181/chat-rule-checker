@@ -389,7 +389,9 @@ pub fn learn<'a>(p: &Parsed<'a>, mut file: File<'a>) -> Learned<'a> {
     // Lines that use a DataStore without catching errors on the spot.
     if mentions("GetDataStore") || mentions("GetOrderedDataStore") {
         for index in 1..=p.size() {
-            if is_store_call(p.code(index)) && p.code(index - 1) == ":" && p.code(index + 1) == "(" {
+            let is_call = p.code(index - 1) == ":" && p.code(index + 1) == "(";
+            // "function store:SetAsync(key, value)" makes such a function, and calls none.
+            if is_store_call(p.code(index)) && is_call && p.code(p.chain_start(index) - 1) != "function" {
                 let inner = p.around(index).next();
                 if let Some(number) = inner.filter(|number| p.functions[*number].name.is_some()) {
                     file.records[number].raw_line = Some(p.line(index));

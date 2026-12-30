@@ -67,3 +67,22 @@ end)
 game:BindToClose(function()
 	task.wait(2)
 end)
+--@@ ServerScriptService.MockStores (ModuleScript)
+local MockStores = {}
+function MockStores.GetDataStore(_, name)
+	local store, data = {}, {}
+	function store:SetAsync(key, value)
+		data[key] = value
+	end
+	function store:GetAsync(key)
+		return data[key]
+	end
+	return store
+end
+return MockStores
+--@@ ServerScriptService.Notes (Script)
+local MockStores = require(script.Parent.MockStores)
+local notes = MockStores.GetDataStore(MockStores, "Notes") --! unprotected-save: fine | this makes a store, and saves nothing
+print(notes:GetAsync("one"))
+local made, more = pcall(MockStores.GetDataStore, MockStores, "More")
+print(made and more)
