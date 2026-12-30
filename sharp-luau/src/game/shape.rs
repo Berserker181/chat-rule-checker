@@ -176,6 +176,7 @@ pub fn head(file: &File) -> u64 {
         hears_players: _, // Only the script itself uses it, and where it runs.
         limited,
         side: _,
+        is_started: _,
     } = file;
     print(&(module, requires, reduces, watches, limited))
 }
@@ -207,6 +208,17 @@ pub fn by_name<'m, 'a, V>(all: &'m Map<&'a str, V>) -> Vec<(&'m &'a str, &'m V)>
 
 /// The functions that a module gives to others.
 pub fn module(module: &Module) -> u64 {
-    let Module { open, defs, loads: _, is, holds, makes, extends, types, objects, things } = module;
-    print(&(open, by_name(defs), is, by_name(holds), by_name(makes), extends, types, objects, things))
+    let Module { open, defs, loads: _, is, holds, makes, extends, types, objects, things, of_objects } = module;
+    print(&(
+        open,
+        by_name(defs),
+        is,
+        by_name(holds),
+        by_name(makes),
+        extends,
+        types,
+        objects,
+        things,
+        by_name(of_objects),
+    ))
 }

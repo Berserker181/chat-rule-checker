@@ -472,7 +472,7 @@ const INIT: [&str; 8] = [
 ];
 
 /// A module that gives something, and nobody knows what.
-const UNKNOWN: &str = "return game:GetService(\"HttpService\"):JSONDecode(...)";
+pub(super) const UNKNOWN: &str = "return game:GetService(\"HttpService\"):JSONDecode(...)";
 
 /// What the plugin can't send as text is left out there too.
 fn clean(name: &str) -> String {

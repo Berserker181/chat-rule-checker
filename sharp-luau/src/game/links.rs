@@ -76,6 +76,8 @@ pub struct Module<'a> {
     pub objects: Option<Vec<&'a str>>,
     /// The data stores and the player that it gives.
     pub things: Vec<Given>,
+    /// If it's a class: its methods that need what only its objects have, and what that is.
+    pub of_objects: Map<&'a str, &'a str>,
 }
 
 /// Who listens to a remote.
@@ -104,6 +106,8 @@ pub struct Learned<'a> {
     pub answers_all: bool,
     /// It changes which names another function knows.
     pub lends: bool,
+    /// The modules that it can't go on without: "require(Shop)", but not in a function that "pcall" runs.
+    pub wants: Vec<Target<'a>>,
 }
 
 /// The names inside "{ start = f, stop = g }".
@@ -232,6 +236,9 @@ fn describe<'a>(p: &Parsed<'a>, file: &File<'a>) -> Module<'a> {
     info.open |= is_strange;
     if !is_strange && info.extends.len() <= 1 {
         info.objects = objects_of(p, name, &info.extends);
+    }
+    if !info.open {
+        info.of_objects = super::class_itself::given_as_class(p, at + 1);
     }
     info
 }
@@ -408,11 +415,71 @@ fn mention_at(p: &Parsed, index: At) -> u8 {
 }
 
 /// Does a line use what is in this part of something, so that it fails if nothing is there? "self.routes[name]"
-fn is_needed_part(p: &Parsed, index: At) -> bool {
-    p.is_name(index)
-        && p.code(index - 1) == "."
-        && matches!(p.code(index + 1), "." | ":" | "[")
-        && p.code(p.path_start(index).wrapping_sub(1)) != "function"
+pub(super) fn is_needed_part(p: &Parsed, index: At) -> bool {
+    if !p.is_name(index) || p.code(index - 1) != "." {
+        return false;
+    }
+    match p.code(index + 1) {
+        "." | ":" | "[" => p.code(p.path_start(index).wrapping_sub(1)) != "function",
+        _ => is_worked_with(p, index),
+    }
+}
+
+/// "self.ammo -= 1" and the first part of "self.ammo = self.ammo - 1"
+fn is_only_changed(p: &Parsed, index: At) -> bool {
+    match p.code(index + 1) {
+        "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "^=" | "..=" => true,
+        "=" => {
+            let start = p.chain_start(index);
+            let size = index - start + 1;
+            let is_sum = matches!(p.code(index + 2 + size), "+" | "-" | "*" | "/" | "//" | "%" | "^" | "..");
+            is_sum && p.code(start - 1) != "," && (0..size).all(|at| p.code(start + at) == p.code(index + 2 + at))
+        }
+        _ => false,
+    }
+}
+
+/// Does a line count, join, compare or go through what is in this part of something? "self.ammo - 1", "#self.items",
+/// "pairs(self.items)", and also "self.ammo = self.ammo - 1" and "self.ammo -= 1", which only change what is there.
+fn is_worked_with(p: &Parsed, index: At) -> bool {
+    let is_sum = |code: &str| matches!(code, "+" | "-" | "*" | "/" | "//" | "%" | "^" | "..");
+    let is_size = |code: &str| matches!(code, "<" | "<=" | ">" | ">=");
+    let after = p.code(index + 1);
+    if is_only_changed(p, index) || is_sum(after) {
+        return true;
+    }
+    if matches!(after, "(" | "{" | "::" | "=") || p.text(index + 1).is_some() {
+        return false;
+    }
+    let start = p.path_start(index);
+    let before = p.code(start - 1);
+    // "local list: Signal.Signal<string>" is about types.
+    let is_type = || {
+        (1..=start).rev().take_while(|at| p.line(*at) == p.line(start)).any(|at| {
+            p.code(at) == "type"
+                || p.code(at) == "->"
+                || p.code(at) == "::"
+                || p.code(at) == ":" && p.code(at + 2) != "("
+        })
+    };
+    if is_size(after) || is_size(before) {
+        return !is_type();
+    }
+    if is_sum(before) || before == "#" {
+        return true;
+    }
+    // "for _, item in self.items do"
+    if before == "in" {
+        return after == "do";
+    }
+    before == "(" && matches!(after, ")" | ",") && {
+        let is_whole = !p.is_part(start - 2);
+        let of_library = p.code(start - 3) == "." && !p.is_part(start - 4);
+        is_whole && matches!(p.code(start - 2), "pairs" | "ipairs" | "next")
+            || of_library
+                && matches!(p.code(start - 4), "table" | "math" | "string")
+                && !matches!(p.code(start - 2), "pack" | "create")
+    }
 }
 
 /// Where the names of new objects stand that a function of a module gets, which can listen to them:
@@ -479,6 +546,19 @@ fn loads_unknown(p: &Parsed, index: At) -> bool {
     }
 }
 
+fn wanted<'a>(p: &Parsed<'a>) -> Vec<Target<'a>> {
+    let mut all: Vec<Target> = Vec::new();
+    for index in (1..=p.size()).filter(|at| p.code(*at) == "require" && p.code(at + 1) == "(" && !p.is_part(*at)) {
+        let is_tried = |func: usize| p.functions[func].holds(index) && p.runs_in_place(func);
+        if let Some(target) = p.required_at(index).0.filter(|target| !all.contains(target)) {
+            if !(0..p.functions.len()).any(is_tried) {
+                all.push(target);
+            }
+        }
+    }
+    all
+}
+
 pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
     let mut all = Learned::default();
     if file.module.is_some() {
@@ -534,6 +614,7 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
     all.needs_more = (1..=p.size()).any(|index| loads_unknown(p, index));
     all.loads_unknown = (1..=p.size()).any(|index| loads_unknown(p, index) && !answers_all(p, index));
     all.answers_all = (1..=p.size()).any(|index| answers_all(p, index));
+    all.wants = wanted(p);
     for name in p.type_fields.iter().filter(|name| name.len() > 2) {
         *all.mentioned.entry(name).or_default() |= mention::TYPED;
     }
@@ -705,6 +786,8 @@ impl<'a> Checking<'_, 'a> {
         let Some(game) = self.game else { return };
         let _timer = timings::part(Part::Links);
         self.check_circle();
+        self.check_gives_nothing();
+        self.check_class_itself();
         let p = self.p;
         // How often each variable gets a value.
         let changes: LazyCell<Map<Name, usize>, _> = LazyCell::new(|| {
@@ -740,7 +823,7 @@ impl<'a> Checking<'_, 'a> {
             if is_method && !classes.is_empty() && !defined.contains_key(p.code(index + 2)) {
                 self.check_own_object(index, &classes);
             }
-            if p.is_part(index) && matches!(p.code(index + 1), "." | ":" | "[" | "(") {
+            if p.is_part(index) && p.is_name(index) {
                 self.check_absent(index);
             }
             if p.code(index) == "self" && p.code(index + 1) == "." && p.code(index + 3) == "(" && !p.is_part(index) {
@@ -891,7 +974,8 @@ impl<'a> Checking<'_, 'a> {
         let is_field = p.code(index + 1) != "(";
         let is_of_self = p.code(index - 2) == "self" && !p.is_part(index - 2);
         let is_given = || matches!(mention_at(p, index), mention::GIVEN | mention::RUN);
-        if name.len() < 3 || is_field && !is_of_self || is_given() {
+        if name.len() < 3 || is_given() || is_field && !is_of_self && (!is_only_changed(p, index) || is_of_roblox(name))
+        {
             return;
         }
         // Other checks know what a module has.
@@ -903,7 +987,19 @@ impl<'a> Checking<'_, 'a> {
         let is_own = || is_of_self && self.is_own_object(index);
         let has_own = || self.has_own(own) || self.is_of_own_class(index);
         let mut meant = None;
-        if is_field {
+        if is_field && !is_of_self {
+            // What somebody saved or sent can have more than the game says.
+            let comes_from_outside =
+                || ["JSONDecode", "GetAsync", "UpdateAsync"].iter().any(|word| game.is_there(word));
+            if !game.is_whole()
+                || comes_from_outside()
+                || game.is_typed(name)
+                || is_put_together(game, name)
+                || is_module()
+            {
+                return;
+            }
+        } else if is_field {
             meant = is_of_self.then(|| self.near_field(index)).flatten();
             if !is_own() || meant.is_none() && !has_own() {
                 return;
@@ -936,7 +1032,7 @@ impl<'a> Checking<'_, 'a> {
                 || is_never_run(p.name(first))
                 || (start + 1..=p.size()).take_while(is_same_line).any(|at| p.is_name(at) && is_never_run(p.name(at)))
         };
-        if !is_field && !is_own() && comes_from_param() {
+        if !is_own() && comes_from_param() {
             return;
         }
         // "local service = game:GetService("NewestService")" can have what the list doesn't know yet.
@@ -1118,6 +1214,29 @@ impl<'a> Checking<'_, 'a> {
         self.report(Problem { trail: trail.clone(), ..Problem::new("load-loop", trail[0].line) });
     }
 
+    /// A module without a "return" at its end: whoever requires it stops with an error.
+    fn check_gives_nothing(&mut self) {
+        let (p, own) = (self.p, self.file.script as FileId);
+        let (Some(game), Some(_)) = (self.game, p.module) else { return };
+        let gives =
+            |at: At| p.token(at + 1).is_some() && !matches!(p.code(at + 1), ";" | "end" | "else" | "elseif" | "until");
+        // "export function open() end" gives something as well.
+        let exports = |at: At| p.code(at) == "export" && matches!(p.code(at + 1), "local" | "const" | "function");
+        let mut returns = (1..=p.size()).filter(|at| p.code(*at) == "return" && !p.in_function(*at)).map(gives);
+        // A loop at the end can run forever, and then nobody comes to the end.
+        let ends = match returns.next() {
+            Some(gives) => !gives && !returns.any(|gives| gives),
+            None => !p.flow.functions.is_empty() && p.flow.ends_by_itself(0),
+        };
+        if self.file.is_started || !ends || (1..=p.size()).any(exports) || !game.is_wanted(own) {
+            return;
+        }
+        let line = p.line(p.size()).max(1);
+        let why = "This module gives nothing back, so each script that requires it stops with an error.";
+        let todo = "Give back what the others need with \"return\" in the last line.";
+        self.report(Problem { why: Some(why.into()), todo: Some(todo.into()), ..Problem::new("failing-line", line) });
+    }
+
     /// The fix for a call that needs the other separator.
     fn swap(&self, index: At, right: &str, todo: String) -> Problem {
         let token = self.p.token(index + 1).expect("the separator was read before");
@@ -1188,6 +1307,12 @@ impl<'a> Checking<'_, 'a> {
             }
             return;
         };
+        if let Some(field) =
+            info.of_objects.get(called).filter(|field| separator == ":" && !game.is_patched(module, field))
+        {
+            self.report_class_itself(index, word, called, field);
+            return;
+        }
         let Some(params) = &def.params else { return };
         let given = p.arguments(index + 3);
         if is_rest(p, &given) {

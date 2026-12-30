@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::rojo::UNKNOWN;
 use super::{Thing, Tree};
 use crate::game::timings;
 use crate::json::Json;
@@ -191,7 +192,9 @@ impl Sent {
         }
         let part = self.parts.last_mut().expect("the one above");
         if matches!(&*thing.class, "Script" | "LocalScript" | "ModuleScript") {
-            let source = thing.source.unwrap_or_default();
+            // A project can say that there is a module without saying what is in it.
+            let is_open = thing.source.is_none() && &*thing.class == "ModuleScript";
+            let source = if is_open { UNKNOWN.into() } else { thing.source.unwrap_or_default() };
             self.size += source.len();
             self.scripts += 1;
             put("text", Some(1.into()));

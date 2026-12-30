@@ -947,6 +947,18 @@ impl<'w, 'a> Ask<'w, 'a> {
         };
         self.game.scripts.iter().any(builds_on)
     }
+    /// Whether a script can't go on without what this module gives.
+    pub fn is_wanted(self, module: FileId) -> bool {
+        self.asker.note(REQUIRED, self.game.scripts[module as usize].file.module.unwrap_or_default());
+        let wants = |script: &Arc<Learned<'a>>| {
+            script
+                .links
+                .wants
+                .iter()
+                .any(|target| target.which != Which::ByName && self.unique(*target) == Some(module))
+        };
+        self.game.scripts.iter().any(wants)
+    }
     fn leads_only_to(self, first: FileId, is_open: impl Fn(&super::links::Learned) -> bool) -> bool {
         let (mut seen, mut left) = (Set::default(), vec![first]);
         while let Some(file) = left.pop() {
@@ -990,6 +1002,10 @@ impl<'w, 'a> Ask<'w, 'a> {
         // Each unknown name of each script asks this, and hardly any script lends one.
         let lent = |id: &FileId| self.game.scripts[*id as usize].links.mentioned.get(name);
         self.game.lenders.iter().filter_map(lent).any(|all| all & mention::LENT != 0)
+    }
+    /// Whether a name stands anywhere in the game.
+    pub fn is_there(self, name: &str) -> bool {
+        self.stands(name, |all| all != 0)
     }
     /// Whether a type says that something has this name.
     pub fn is_typed(self, name: &str) -> bool {
@@ -1164,6 +1180,9 @@ fn parts(script: &Learned, number: usize, marks: &[u32]) -> Vec<(Cell, u64)> {
     for target in &file.requires.0 {
         put!(REQUIRED, target.name, print(&target.which));
     }
+    for target in &links.wants {
+        put!(REQUIRED, target.name, print(&("wants", target.which)));
+    }
     for clean in &file.cleans {
         put!(REDUCERS, (), print(clean));
     }
@@ -1234,8 +1253,19 @@ pub fn tells(script: &Learned, number: usize) -> (Vec<(Cell, u64)>, Vec<u64>) {
 /// [`candidates`](super::follow::World::candidates) looks at, except the call.
 pub fn has_same_names(old: &Learned, new: &Learned) -> bool {
     let gives = |script: &Learned| {
-        let Module { is, holds, makes, extends, open: _, defs: _, loads: _, types: _, objects: _, things: _ } =
-            &script.links.module;
+        let Module {
+            is,
+            holds,
+            makes,
+            extends,
+            open: _,
+            defs: _,
+            loads: _,
+            types: _,
+            objects: _,
+            things: _,
+            of_objects: _,
+        } = &script.links.module;
         print(&(is, shape::by_name(holds), shape::by_name(makes), extends))
     };
     if gives(old) != gives(new) {

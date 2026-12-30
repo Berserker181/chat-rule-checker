@@ -19,6 +19,8 @@ pub struct Runs {
     pub side: Side,
     /// Its switch is off, so it does nothing until something turns it on.
     pub is_off: bool,
+    /// Roblox is known to start it by itself, so it isn't a module.
+    pub is_started: bool,
 }
 
 /// Modules in these places never reach a player, so only the server can use them.
@@ -38,6 +40,7 @@ impl Runs {
             ("ModuleScript", _) if service.is_some_and(|name| ONLY_SERVER.contains(&name)) => Side::Server,
             _ => Side::Unknown,
         };
-        Self { side, is_off: class != "ModuleScript" && enabled == Some(false) }
+        let is_module = class == "ModuleScript";
+        Self { side, is_off: !is_module && enabled == Some(false), is_started: !is_module && side != Side::Unknown }
     }
 }

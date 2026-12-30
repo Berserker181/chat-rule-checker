@@ -8,6 +8,7 @@
 mod bugs;
 mod checker;
 mod checks;
+mod class_itself;
 mod facts;
 mod fixes;
 mod follow;
@@ -282,7 +283,7 @@ fn picture(tree: &parser::Parsed, reading: Reading) -> Picture {
 fn parse<'a>(script: &Script<'a>, picture: &Picture, aims: Aims<'a>) -> Read<'a> {
     let _timer = timings::part(Part::Read);
     let (parsed, file) = Parsed::new(script.source, script.name, picture, aims);
-    (parsed, File { side: script.runs.side, ..file })
+    (parsed, File { side: script.runs.side, is_started: script.runs.is_started, ..file })
 }
 
 fn read<'a>(script: &Script<'a>, picture: &Picture, aims: Aims<'a>) -> Read<'a> {

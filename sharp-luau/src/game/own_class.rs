@@ -61,7 +61,9 @@ impl<'a, F: Fn(Target<'a>) -> bool> Held<'_, 'a, F> {
             "." | ":" => true,
             "[" => {
                 let close = p.end_of(at + 1);
-                p.code(close + 1) != "=" || p.text(at + 2).is_some() && close == at + 3
+                // "self[name] = nil" only takes things away.
+                let is_nil = || p.code(close + 2) == "nil" && !matches!(p.code(close + 3), "or" | "==" | "~=");
+                p.code(close + 1) != "=" || p.text(at + 2).is_some() && close == at + 3 || is_nil()
             }
             "=" => {
                 let Some(value) = p.first_value(at + 2, p.size()) else { return false };
@@ -145,7 +147,8 @@ impl<'a, F: Fn(Target<'a>) -> bool> Held<'_, 'a, F> {
         if p.is_part(called) {
             let owner = p.code(called - 2);
             if owner == "table" {
-                return matches!(p.code(called), "insert" | "find" | "freeze" | "remove");
+                let is_kept = ["insert", "find", "freeze", "remove", "clear", "concat", "sort", "unpack", "maxn"];
+                return is_kept.contains(&p.code(called));
             }
             if is_class || p.code(called - 1) == ":" {
                 return false;

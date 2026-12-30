@@ -31,7 +31,7 @@ fn stops(parts: &[(&str, &str)]) -> String {
 fn each_line_that_fails_and_no_other() {
     let mut wrong = String::new();
     let cases: Vec<&str> = CASES.split("=== ").skip(1).collect();
-    assert_eq!(cases.len(), 345);
+    assert_eq!(cases.len(), 395);
     for case in cases {
         let (head, body) = case.split_once("--- ").expect("a script");
         let (title, wanted) = head.trim_end().split_once('\n').expect("the lines");

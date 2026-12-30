@@ -69,7 +69,7 @@ fn a_fix_that_solves_two_problems_and_causes_none_is_fine() {
 
 #[test]
 fn a_fix_that_breaks_a_caller_in_another_script_is_refused() {
-    let module = "local M = {}\nfunction M.start()\n\twhile true do\n\t\tM.count += 1\n\tend\nend\nreturn M";
+    let module = "local M = { count = 0 }\nfunction M.start()\n\twhile true do\n\t\tM.count += 1\n\tend\nend\nreturn M";
     let game = [("Main", "local Spin = require(script.Parent.Spin)\nSpin.start()"), ("Spin", module)];
     assert_eq!(tried(&game, |found| assert_eq!(found.len(), 1)), [Ok(())]);
     let good = tried(&game, |found| found[0].edits.push(insert(module, "start()", "re")));
@@ -79,7 +79,9 @@ fn a_fix_that_breaks_a_caller_in_another_script_is_refused() {
 #[test]
 fn of_many_fixes_only_the_bad_ones_are_refused() {
     let module = |name: &str| {
-        format!("local M = {{}}\nfunction M.{name}()\n\twhile true do\n\t\tM.count += 1\n\tend\nend\nreturn M")
+        format!(
+            "local M = {{ count = 0 }}\nfunction M.{name}()\n\twhile true do\n\t\tM.count += 1\n\tend\nend\nreturn M"
+        )
     };
     let names: Vec<String> = (0..9).map(|number| format!("Spin{number}")).collect();
     let sources: Vec<String> = names.iter().map(|name| module(name)).collect();
@@ -108,7 +110,7 @@ fn a_fix_that_changes_nothing_that_matters_is_refused() {
 
 #[test]
 fn a_session_that_was_stopped_while_it_tried_a_fix_goes_on_with_the_real_game() {
-    let module = "local M = {}\nfunction M.start()\n\twhile true do\n\t\tM.count += 1\n\tend\nend\nreturn M";
+    let module = "local M = { count = 0 }\nfunction M.start()\n\twhile true do\n\t\tM.count += 1\n\tend\nend\nreturn M";
     let source = |text: &str| text.into();
     let item = |number, name: &str, text| Item {
         number,

@@ -463,6 +463,8 @@ pub struct File<'a> {
     pub limited: bool,
     /// Where the script runs, if that is known.
     pub side: Side,
+    /// Roblox starts it by itself, so it isn't a module.
+    pub is_started: bool,
 }
 
 /// Something that runs before the handlers of a router, or that is given to a helper.

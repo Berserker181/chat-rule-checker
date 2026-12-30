@@ -4133,3 +4133,625 @@ if _VERSION == "Lua 5.1" then
 else
 	print(5 - ticks[1])
 end
+=== text own method missing colon
+Main:2 Main:3 Main:4 Main:5
+--- Main
+local s = "abc"
+if math.random() > 0.5 then print(s:get()) end
+if math.random() > 0.5 then print(s:replace("a", "b")) end
+if math.random() > 0.5 then print(s.replace("a", "b")) end
+if math.random() > 0.5 then print(s:trim()) end
+=== text field used
+Main:2 Main:3 Main:4
+--- Main
+local s = "abc"
+if math.random() > 0.5 then print(s.Name:lower()) end
+if math.random() > 0.5 then print(s.length + 1) end
+if math.random() > 0.5 then print(s.x.y) end
+=== text of a property
+Main:3 Main:4 Main:6
+--- Main
+local part = Instance.new("Part")
+local name = part.Name
+if math.random() > 0.5 then print(name:replace("a")) end
+if math.random() > 0.5 then print(part.Name:contains("a")) end
+game.Players.PlayerAdded:Connect(function(player)
+	if player.Name:startsWith("a") then print("a") end
+end)
+=== write into text
+Main:2
+--- Main
+local s = "abc"
+s.x = 1
+=== number method
+Main:2 Main:3 Main:4
+--- Main
+local n = 5
+if math.random() > 0.5 then print(n:floor()) end
+if math.random() > 0.5 then print(n.x) end
+if math.random() > 0.5 then n.x = 1 end
+=== unknown number method
+Main:3
+--- Main
+local n = ...
+local k = tonumber(n) or 0
+if math.random() > 0.5 then print(k:floor()) end
+=== bool
+Main:2 Main:3
+--- Main
+local n = true
+if math.random() > 0.5 then print(n:floor()) end
+if math.random() > 0.5 then print(n.x) end
+=== function field
+Main:2 Main:3 Main:4
+--- Main
+local function f() return 1 end
+if math.random() > 0.5 then print(f.x) end
+if math.random() > 0.5 then f.x = 1 end
+if math.random() > 0.5 then f:Destroy() end
+=== vectors
+Main:2 Main:3 Main:4 Main:5
+--- Main
+local v = Vector3.new(1, 2, 3)
+if math.random() > 0.5 then print(v:Normalize()) end
+if math.random() > 0.5 then print(v.magnitud) end
+if math.random() > 0.5 then v.X = 5 end
+if math.random() > 0.5 then print(v.Length) end
+=== loop text
+Main:2 Main:5
+--- Main
+for word in string.gmatch("a b c", "%a") do
+	print(word:get())
+end
+for _, word in string.split(tostring(game), " ") do
+	print(word:capitalize())
+end
+=== method given to an event without its object
+Main:12 Main:13 Main:14 Main:15 Main:16 Main:17 Main:18 Main:19
+--- Main
+local Pool = {}
+Pool.__index = Pool
+function Pool.new()
+	return setmetatable({ items = {}, count = 0 }, Pool)
+end
+function Pool:Destroy()
+	for _, item in self.items do item:Destroy() end
+	self.count = 0
+end
+function Pool:Link(instance)
+	local run = game:GetService("RunService")
+	instance.Destroying:Once(self.Destroy)
+	run.Heartbeat:Connect(self.Destroy)
+	task.spawn(self.Destroy)
+	task.delay(5, self.Destroy)
+	task.defer(self.Destroy)
+	game:BindToClose(self.Destroy)
+	coroutine.wrap(self.Destroy)()
+	spawn(self.Destroy)
+	run.Heartbeat:Connect(function() self:Destroy() end)
+	task.spawn(self.Destroy, self)
+end
+Pool.new():Link(workspace.Part)
+=== method given of a module
+Main:11 Main:12 Main:13 Main:14
+--- Main
+local Shop = {}
+Shop.items = {}
+function Shop:Open(player)
+	self.items[player] = true
+	print(self.items)
+end
+function Shop:Tick()
+	self.count = 1
+end
+function Shop:Start()
+	game.Players.PlayerAdded:Connect(self.Open)
+	game.Players.PlayerAdded:Connect(Shop.Open)
+	task.spawn(Shop.Tick)
+	workspace.Part.Touched:Connect(Shop.Open)
+end
+Shop:Start()
+=== function with parameters without them
+Main:4 Main:5 Main:6
+--- Main
+local function greet(player)
+	print(player.Name .. " is here")
+end
+task.spawn(greet)
+task.delay(1, greet)
+workspace.Destroying:Connect(greet)
+game.Players.PlayerAdded:Connect(greet)
+=== class instead of object
+Main:13
+--- Main
+local Bucket = {}
+Bucket.__index = Bucket
+function Bucket.new()
+	local self = setmetatable({}, Bucket)
+	self.queue = {}
+	return self
+end
+function Bucket:Add(object)
+	self.queue[object] = true
+end
+function Bucket:Extend()
+	local sub = Bucket.new()
+	Bucket:Add(sub)
+	return sub
+end
+Bucket.new():Extend()
+=== class instead of object, a module
+Bucket:13 Bucket:17 Bucket:18
+--- Bucket
+local Bucket = {}
+Bucket.__index = Bucket
+function Bucket.new()
+	local self = setmetatable({}, Bucket)
+	self.queue = {}
+	return self
+end
+function Bucket:Add(object)
+	self.queue[object] = true
+end
+function Bucket:Extend()
+	local sub = Bucket.new()
+	Bucket:Add(sub)
+	return sub
+end
+function Bucket:All()
+	if math.random() > 0.5 then for k in pairs(Bucket.queue) do print(k) end end
+	print(#Bucket.queue)
+end
+return Bucket
+--- Main
+local Bucket = require(game.ServerScriptService.Bucket)
+Bucket.new():Extend()
+=== class instead of object from outside
+Main:2 Main:3
+--- Bucket
+local Bucket = {}
+Bucket.__index = Bucket
+function Bucket.new()
+	local self = setmetatable({}, Bucket)
+	self.queue = {}
+	return self
+end
+function Bucket:Add(object)
+	self.queue[object] = true
+end
+return Bucket
+--- Main
+local Bucket = require(game.ServerScriptService.Bucket)
+if math.random() > 0.5 then Bucket:Add(5) end
+if math.random() > 0.5 then Bucket.Add(5) end
+=== module without return
+Shop:2
+--- Shop
+local Shop = {}
+function Shop.open() end
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+Shop.open()
+=== module that returns nothing at the end
+Shop:3
+--- Shop
+local Shop = {}
+function Shop.open() end
+return
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+Shop.open()
+=== module that gives nil
+Main:2
+--- Shop
+local Shop = {}
+function Shop.open() end
+return nil
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+Shop.open()
+=== module that returns only sometimes
+Main:2
+--- Shop
+if workspace:FindFirstChild("A") then
+	return {}
+end
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+Shop.open()
+=== module that ends in an endless loop
+Main:2
+--- Shop
+while true do
+	task.wait(1)
+end
+return {}
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+Shop.open()
+=== property no class has
+Main:2 Main:5 Main:8 Main:11 Main:14
+--- Main
+for _, part in workspace:GetDescendants() do
+	part.Sanndboxed = false
+end
+for _, part in pairs(workspace.Map:GetChildren()) do
+	if part:IsA("BasePart") then part.Colour = Color3.new() end
+end
+for _, part in ipairs(workspace.Map:GetChildren()) do
+	if part:IsA("BasePart") then part:Explode() end
+end
+for _, part in game:GetService("CollectionService"):GetTagged("Kill") do
+	part.Coolness = 5
+end
+local function f(model)
+	for _, part in model:GetDescendants() do part.Trnsparency = 1 end
+end
+f(workspace)
+=== unknown global handed on
+Main:5 Main:6
+--- Main
+local function button(data)
+	return { Text = data.Text }
+end
+local function two(option1, option2)
+	if math.random() > 0.5 then button(option1Data) end
+	return button(option2Data)
+end
+two({}, {})
+=== unknown global handed to a method
+Main:9
+--- Main
+local Shop = {}
+Shop.__index = Shop
+function Shop.new() return setmetatable({ n = 0 }, Shop) end
+function Shop:Buy(item)
+	self.n += item.price
+end
+local shop = Shop.new()
+local item = { price = 5 }
+shop:Buy(itm)
+=== nothing handed to a function of a module
+Main:2
+--- Shop
+local Shop = {}
+function Shop.buy(item)
+	print(item.price + 1)
+end
+return Shop
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+Shop.buy()
+=== nothing handed to a method of a module
+Main:2
+--- Shop
+local Shop = {}
+Shop.items = {}
+function Shop:buy(item)
+	print(item.price + 1, self.items)
+end
+return Shop
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+Shop:buy()
+=== unknown globals in sums and so on
+Main:3 Main:4 Main:5 Main:6 Main:7 Main:8
+--- Main
+local n = 5
+if math.random() > 0.5 then
+	print(n + MAX) end
+if math.random() > 0.5 then print("a" .. NAME) end
+if math.random() > 0.5 then print(#LIST) end
+if math.random() > 0.5 then for k in pairs(LIST) do print(k) end end
+if math.random() > 0.5 then print(n < MAX) end
+if math.random() > 0.5 then for i = 1, MAX do print(i) end end
+=== a field of self that only its own sum fills
+Main:7
+--- Main
+local Gun = {}
+Gun.__index = Gun
+function Gun.new()
+	return setmetatable({ ammo = 5 }, Gun)
+end
+function Gun:Reload()
+	self.amount += 1
+	self.ammo = self.ammo + 1
+end
+Gun.new():Reload()
+=== fields of self that nothing fills
+Main:7 Main:10 Main:13 Main:16 Main:19
+--- Main
+local Gun = {}
+Gun.__index = Gun
+function Gun.new()
+	return setmetatable({ ammo = 5, max = 5 }, Gun)
+end
+function Gun:A()
+	print(self.maxAmmo - self.ammo)
+end
+function Gun:B()
+	print("Ammo: " .. self.amoo)
+end
+function Gun:C()
+	for _, v in pairs(self.bullets) do print(v) end
+end
+function Gun:D()
+	if self.ammo < self.maximum then print("a") end
+end
+function Gun:E()
+	table.insert(self.bullets, 5)
+end
+return Gun
+=== fields of self that nothing fills, a module
+Gun:7 Gun:10
+--- Gun
+local Gun = {}
+Gun.__index = Gun
+function Gun.new()
+	return setmetatable({ ammo = 5, max = 5 }, Gun)
+end
+function Gun:A()
+	print(self.maxAmmo - self.ammo)
+end
+function Gun:B()
+	self.bullets[1] = 5
+end
+return Gun
+--- Main
+local Gun = require(game.ServerScriptService.Gun)
+Gun.new():A()
+Gun.new():B()
+=== config field that is missing
+Main:2 Main:3 Main:4
+--- Config
+return { Speed = 5, Items = { Sword = { Price = 5 } } }
+--- Main
+local Config = require(game.ServerScriptService.Config)
+if math.random() > 0.5 then print(Config.Spede + 1) end
+if math.random() > 0.5 then print(Config.Items.Swrd.Price) end
+if math.random() > 0.5 then print(Config.Itms.Sword.Price) end
+=== wrong call of something that is no function
+Main:2 Main:3 Main:4
+--- Main
+local part = Instance.new("Part")
+if math.random() > 0.5 then part.Name() end
+if math.random() > 0.5 then part.Touched(function() end) end
+if math.random() > 0.5 then part.Touched:connct(function() end) end
+=== in a pcall
+nothing
+--- Main
+local ok, hidden = pcall(function()
+	return gethui()
+end)
+=== in a pcall 2
+nothing
+--- Main
+local ok, hidden = pcall(function()
+	return (gethui :: any)()
+end)
+print(ok)
+=== in a pcall 4
+Main:3
+--- Main
+local ok, hidden = pcall(function()
+	local a = 5
+	return a + itemCount
+end)
+print(ok)
+=== method, uses nothing of self
+Main:2
+--- Shop
+local Shop = {}
+function Shop:buy(item)
+	print(item.price + 1)
+end
+return Shop
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+Shop:buy()
+=== method, uses self
+Main:2
+--- Shop
+local Shop = {}
+Shop.items = 5
+function Shop:buy(item)
+	print(item.price + 1, self.items)
+end
+return Shop
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+Shop:buy()
+=== function, uses a table
+Main:2
+--- Shop
+local Shop = {}
+Shop.items = {}
+function Shop.buy(item)
+	print(item.price + 1)
+	Shop.items[item] = 1
+end
+return Shop
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+Shop.buy()
+=== function that uses game
+Main:2
+--- Shop
+local Players = game:GetService("Players")
+local Shop = {}
+function Shop.buy(item)
+	print(item.price + 1)
+	Players:Chat(item)
+end
+return Shop
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+Shop.buy()
+=== function that uses a library that isn't there
+Main:2
+--- Shop
+local Signal = require(game.ReplicatedStorage.Packages.Signal)
+local Shop = { changed = Signal.new() }
+function Shop.buy(item)
+	print(item.price + 1)
+	Shop.changed:Fire(item)
+end
+return Shop
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+Shop.buy()
+=== a class
+Main:2 Main:3
+--- Shop
+local Shop = {}
+Shop.__index = Shop
+function Shop.new(name)
+	local self = setmetatable({}, Shop)
+	self.name = name:lower()
+	return self
+end
+function Shop:buy(item)
+	print(item.price + 1)
+end
+return Shop
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+if math.random() > 0.5 then Shop.new():buy({ price = 1 }) end
+Shop.new("a"):buy()
+=== a class in a variable
+Main:4
+--- Shop
+local Shop = {}
+Shop.__index = Shop
+function Shop.new(name)
+	local self = setmetatable({}, Shop)
+	self.name = name:lower()
+	return self
+end
+function Shop:buy(item)
+	print(item.price + 1)
+end
+return Shop
+--- Main
+local Shop = require(game.ServerScriptService.Shop)
+local shop = Shop.new("a")
+if math.random() > 0.5 then
+	shop:buy()
+end
+=== own method through self
+Main:7 Main:8
+--- Main
+local Shop = {}
+Shop.__index = Shop
+function Shop:buy(item)
+	print(item.price + 1)
+end
+function Shop:open()
+	self:buy()
+	self.buy({ price = 1 })
+end
+return Shop
+=== a class that has the field itself
+nothing
+--- Main
+local Cache = {}
+Cache.__index = Cache
+Cache.cell, Cache.columns = 66, 15
+function Cache.new()
+	return setmetatable({ cell = Cache.cell, columns = 5 }, Cache)
+end
+function Cache:Size()
+	return self.cell * 2
+end
+print(Cache.cell * Cache.columns, Cache:Size(), Cache.new():Size())
+=== a parameter with the name of a class
+nothing
+--- Main
+local signal = {}
+signal.__index = signal
+function signal.new(emitter)
+	local self = setmetatable({}, signal)
+	emitter.signals[self] = true
+	return self
+end
+local emitter = {}
+emitter.__index = emitter
+function emitter.new()
+	local self = setmetatable({}, emitter)
+	self.signals = {}
+	return self
+end
+signal.new(emitter.new())
+=== a method that fills the class itself
+nothing
+--- Main
+local Pool = {}
+Pool.__index = Pool
+function Pool.new()
+	local self = setmetatable({}, Pool)
+	self.items = {}
+	return self
+end
+function Pool:Reset()
+	self.items = {}
+end
+function Pool:Add(item)
+	self.items[item] = true
+end
+function Pool:Try(item)
+	if not self.items then return end
+	self.items[item] = nil
+end
+Pool:Reset()
+Pool:Add(5)
+Pool:Try(5)
+Pool.new():Add(5)
+=== modules that give a text, and one that only pcall loads
+nothing
+--- Version
+return "1.0.0"
+--- Long
+return [[
+text
+]]
+--- Tried
+print("nothing comes back")
+--- Main
+print(require(script.Parent.Version), require(script.Parent.Long))
+pcall(function()
+	return require(script.Parent.Tried)
+end)
+=== a field that only its own sum fills, from one that is asked for
+nothing
+--- Main
+local function count(item)
+	if item.amount then
+		item.amount = item.amount + 1
+	end
+	item.total = (item.total or 0) + 1
+end
+count({})
+=== a list that somebody can have filled before
+nothing
+--- Main
+local Gun = {}
+Gun.__index = Gun
+function Gun.new(settings)
+	local self = setmetatable({}, Gun)
+	for name, value in settings do
+		self[name] = value
+	end
+	return self
+end
+function Gun:Reload()
+	self.amount += 1
+	for _, one in self.others do
+		print(one)
+	end
+end
+Gun.new({}):Reload()
+=== a function that may be missing is only tried
+nothing
+--- Main
+local ok, gui = pcall(function() return gethui() end)
+print(ok and gui or game.CoreGui)
