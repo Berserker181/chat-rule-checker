@@ -1,5 +1,6 @@
 # What the checks say about the labelled games. Tabs between the fields.
 # The holdout games are not in here on purpose: see README.md.
+regressions/both-chats	may-2027	ServerScriptService.AsksInside:17	player.Chatted:Connect(function(message)
 regressions/checks-on-every-path	client-amount	ServerScriptService.OnePath:7	player.leaderstats.Coins.Value += amount
 regressions/checks-on-every-path	client-amount	ServerScriptService.OtherBranch:9	player.leaderstats.Coins.Value += amount
 regressions/checks-on-every-path	client-amount	ServerScriptService.TooLate:2	player.leaderstats.Coins.Value += amount

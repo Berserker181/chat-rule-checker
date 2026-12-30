@@ -1022,6 +1022,16 @@ impl<'a> Checking<'_, 'a> {
         p.conditions(index).into_iter().any(|(start, _)| asks(start))
     }
 
+    /// Does the function that hears "player.Chatted" ask which of the two chats the game has?
+    fn hears_with_question(&self, index: At) -> bool {
+        let p = self.p;
+        let handler = p.function_here(index + 4).filter(|_| p.code(index + 1) == ":" && p.code(index + 3) == "(");
+        handler.is_some_and(|number| {
+            let func = &p.functions[number];
+            (func.first..=func.last).any(|at| p.code(at) == "ChatVersion")
+        })
+    }
+
     fn check_old(&mut self) {
         let _timer = timings::part(Part::Old);
         let p = self.p;
@@ -1122,7 +1132,9 @@ impl<'a> Checking<'_, 'a> {
                         .iter()
                         .any(|func| func.name == Some(value) && func.owner == Some(p.code(index - 2))) => {}
                 // if TextChatService.ChatVersion ~= Enum.ChatVersion.TextChatService then
-                ("Chatted", ".") if p.mentions.contains("ChatVersion") && self.asks_for_chat(index) => {}
+                ("Chatted", ".")
+                    if p.mentions.contains("ChatVersion")
+                        && (self.asks_for_chat(index) || self.hears_with_question(index)) => {}
                 // A text box of your own with something in front: self.PrefixText = Label.new(...)
                 ("PrefixText", ".") if p.code(index - 2) == "self" && !p.is_part(index - 2) => {}
                 ("Chatted" | "OnIncomingMessage" | "PrefixText", ".") => {
