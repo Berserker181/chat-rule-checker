@@ -820,7 +820,8 @@ impl<'a> Checking<'_, 'a> {
         if p.code(index - 1) == "." {
             let has_all = of_every_object().any(|(name, member)| *name == called && member.is_method());
             // A library that isn't there can have "Net.FireAllClients(...)".
-            let is_there = has_all || api().methods.contains_key(called) && !self.needs_more();
+            let knows_all = || !self.needs_more() && game.has_all(self.file.script as FileId);
+            let is_there = has_all || api().methods.contains_key(called) && knows_all();
             if !is_there || !lacks_object(p, called, index + 1) || game.is_given(called) {
                 return;
             }
@@ -944,6 +945,9 @@ impl<'a> Checking<'_, 'a> {
         if !is_field && !is_own() && comes_from_param() || is_of_self && self.is_of_framework(name) {
             return;
         }
+        if !is_field && self.is_optional(first, index) {
+            return;
+        }
         // "local service = game:GetService("NewestService")" can have what the list doesn't know yet.
         let is_method = p.code(index - 1) == ":" && name.starts_with(|first: char| first.is_ascii_uppercase());
         let is_object = |value: &Range| {
@@ -961,6 +965,19 @@ impl<'a> Checking<'_, 'a> {
         let why = format!("Nothing in the game has a {what}\"{name}\", so this line stops the script with an error.");
         let todo = meant.map(|meant| format!("Did you mean \"{meant}\"?"));
         self.report(Problem { why: Some(why), todo, ..Problem::new(rule, p.line(index)) });
+    }
+
+    /// Does this object come from a call that also says whether there is one, and does somebody ask for that before
+    /// `index`? "local found, Promise = findPromise()", and then "if found then Promise.resolve() end".
+    fn is_optional(&self, object: At, index: At) -> bool {
+        let p = self.p;
+        let is_declared = |at: &At| p.name(*at) == p.name(object) && p.code(at - 1) == "," && p.code(at + 1) == "=";
+        let Some(at) = (1..index).find(is_declared) else { return false };
+        let answer = at - 2;
+        p.code(answer - 1) == "local"
+            && p.first_value(at + 2, p.size()).is_some_and(|value| p.code(value.last) == ")")
+            && (at..index)
+                .any(|ask| p.name(ask) == p.name(answer) && matches!(p.code(ask - 1), "if" | "elseif" | "not" | "and"))
     }
 
     /// "self.draw()" in a function of a class whose "function Screen:draw()" uses the object.
