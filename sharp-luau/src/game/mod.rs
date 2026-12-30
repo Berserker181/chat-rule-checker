@@ -17,6 +17,7 @@ mod hidden;
 mod known;
 mod learn;
 mod links;
+mod own_class;
 mod parse;
 pub(crate) use parse::is_frame_event;
 mod passed;

@@ -917,8 +917,13 @@ impl<'w, 'a> Ask<'w, 'a> {
     pub fn loads_all(self, first: FileId) -> bool {
         !self.is_built_on_by_all(first) && self.leads_only_to(first, |links| links.loads_unknown)
     }
+    /// Whether a module and all that it loads are in the game.
+    pub fn has_module(self, module: Target) -> bool {
+        self.asker.note(GIVES, module.name);
+        self.unique(module).is_some_and(|file| self.loads_all(file))
+    }
     /// Whether a script that loads this one has a function that answers for each name.
-    fn is_built_on_by_all(self, first: FileId) -> bool {
+    pub fn is_built_on_by_all(self, first: FileId) -> bool {
         self.asker.note(MENTIONED, "");
         // "setmetatable(Clever, { __index = function(_, name) ... end })" can have everything, also if it builds on this.
         let builds_on = |script: &Arc<Learned<'a>>| {

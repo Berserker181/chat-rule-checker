@@ -7,6 +7,7 @@ use std::sync::{Arc, LazyLock};
 
 use super::checker::{Checking, Edit, Problem};
 use super::facts::{At, Call, File, FileId, Step, Target, Which};
+use super::own_class::keeps_to_itself;
 use super::parse::{Func, Name, Parsed, Range};
 use super::timings::{self, Part};
 use super::token::Kind;
@@ -410,7 +411,7 @@ fn is_needed_part(p: &Parsed, index: At) -> bool {
 }
 
 /// "__index = function(_, name) ... end"
-fn answers_all(p: &Parsed, index: At) -> bool {
+pub(super) fn answers_all(p: &Parsed, index: At) -> bool {
     p.code(index) == "__index" && p.code(index + 1) == "=" && p.code(index + 2) == "function"
 }
 
@@ -841,15 +842,16 @@ impl<'a> Checking<'_, 'a> {
         if !is_field && is_known() || game.may_be_there(name, own) {
             return;
         }
-        let mut meant = None;
         let is_own = || is_of_self && self.is_own_object(index);
+        let has_own = || self.has_own(own) || self.is_of_own_class(index);
+        let mut meant = None;
         if is_field {
             meant = is_of_self.then(|| self.near_field(index)).flatten();
-            if !is_own() || meant.is_none() && !self.has_own(own) {
+            if !is_own() || meant.is_none() && !has_own() {
                 return;
             }
         } else {
-            let is_open = || !game.is_whole() && !(is_own() && self.has_own(own));
+            let is_open = || !game.is_whole() && !(is_own() && has_own());
             if game.is_typed(name) || is_put_together(game, name) || is_open() {
                 return;
             }
@@ -876,7 +878,7 @@ impl<'a> Checking<'_, 'a> {
                 || is_never_run(p.name(first))
                 || (start + 1..=p.size()).take_while(is_same_line).any(|at| p.is_name(at) && is_never_run(p.name(at)))
         };
-        if !is_field && comes_from_param() {
+        if !is_field && !is_own() && comes_from_param() {
             return;
         }
         // "local service = game:GetService("NewestService")" can have what the list doesn't know yet.
@@ -938,6 +940,17 @@ impl<'a> Checking<'_, 'a> {
         game.is_whole() || has_objects() && if is_alone { game.loads_all(file) } else { game.has_all(file) }
     }
 
+    /// Is this in a function of a class about which this script says everything? Libraries that aren't in the game can't
+    /// add anything to it then.
+    fn is_of_own_class(&self, index: At) -> bool {
+        let (p, own) = (self.p, self.file.script as FileId);
+        let of_class = p.functions.iter().filter(|func| func.owner.is_some() && func.holds(index));
+        let class = of_class.min_by_key(|func| func.last - func.first).and_then(|func| func.owner);
+        let is_there = |module| self.game.is_some_and(|game| game.has_module(module));
+        let is_alone = || self.file.extends.is_empty() && self.game.is_some_and(|game| !game.is_built_on_by_all(own));
+        class.is_some_and(|class| is_alone() && keeps_to_itself(p, class, is_there))
+    }
+
     /// Is "self" at this place an object of a class of this script, and are the names of all that is put into it written
     /// down?
     fn is_own_object(&self, index: At) -> bool {
@@ -957,7 +970,9 @@ impl<'a> Checking<'_, 'a> {
                     p.code(end + 1) == "=" && !(p.text(at + 2).is_some() && end == at + 3)
                 }
         };
-        (func.method || is_made()) && !(1..=p.size()).any(is_filled)
+        // "function Door.open(self: Door)", but "self" can be anything if there are no objects of Door.
+        let has_object = func.method || func.params.first() == Some(&"self") && self.is_of_own_class(index);
+        (has_object || is_made()) && !(1..=p.size()).any(is_filled)
     }
 
     /// "Option.new(value)" in the module that gives "Option", if it's a simple one that never gets a "new".

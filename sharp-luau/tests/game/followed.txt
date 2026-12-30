@@ -3570,3 +3570,506 @@ make(workspace:GetAttribute("Class"))
 local Lamp = {}
 function Lamp:glow() end
 return Lamp
+=== a method of a component that the framework gives
+nothing
+--- Main
+local Roact = require(game.ReplicatedStorage.Roact)
+local Shop = Roact.Component:extend("Shop")
+function Shop:getState()
+	return 1
+end
+function Shop:init()
+	self:setState({ open = self:getState() })
+end
+return Shop
+=== the same in a service of a framework
+nothing
+--- Main
+local Knit = require(game.ReplicatedStorage.Knit)
+local Shop = Knit.CreateService({ Name = "Shop" })
+function Shop:getState()
+	return 1
+end
+function Shop:KnitStart()
+	self:setState({ open = self:getState() })
+end
+return Shop
+=== the same in a class on a class that the game does not have
+nothing
+--- Main
+local Base = require(game.ReplicatedStorage.Packages.Base)
+local Shop = setmetatable({}, Base)
+Shop.__index = Shop
+function Shop.new()
+	return setmetatable(Base.new(), Shop)
+end
+function Shop:getState()
+	return 1
+end
+function Shop:open()
+	self:setState({ open = self:getState() })
+end
+return Shop
+=== the same with the class in a metatable
+nothing
+--- Main
+local Base = require(game.ReplicatedStorage.Packages.Base)
+local Shop = {}
+Shop.__index = Shop
+setmetatable(Shop, { __index = Base })
+function Shop.new()
+	return setmetatable(Base.new(), Shop)
+end
+function Shop:getState()
+	return 1
+end
+function Shop:open()
+	self:setState({ open = self:getState() })
+end
+return Shop
+=== a method that a class of its own does not have, next to a library that the game does not have
+Main:12
+--- Main
+local Signal = require(game.ReplicatedStorage.Packages.Signal)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	return setmetatable({ opened = Signal.new() }, Shop)
+end
+function Shop:updateDoor()
+	return 1
+end
+function Shop:open()
+	self.opened:Fire()
+	self:updateDoors()
+end
+return Shop
+=== a library gets the class
+nothing
+--- Main
+local Mixin = require(game.ReplicatedStorage.Packages.Mixin)
+local Shop = {}
+Shop.__index = Shop
+Mixin.into(Shop)
+function Shop.new()
+	return setmetatable({}, Shop)
+end
+function Shop:getState()
+	return 1
+end
+function Shop:open()
+	self:setState({ open = self:getState() })
+end
+return Shop
+=== a library makes the objects
+nothing
+--- Main
+local Base = require(game.ReplicatedStorage.Packages.Base)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	local self = Base.new()
+	Base.wrap(self, Shop)
+	return self
+end
+function Shop:getState()
+	return 1
+end
+function Shop:open()
+	self:setState({ open = self:getState() })
+end
+return Shop
+=== a library gets each object
+nothing
+--- Main
+local Mixin = require(game.ReplicatedStorage.Packages.Mixin)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	local self = setmetatable({}, Shop)
+	Mixin.into(self)
+	return self
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== a library gets each new object right away
+nothing
+--- Main
+local Mixin = require(game.ReplicatedStorage.Packages.Mixin)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	return Mixin.into(setmetatable({}, Shop))
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== a library gets each object by another name
+nothing
+--- Main
+local Mixin = require(game.ReplicatedStorage.Packages.Mixin)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	local shop = setmetatable({}, Shop)
+	Mixin.into(shop)
+	return shop
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== names are copied into the class
+nothing
+--- Main
+local More = require(game.ReplicatedStorage.Packages.More)
+local Shop = {}
+Shop.__index = Shop
+for name, value in More do
+	Shop[name] = value
+end
+function Shop.new()
+	return setmetatable({}, Shop)
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== the first one is called self
+Main:11
+--- Main
+local Signal = require(game.ReplicatedStorage.Packages.Signal)
+local Shop = {}
+Shop.__index = Shop
+type Shop = { opened: any }
+function Shop.new()
+	local self = setmetatable({ opened = Signal.new() }, Shop)
+	return self
+end
+function Shop.open(self: Shop)
+	self.opened:Fire()
+	self:grabItems()
+end
+return Shop
+=== an own local function gets the object
+Main:14
+--- Main
+local Signal = require(game.ReplicatedStorage.Packages.Signal)
+local Shop = {}
+Shop.__index = Shop
+local function count(shop)
+	return #shop.items
+end
+function Shop.new()
+	local self = setmetatable({ items = {}, opened = Signal.new() }, Shop)
+	count(self)
+	return self
+end
+function Shop:open()
+	self.opened:Fire()
+	self:grabItems()
+end
+return Shop
+=== an own local function gives the object away
+nothing
+--- Main
+local Mixin = require(game.ReplicatedStorage.Packages.Mixin)
+local Shop = {}
+Shop.__index = Shop
+local function mix(shop)
+	Mixin.into(shop)
+end
+function Shop.new()
+	local self = setmetatable({}, Shop)
+	mix(self)
+	return self
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== a module of the game gives the object away
+nothing
+--- Main
+local Mix = require(script.Parent.Mix)
+local Signal = require(game.ReplicatedStorage.Packages.Signal)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	local self = setmetatable({ opened = Signal.new() }, Shop)
+	Mix.into(self)
+	return self
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+--- Mix
+local Mixin = require(game.ReplicatedStorage.Packages.Mixin)
+local Mix = {}
+function Mix.into(thing)
+	Mixin.into(thing)
+end
+return Mix
+=== a method gives the object away
+nothing
+--- Main
+local Mixin = require(game.ReplicatedStorage.Packages.Mixin)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	return setmetatable({}, Shop)
+end
+function Shop:open()
+	self:grabItems()
+end
+function Shop:mix()
+	Mixin.into(self)
+end
+return Shop
+=== a class on a class that the game doesn't have
+nothing
+--- Main
+local Base = require(game.ReplicatedStorage.Packages.Base)
+local Shop = {}
+Shop.__index = Shop
+Shop = setmetatable(Shop, Base)
+function Shop.new()
+	return setmetatable({}, Shop)
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== methods of the class are given by name
+nothing
+--- Main
+local More = require(game.ReplicatedStorage.Packages.More)
+local Shop = {}
+Shop.__index = Shop
+Shop.grabItems = More.grabItems
+function Shop.new()
+	return setmetatable({}, Shop)
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== the class goes into a table that a library gets
+nothing
+--- Main
+local Mixin = require(game.ReplicatedStorage.Packages.Mixin)
+local Shop = {}
+Shop.__index = Shop
+Mixin.all({ Shop })
+function Shop.new()
+	return setmetatable({}, Shop)
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== the class goes into a field
+nothing
+--- Main
+local Mixin = require(game.ReplicatedStorage.Packages.Mixin)
+local Shop = {}
+Shop.__index = Shop
+Mixin.all({ class = Shop })
+function Shop.new()
+	return setmetatable({}, Shop)
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== a method of a library gets the object without parentheses
+nothing
+--- Main
+local Mixin = require(game.ReplicatedStorage.Packages.Mixin)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	local self = setmetatable({}, Shop)
+	Mixin.all { self }
+	return self
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== objects come from a loop
+nothing
+--- Main
+local Base = require(game.ReplicatedStorage.Packages.Base)
+local Shop = {}
+Shop.__index = Shop
+function Shop.all()
+	for _, self in Base.all() do
+		setmetatable(self, Shop)
+	end
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== an object is one of several results
+nothing
+--- Main
+local Base = require(game.ReplicatedStorage.Packages.Base)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	local is_new, self = Base.new()
+	return setmetatable(self, Shop)
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== an object that a library made
+nothing
+--- Main
+local Base = require(game.ReplicatedStorage.Packages.Base)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	return setmetatable(Base.new(), Shop)
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== an object is taken over
+nothing
+--- Main
+local Base = require(game.ReplicatedStorage.Packages.Base)
+local Shop = {}
+Shop.__index = Shop
+function Shop.wrap(base)
+	return setmetatable(base, Shop)
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== objects in a list and as keys, compared and given back
+Main:23
+--- Main
+local Signal = require(game.ReplicatedStorage.Packages.Signal)
+local Shop = {}
+Shop.__index = Shop
+local all, first = {}, nil
+function Shop.new(owner)
+	local shop = setmetatable({ opened = Signal.new(), owner = owner }, Shop)
+	table.insert(all, shop)
+	all[shop] = true
+	first = shop
+	if shop == first then
+		print(shop, typeof(shop))
+	end
+	return shop
+end
+function Shop.is(value)
+	return getmetatable(value) == Shop
+end
+function Shop:open()
+	if self ~= first and self.owner then
+		self.opened:Fire(self.owner)
+	end
+	self.owner = nil
+	self:grabItems()
+end
+return Shop
+=== a table becomes an object
+Main:12
+--- Main
+local Signal = require(game.ReplicatedStorage.Packages.Signal)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	local shop = {}
+	shop.opened = Signal.new()
+	setmetatable(shop, Shop)
+	return shop
+end
+function Shop:open()
+	self.opened:Fire()
+	self:grabItems()
+end
+return Shop
+=== a table that a library had becomes an object
+nothing
+--- Main
+local Mixin = require(game.ReplicatedStorage.Packages.Mixin)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	local shop = {}
+	Mixin.into(shop)
+	setmetatable(shop, Shop)
+	return shop
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== something of a library becomes an object
+nothing
+--- Main
+local Base = require(game.ReplicatedStorage.Packages.Base)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	local shop = Base.new()
+	setmetatable(shop, Shop)
+	return shop
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+=== the class is put behind something that isn't an object yet
+nothing
+--- Main
+local Signal = require(game.ReplicatedStorage.Packages.Signal)
+local Shop = { opened = Signal.new() }
+Shop.__index = Shop
+function Shop.wrap(self)
+	return setmetatable(self, Shop)
+end
+function Shop:open()
+	self:grabItems()
+end
+return Shop
+--- Other
+local Base = require(game.ReplicatedStorage.Packages.Base)
+require(script.Parent.Main).wrap(Base.new()):open()
+=== another script makes something that can have everything
+nothing
+--- Main
+local Signal = require(game.ReplicatedStorage.Packages.Signal)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	return setmetatable({ opened = Signal.new() }, Shop)
+end
+function Shop.open(self)
+	self:grabItems()
+end
+return Shop
+--- Other
+local Shop = require(script.Parent.Main)
+local Clever = { __index = function(_, name) return Shop[name] or print end }
+setmetatable({}, Clever):open()
+=== a function of a table without objects that is given something called self
+nothing
+--- Main
+local Shop = {}
+function Shop.open(self)
+	self:grabItems()
+end
+return Shop
