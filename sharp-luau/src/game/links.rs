@@ -101,6 +101,8 @@ pub struct Learned<'a> {
     pub loads_unknown: bool,
     /// A function answers for each name in one of its tables.
     pub answers_all: bool,
+    /// It changes which names another function knows.
+    pub lends: bool,
 }
 
 /// The names inside "{ start = f, stop = g }".
@@ -527,6 +529,7 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
             }
         }
     }
+    all.lends = lends;
     all.needs_more = (1..=p.size()).any(|index| loads_unknown(p, index));
     all.loads_unknown = (1..=p.size()).any(|index| loads_unknown(p, index) && !answers_all(p, index));
     all.answers_all = (1..=p.size()).any(|index| answers_all(p, index));
