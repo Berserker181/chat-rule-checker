@@ -974,8 +974,8 @@ impl<'a> Checking<'_, 'a> {
         let is_field = p.code(index + 1) != "(";
         let is_of_self = p.code(index - 2) == "self" && !p.is_part(index - 2);
         let is_given = || matches!(mention_at(p, index), mention::GIVEN | mention::RUN);
-        if name.len() < 3 || is_given() || is_field && !is_of_self && (!is_only_changed(p, index) || is_of_roblox(name))
-        {
+        let is_of_other = is_field && !is_of_self;
+        if name.len() < 3 || is_of_other && (!is_only_changed(p, index) || is_of_roblox(name)) || is_given() {
             return;
         }
         // Other checks know what a module has.

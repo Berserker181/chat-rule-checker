@@ -208,6 +208,11 @@ impl<'a> Linter<'a> {
             let is_wrap = self.builtin_path(&inner.func).is_some_and(|path| path == "coroutine.wrap");
             return from(inner.args.first().filter(|_| is_wrap)?, given(args), "this call");
         }
+        // Every call comes here, and putting a path together takes longer than a look at its last name.
+        let (ExprKind::Global(name) | ExprKind::Field(_, name, _)) = &call.func.kind else { return None };
+        if !matches!(&**name, "spawn" | "defer" | "delay") {
+            return None;
+        }
         let path = self.builtin_path(&call.func)?;
         // The old ones give the time that they waited and the time since the start.
         let times = || (vec![Got::COUNT, Got::COUNT], false);
