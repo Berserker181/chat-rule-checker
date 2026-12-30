@@ -7,7 +7,9 @@ use sharp_luau::game::{check, Script};
 /// The rules that find something in one script, each once and in order of the alphabet.
 fn rules(source: &str, runs: Runs) -> String {
     let found = check(&[Script { name: Some("Main"), path: Some("Main"), source, runs }], &[]);
-    let mut rules: Vec<_> = found.iter().map(|finding| finding.rule.name).collect();
+    // What fails on the wrong side has its own tests, in sides.rs.
+    let is_other = |name: &&str| *name != "failing-line";
+    let mut rules: Vec<_> = found.iter().map(|finding| finding.rule.name).filter(is_other).collect();
     rules.sort_unstable();
     rules.dedup();
     rules.join(" ")

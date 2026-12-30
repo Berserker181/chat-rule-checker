@@ -554,7 +554,11 @@ impl Linter<'_> {
     fn method(&mut self, call: &Call, name: &Rc<str>, span: Span) {
         let ty = self.indexed(&call.func, Some(name));
         // An object that the script made, with everything that stands behind it.
-        if self.flow.method_at(span).is_some_and(|value| value.is(NILS)) {
+        let is_list = || {
+            let ExprKind::Local(id) = call.func.ungrouped().kind else { return false };
+            self.lists.get_or_init(|| super::lists::plain_lists(self.ast)).contains(&id)
+        };
+        if self.flow.method_at(span).is_some_and(|value| value.is(NILS)) || is_list() {
             self.error("UnknownMember", span, format!("This object has no function '{name}', so calling it fails"));
         }
         match ty {

@@ -73,6 +73,7 @@ impl<'a> Checking<'_, 'a> {
         self.check_saves(guards);
         self.check_loops();
         self.check_sides();
+        self.check_wrong_side();
     }
 
     // Saving and loading -----------------------------------------------------------------------

@@ -393,7 +393,7 @@ impl<'a> Entry<'a> {
     fn is_same(&self, item: &Item, steps: u64) -> bool {
         let is_same = |old: &Arc<str>, new: &Arc<str>| Arc::ptr_eq(old, new) || old == new;
         !(self.is_unread && self.gave_up.is_none_or(|before| before < steps))
-            && (self.item.runs.side, self.item.runs.is_started) == (item.runs.side, item.runs.is_started)
+            && Runs { is_off: false, ..self.item.runs } == Runs { is_off: false, ..item.runs }
             && is_same(&self.item.name, &item.name)
             && is_same(&self.item.source, &item.source)
     }

@@ -37,6 +37,7 @@ mod weigh;
 mod whole;
 #[doc(hidden)]
 pub mod work;
+mod wrong_side;
 
 use std::cell::OnceCell;
 use std::convert::Infallible;
@@ -283,7 +284,15 @@ fn picture(tree: &parser::Parsed, reading: Reading) -> Picture {
 fn parse<'a>(script: &Script<'a>, picture: &Picture, aims: Aims<'a>) -> Read<'a> {
     let _timer = timings::part(Part::Read);
     let (parsed, file) = Parsed::new(script.source, script.name, picture, aims);
-    (parsed, File { side: script.runs.side, is_started: script.runs.is_started, ..file })
+    (
+        parsed,
+        File {
+            side: script.runs.side,
+            is_started: script.runs.is_started,
+            is_in_place: script.runs.is_in_place,
+            ..file
+        },
+    )
 }
 
 fn read<'a>(script: &Script<'a>, picture: &Picture, aims: Aims<'a>) -> Read<'a> {

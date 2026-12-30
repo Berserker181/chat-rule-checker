@@ -289,11 +289,21 @@ impl Linter<'_> {
         let ty = match self.infer_owner(&call.func) {
             Type::Object(ty, _) => ty,
             Type::Str if &**method == "split" => return Type::Str,
+            Type::Unknown if &**method == "GetDescendants" && self.is_only_of_roblox(method) => "Instance",
             _ => return Type::Unknown,
         };
         let result = self.api.member(ty, method).filter(|member| member.is_method()).and_then(|member| member.result);
         let item = result.and_then(|list| list.strip_prefix('{')?.strip_suffix('}'));
         item.map_or(Type::Unknown, |item| self.object(item))
+    }
+
+    /// Only objects of Roblox have a method with this name, unless the script makes one itself.
+    fn is_only_of_roblox(&self, method: &str) -> bool {
+        let source = String::from_utf8_lossy(self.source);
+        !source.match_indices(method).any(|(at, _)| {
+            let line = source[..at].rsplit('\n').next().unwrap_or_default();
+            line.contains("function ") || source[at + method.len()..].trim_start().starts_with('=')
+        })
     }
 
     /// Notes what the variables of a loop are, if it goes through such a list.
@@ -362,6 +372,11 @@ impl Linter<'_> {
         if let Some((method, _)) = &call.method {
             let receiver = self.infer_owner(&call.func);
             let Type::Object(ty, _) = receiver else {
+                let finds = ["FindFirstChildOfClass", "FindFirstAncestorOfClass"].contains(&&**method);
+                let finds_kind = ["FindFirstChildWhichIsA", "FindFirstAncestorWhichIsA"].contains(&&**method);
+                if (finds || finds_kind) && receiver == Type::Unknown && self.is_only_of_roblox(method) {
+                    return class().map_or(Type::Unknown, |class| Type::Object(class, finds));
+                }
                 // "workspace.Doors" is something in the workspace, whatever it is.
                 if matches!(&**method, "GetChildren" | "GetDescendants") && self.is_inside(&call.func) {
                     return Type::Table;

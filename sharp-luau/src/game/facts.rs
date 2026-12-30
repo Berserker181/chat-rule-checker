@@ -465,6 +465,8 @@ pub struct File<'a> {
     pub side: Side,
     /// Roblox starts it by itself, so it isn't a module.
     pub is_started: bool,
+    /// It starts right where it is, so nothing brings it to another side first.
+    pub is_in_place: bool,
 }
 
 /// Something that runs before the handlers of a router, or that is given to a helper.

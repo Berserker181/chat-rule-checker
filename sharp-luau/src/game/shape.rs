@@ -177,6 +177,7 @@ pub fn head(file: &File) -> u64 {
         limited,
         side: _,
         is_started: _,
+        is_in_place: _,
     } = file;
     print(&(module, requires, reduces, watches, limited))
 }

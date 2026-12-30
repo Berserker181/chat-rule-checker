@@ -1395,7 +1395,7 @@ impl<'a> Parsed<'a> {
         (target, last)
     }
 
-    fn is_param(&self, name: Name) -> bool {
+    pub fn is_param(&self, name: Name) -> bool {
         self.functions.iter().any(|func| func.has_param(name).is_some())
     }
 

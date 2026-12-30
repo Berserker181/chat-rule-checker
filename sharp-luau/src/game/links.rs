@@ -1527,7 +1527,7 @@ fn asks_for_class(p: &Parsed, object: At) -> bool {
 
 /// Something of Roblox with this name. A module can stand in for an object, or for a library:
 /// local table = require(script.Table)
-fn is_of_roblox(name: &str) -> bool {
+pub(super) fn is_of_roblox(name: &str) -> bool {
     // Hundreds of classes have members, and every call in a game asks for its name.
     static NAMES: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         let members = api().types.values().flat_map(|class| class.members.keys());

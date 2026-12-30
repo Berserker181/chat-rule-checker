@@ -389,15 +389,14 @@ impl<'a> Linter<'a> {
             _ => return,
         };
         let Some(function) = function else { return };
+        let given = call.args.iter().zip(of_module(function).iter().skip(skip));
+        needed.extend(given.filter(|(_, needs)| **needs != ANY).map(|(arg, needs)| (arg, *needs)));
         // The interpreter says more, if it can run the call.
         if self.flow.failures().iter().any(|(failing, _)| *failing == span) {
             return;
         }
         for (at, needs) in of_module(function).iter().skip(skip).enumerate().filter(|(_, needs)| **needs != ANY) {
             let arg = call.args.get(at);
-            if let Some(arg) = arg {
-                needed.push((arg, *needs));
-            }
             let kinds = self.kinds_given(call, at);
             if kinds & needs == 0 {
                 let given = arg.map_or("nothing", |_| described(kinds));

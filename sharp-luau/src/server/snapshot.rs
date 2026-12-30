@@ -184,9 +184,9 @@ impl Snapshot {
             all.items.push(Item {
                 number: *id,
                 name: thing.name.as_str().into(),
+                runs: Runs::new(&thing.class, text.context.as_deref(), text.enabled, Some(service)).at(&path),
                 path: path.into(),
                 source: text.source.clone(),
-                runs: Runs::new(&thing.class, text.context.as_deref(), text.enabled, Some(service)),
             });
             all.versions.push(text.version);
         }

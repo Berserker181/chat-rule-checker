@@ -4755,3 +4755,72 @@ nothing
 --- Main
 local ok, gui = pcall(function() return gethui() end)
 print(ok and gui or game.CoreGui)
+=== a list has no methods, in a handler
+Main:3
+--- Main
+local t = {}
+game.Players.PlayerAdded:Connect(function(player)
+	t:insert(player)
+end)
+=== a list has no methods, in a sum of calls
+Main:3
+--- Main
+local t = {}
+game.Players.PlayerAdded:Connect(function(player)
+	print(t:find(player))
+end)
+=== a list that table.insert fills has no methods
+Main:4
+--- Main
+local t = {}
+table.insert(t, 5)
+game.Players.PlayerAdded:Connect(function(player)
+	t:insert(player)
+end)
+=== a list has no methods, in a function
+Main:3
+--- Main
+local t = {}
+local function add(x)
+	t:insert(x)
+end
+add(5)
+=== property no class has, parameter
+Main:3 Main:6
+--- Main
+return function(model)
+	for _, part in pairs(model:GetDescendants()) do
+		part.Trnsparency = 1
+	end
+	local clone = model:Clone()
+	clone:FindFirstChildOfClass("Humanoid").Healthy = 1
+end
+=== tables that somebody else can fill
+nothing
+--- Main
+local handlers, given, named = {}, {}, {}
+local function fill(name, run)
+	handlers[name] = run
+end
+fill("insert", print)
+fill("remove", print)
+named.insert = print
+setmetatable(given, { __index = { insert = print } })
+game.Players.PlayerAdded:Connect(function(player)
+	handlers:insert(player)
+	given:insert(player)
+	named:insert(player)
+end)
+=== a script with its own GetDescendants
+nothing
+--- Main
+local Tree = {}
+Tree.__index = Tree
+function Tree:GetDescendants()
+	return { { Nothing = 5 } }
+end
+return function(tree)
+	for _, one in pairs(tree:GetDescendants()) do
+		one.Nothing = 6
+	end
+end

@@ -7,6 +7,7 @@
 mod calls;
 mod declared;
 mod infer;
+mod lists;
 mod needs;
 mod piling;
 pub(crate) mod roblox;
@@ -354,6 +355,8 @@ struct Linter<'a> {
     assigned: HashSet<Rc<str>>,
     /// Globals that the script calls inside a `pcall`, to see whether they are there.
     tried: HashSet<Rc<str>>,
+    /// The tables that are only ever lists.
+    lists: OnceCell<HashSet<LocalId>>,
     /// Every name that the script uses for a field.
     fields: HashSet<Rc<str>>,
     methods: HashMap<(LocalId, Rc<str>), Method<'a>>,
@@ -418,6 +421,7 @@ impl<'a> Linter<'a> {
             globals: Vec::new(),
             assigned: HashSet::new(),
             tried: HashSet::new(),
+            lists: OnceCell::new(),
             fields: HashSet::new(),
             methods: HashMap::new(),
             given: HashSet::new(),
