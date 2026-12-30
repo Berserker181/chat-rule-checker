@@ -3465,3 +3465,108 @@ local function swap(list)
 	return other
 end
 print(swap(all), all.door:open())
+=== what Roblox makes keeps its type, whatever a switch of another script says
+Main:6
+--- Main
+local O = require(script.Parent.Other) print(O.a)
+local Debug = require(script.Parent.Debug)
+local UP = Vector3.new(0, 1 ,0)
+local function dist(ray)
+	if ray.Distance <= 3 then
+		print(UP:turned(ray.Normal))
+	end
+	if Debug.enabled then
+		Debug.point(ray.Position)
+	end
+end
+return dist
+--- Other
+local M = {} M.a = 1 function M:turned(other) return other end return M
+=== the same with something that a switch changes
+nothing
+--- Main
+local Debug = require(script.Parent.Debug)
+local up = Vector3.new(0, 1, 0)
+local function turn(ray)
+	print(up:turned(ray.Normal))
+	if Debug.enabled then
+		up = Debug.vector
+	end
+end
+workspace.ChildAdded:Connect(turn)
+--- Debug
+return { enabled = false, vector = { turned = function(self, other) return other end } }
+=== an own Vector3
+nothing
+--- Main
+local Debug = require(script.Parent.Debug)
+local Vector3 = Debug.Vector3
+local UP = Vector3.new(0, 1, 0)
+local function turn(ray)
+	print(UP:turned(ray.Normal))
+	if Debug.enabled then
+		print(ray)
+	end
+end
+workspace.ChildAdded:Connect(turn)
+--- Debug
+local Fake = {}
+Fake.__index = Fake
+function Fake.new()
+	return setmetatable({}, Fake)
+end
+function Fake:turned(other)
+	return other
+end
+return { enabled = false, Vector3 = Fake }
+=== a part or a model, but no lamp
+Main:3
+--- Main
+local function make(isPart)
+	local one = if isPart then Instance.new("Part") else Instance.new("Model")
+	one:glow()
+	one:PivotTo(CFrame.new())
+	one.Name = "Door"
+end
+make(true)
+make(false)
+--- Lamp
+local Lamp = {}
+function Lamp:glow() end
+return Lamp
+=== only one of both has it
+nothing
+--- Main
+local function make(isPart)
+	local one = if isPart then Instance.new("Part") else Instance.new("Model")
+	if isPart then
+		one:GetMass()
+	else
+		one:MoveTo(Vector3.zero)
+	end
+end
+make(true)
+make(false)
+=== a part or a table
+nothing
+--- Main
+local function make(isPart)
+	local one = if isPart then Instance.new("Part") else { glow = print }
+	if not isPart then
+		one:glow()
+	end
+end
+make(true)
+make(false)
+=== an instance of a class that somebody else names is no lamp
+Main:3
+--- Main
+local function make(class)
+	local all = { door = Instance.new(class) }
+	all.door:glow()
+end
+make(workspace:GetAttribute("Class"))
+--- Lamp
+local Lamp = {}
+function Lamp:glow() end
+return Lamp

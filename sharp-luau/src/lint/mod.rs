@@ -926,14 +926,15 @@ impl<'a> Linter<'a> {
         }
     }
 
-    /// Is this a member of something of Roblox, such as "camera.ViewportSize.X"? Roblox says what kind of value that is,
-    /// whatever other scripts put into it.
+    /// Is this a member of something of Roblox, such as "camera.ViewportSize.X", or made by it, such as
+    /// "Vector3.new(x, y, z)"? Roblox says what kind of value that is, whatever other scripts put into it.
     fn is_of_roblox(&self, value: &Expr) -> bool {
         match &value.ungrouped().kind {
             ExprKind::Global(name) => self.is_builtin(name),
             ExprKind::Local(id) => matches!(self.facts[*id].ty, Type::Object(..)),
             ExprKind::Field(object, ..) => self.is_of_roblox(object),
-            ExprKind::Call(call) => call.method.is_some() && self.is_of_roblox(&call.func),
+            ExprKind::Call(call) if call.method.is_none() => self.builtin_path(&call.func).is_some(),
+            ExprKind::Call(call) => self.is_of_roblox(&call.func),
             _ => false,
         }
     }

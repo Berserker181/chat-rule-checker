@@ -185,6 +185,15 @@ impl Api {
         false
     }
 
+    /// The nearest class that both are made from.
+    pub fn shared_class(&self, ty: &str, other: &str) -> Option<&'static str> {
+        let (mut next, _) = self.types.get_key_value(ty)?;
+        while !self.inherits(other, next) {
+            next = self.types.get_key_value(self.types[next].parent?)?.0;
+        }
+        Some(*next)
+    }
+
     /// Whether a more specific class has the member.
     pub fn descendant_has(&self, ty: &str, name: &str) -> bool {
         self.types.get(ty).is_some_and(|ty| {

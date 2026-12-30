@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::ast::BinOp;
 use crate::calc::Calc;
 use crate::gives::{Gifts, Name, Results};
+use crate::lint::roblox::api;
 use crate::room::Foreign;
 
 /// Each bit is a kind that a value can have. No bit at all means that there is no value.
@@ -559,6 +560,11 @@ impl What {
                 _ => Self::Open,
             },
             (Self::Object(a, x), Self::Object(b, y)) if a == b => Self::Object(a.clone(), *x && *y),
+            // "found or Instance.new("Part")": at least it is what both classes are made from.
+            (Self::Object(a, _), Self::Object(b, _)) => match api().shared_class(a, b) {
+                Some(class) => Self::Object(class.into(), false),
+                None => Self::Open,
+            },
             _ if self == other => self.clone(),
             _ => Self::Open,
         }

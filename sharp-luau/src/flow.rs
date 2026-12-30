@@ -3638,7 +3638,10 @@ impl<'t, 'p> Walk<'t, 'p> {
             (ExprKind::Field(library, name, _), None) => match (&library.kind, &**name) {
                 (ExprKind::Global(library), _) if self.acts.replaced.contains(&**library) => Value::ALL,
                 (ExprKind::Global(library), name) => match (&**library, name) {
-                    ("Instance", "new") => named(call.args.first()).map_or(Value::ALL, Value::new),
+                    // "Instance.new(class)" makes something, whatever its class is.
+                    ("Instance", "new") => {
+                        Value::new(named(call.args.first()).unwrap_or(What::Object("Instance".into(), false)))
+                    }
                     ("math", "random") => match &call.args[..] {
                         [from, to] if !to.is_multi() => {
                             let (from, to) = (self.value(from, state, lost), self.value(to, state, lost));
