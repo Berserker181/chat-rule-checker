@@ -662,14 +662,42 @@ fn prints(names: &HashSet<Name>) -> Box<[u64]> {
     all.into()
 }
 
-/// The names of all fields that get a value.
+/// Whether somebody makes a table here, so it is none that another script gave to anybody.
+fn is_new_table(value: &Expr) -> bool {
+    match &value.ungrouped().kind {
+        ExprKind::Table(_) => true,
+        ExprKind::Call(call) => {
+            matches!(&call.func.kind, ExprKind::Global(name) if &**name == "setmetatable")
+                && call.args.first().is_some_and(is_new_table)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a field gets a value that is in the table of one of these variables.
+fn of_new_table(target: &Expr, is_new: &dyn Fn(LocalId) -> bool) -> bool {
+    let (ExprKind::Field(object, ..) | ExprKind::Index(object, _)) = &target.kind else { return false };
+    matches!(object.kind, ExprKind::Local(id) if is_new(id))
+}
+
+/// The names of all fields that get a value, except in tables that the script makes itself.
 fn written(ast: &Ast) -> HashSet<Name> {
     let mut names = HashSet::new();
     if ast.main.body.stats.is_empty() {
         return names;
     }
+    let mut new = HashSet::new();
     ast.main.body.each_stat(&mut |stat| {
-        let mut target = |target: &Expr| names.extend(last_name(target));
+        if let StatKind::Local { vars, values } = &stat.kind {
+            let made =
+                vars.iter().zip(values).filter(|(id, value)| !ast.locals[**id].assigned() && is_new_table(value));
+            new.extend(made.map(|(id, _)| *id));
+        }
+        let mut target = |target: &Expr| {
+            if !of_new_table(target, &|id| new.contains(&id)) {
+                names.extend(last_name(target));
+            }
+        };
         match &stat.kind {
             StatKind::Function { target: one, .. } | StatKind::Compound { target: one, .. } => target(one),
             StatKind::Assign { targets, .. } => targets.iter().for_each(target),
@@ -1185,9 +1213,21 @@ impl<'t> Look<'t> {
 
     /// A field gets a value.
     fn write(&mut self, target: &'t Expr, node: Option<Node<'t>>, is_top: bool) {
-        self.writes.extend(last_name(target));
         self.keys(target);
-        match self.chain(target) {
+        let chain = self.chain(target);
+        let is_known = match &chain {
+            // What happens to these is written down apart from this.
+            Some((Root::Own, path)) => !path.contains(&Some(Name::Result)),
+            Some((Root::Need(need), path)) => {
+                !self.needs[*need].steps.is_empty() && !path.contains(&Some(Name::Result))
+            }
+            Some((Root::This(_), _)) | None => false,
+        };
+        let is_new = |id: LocalId| !self.ast.locals[id].assigned() && self.values[id].is_some_and(is_new_table);
+        if !is_known && !of_new_table(target, &is_new) {
+            self.writes.extend(last_name(target));
+        }
+        match chain {
             Some((Root::Need(need), path)) => self.touch(need, path, Act::Writes),
             Some((root, path)) => {
                 let at = target.span.start;

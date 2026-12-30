@@ -3276,3 +3276,110 @@ return Door
 local Door = require(game.ServerScriptService.Doors)
 local door = Door.new()
 print(door.hinge.Name)
+=== what a function gives, in a game that loads modules by a list, if another class has one of this name
+Main:2
+--- Screens
+local Screens = {}
+function Screens.create(id)
+	return { id = id }
+end
+return Screens
+--- Sounds
+local Sounds = {}
+function Sounds.create(id)
+	return "sound" .. id
+end
+return Sounds
+--- Main
+local Screens = require(game.ServerScriptService.Screens)
+print(Screens.create(1) .. "!")
+--- Loader
+local all = {}
+for _, module in game.ServerScriptService:GetChildren() do
+	if module:IsA("ModuleScript") then
+		all[module.Name] = require(module)
+	end
+end
+return all
+=== the same if the one of this name is for a module that nobody knows
+nothing
+--- Screens
+local Screens = {}
+function Screens.create(id)
+	return { id = id }
+end
+return Screens
+--- Main
+local Screens = require(game.ServerScriptService.Screens)
+print(Screens.create(1) .. "!")
+--- Loader
+for _, module in game.ServerScriptService:GetChildren() do
+	if module:IsA("ModuleScript") then
+		local loaded = require(module)
+		function loaded.create(id)
+			return "loaded" .. id
+		end
+	end
+end
+=== the same if the table is only new at first
+nothing
+--- Screens
+local Screens = {}
+function Screens.create(id)
+	return { id = id }
+end
+return Screens
+--- Main
+local Screens = require(game.ServerScriptService.Screens)
+print(Screens.create(1) .. "!")
+--- Loader
+local loaded = {}
+for _, module in game.ServerScriptService:GetChildren() do
+	if module:IsA("ModuleScript") then
+		loaded = require(module)
+		loaded.create = tostring
+	end
+end
+=== the same if a known module gets it, but the function of another one
+Main:3
+--- Screens
+local Screens = {}
+function Screens.create(id)
+	return { id = id }
+end
+return Screens
+--- Sounds
+local Sounds = {}
+return Sounds
+--- Main
+local Screens = require(game.ServerScriptService.Screens)
+require(game.ServerScriptService.Sounds).create = tostring
+print(Screens.create(1) .. "!")
+--- Loader
+local all = {}
+for _, module in game.ServerScriptService:GetChildren() do
+	if module:IsA("ModuleScript") then
+		all[module.Name] = require(module)
+	end
+end
+return all
+=== the same if this one gets it
+nothing
+--- Screens
+local Screens = {}
+function Screens.create(id)
+	return { id = id }
+end
+return Screens
+--- Main
+local Screens = require(game.ServerScriptService.Screens)
+Screens.create = tostring
+print(Screens.create(1) .. "!")
+--- Loader
+local all = {}
+for _, module in game.ServerScriptService:GetChildren() do
+	if module:IsA("ModuleScript") then
+		all[module.Name] = require(module)
+	end
+end
+return all
