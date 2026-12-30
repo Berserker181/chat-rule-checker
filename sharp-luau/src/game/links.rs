@@ -412,6 +412,27 @@ fn is_needed_part(p: &Parsed, index: At) -> bool {
         && p.code(p.path_start(index).wrapping_sub(1)) != "function"
 }
 
+/// Where the names of new objects stand that a function of a module gets, which can listen to them:
+/// remote.Name = "Swing" Combat.start({ remote = remote })
+fn names_handed_on(p: &Parsed) -> Vec<At> {
+    let is_plain = |at: At| p.is_name(at) && !p.is_part(at) && matches!(p.code(at + 1), "," | ";" | ")" | "}");
+    let opens = (4..p.size()).filter(|open| {
+        p.code(*open) == "(" && matches!(p.code(open - 2), "." | ":") && p.aliases.contains(p.name(open - 3))
+    });
+    let given = opens.flat_map(|open| (open + 1..p.end_of(open)).filter(|at| is_plain(*at)));
+    let names: Set<Name> = given.map(|at| p.name(at)).collect();
+    let made = names.iter().filter_map(|name| p.assigned.get(*name)).flat_map(|value| value.first..value.last + 1);
+    let named = (1..p.size()).filter(|at| {
+        let sets_name = p.code(at + 1) == "." && p.code(at + 2) == "Name" && p.code(at + 3) == "=";
+        sets_name && names.contains(&p.name(*at))
+    });
+    made.chain(named.map(|at| at + 4)).filter(|at| p.text(*at).is_some_and(|text| !is_class_of_remote(text))).collect()
+}
+
+fn is_class_of_remote(name: &str) -> bool {
+    matches!(name, "RemoteEvent" | "RemoteFunction" | "UnreliableRemoteEvent")
+}
+
 /// Does this change which names another function knows? "setfenv(start, names)", but not "setfenv(1, names)", which is
 /// about this script itself.
 fn lends_names(p: &Parsed, index: At) -> bool {
@@ -461,17 +482,19 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
         all.module = describe(p, file);
     }
     // A script that only makes the remotes knows all their names, but doesn't listen to them.
-    let is_remote = |at: At| {
-        p.text(at).is_some_and(|text| matches!(text, "RemoteEvent" | "RemoteFunction" | "UnreliableRemoteEvent"))
-    };
+    let is_remote = |at: At| p.text(at).is_some_and(is_class_of_remote);
     let only_makes = !file.hears_players && p.mentions.contains("Instance") && (1..=p.size()).any(is_remote);
+    let handed = if only_makes { names_handed_on(p) } else { Vec::new() };
     let mut fired: Set<&str> = Set::default();
     // setfenv(require(module), { log = print })()
     let lends = (1..=p.size()).any(|index| lends_names(p, index));
     for index in 1..=p.size() {
         let (kind, value) = (p.kind(index), p.code(index));
         let word = p.value(index);
-        if kind != Some(Kind::Symbol) && word.len() > 2 && !(only_makes && kind == Some(Kind::Text)) {
+        if kind != Some(Kind::Symbol)
+            && word.len() > 2
+            && !(only_makes && kind == Some(Kind::Text) && !handed.contains(&index))
+        {
             let says = mention_at(p, index);
             let is_lent = lends && gets_name(p, index);
             *all.mentioned.entry(word).or_default() |= if is_lent { says | mention::LENT } else { says };
