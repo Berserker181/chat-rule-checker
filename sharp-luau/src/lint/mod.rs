@@ -1228,13 +1228,16 @@ impl<'a> Linter<'a> {
     }
 
     /// Does the code around a name only ask whether there is such a thing: "if name then", "name and", "typeof(name)"?
-    fn asks_if_there(&self, span: Span) -> bool {
+    fn asks_if_there(&self, global: &GlobalUse) -> bool {
+        let span = global.span;
         let before = self.source[..span.start as usize].trim_ascii_end();
         let after = self.source[span.end as usize..].trim_ascii_start();
         let is_word =
             |rest: Option<&[u8]>| rest.is_some_and(|rest| !rest.first().is_some_and(u8::is_ascii_alphanumeric));
-        // "assert(typeof(name) == 'table')" stops then.
-        let stops = [&b"assert(type("[..], b"assert(typeof("].iter().any(|call| before.ends_with(call))
+        // "assert(typeof(name) == 'table')" stops then. In a function it is about a parameter. At the beginning of a
+        // script it says what somebody else puts there.
+        let stops = global.function != 0
+            && [&b"assert(type("[..], b"assert(typeof("].iter().any(|call| before.ends_with(call))
             && after.starts_with(b")")
             && after[1..].trim_ascii_start().strip_prefix(b"==").is_some_and(|rest| {
                 let text = rest.trim_ascii_start();
@@ -1271,7 +1274,7 @@ impl<'a> Linter<'a> {
         let is_test = first.contains_key("it") || first.contains_key("describe");
         // "if saveinstance then saveinstance() end" knows that it may not exist.
         let asked: HashSet<&str> =
-            uses.iter().filter(|global| self.asks_if_there(global.span)).map(|global| &*global.name).collect();
+            uses.iter().filter(|global| self.asks_if_there(global)).map(|global| &*global.name).collect();
         let mut unknown = Unknown::default();
         for global in &uses {
             self.steps.tick();

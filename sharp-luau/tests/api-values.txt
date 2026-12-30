@@ -278,6 +278,11 @@ return function(Except)
 	return Except
 end
 ---
+-- what somebody puts in front of the script, which says so at its beginning
+assert(type(RUNNER_PATH) == "string")
+assert(typeof(DEPS) == "table", "no list")
+print(RUNNER_PATH .. DEPS.kind)
+---
 -- asked, because it can be missing
 if typeof(gethui) == "function" then print(gethui()) end
 assert(typeof(gethwid) == "nil", "not here")
