@@ -115,6 +115,8 @@ regressions/joints	feb-2027	ServerScriptService.OldTorso:10	if joint:IsA("Motor6
 regressions/joints	feb-2027	ServerScriptService.Bow:13	other.C0 = CFrame.new(0, 1, 0)
 regressions/joints	feb-2027	ReplicatedStorage.Holder:7	joints.RightShoulder.C0 = CFrame.new(1, 0, 0)
 regressions/joints	feb-2027	ReplicatedStorage.Lean:8	joints.Waist.C0 = CFrame.new(0, 1, 0)
+regressions/joints	feb-2027	StarterPlayer.StarterCharacterScripts.LookAt:5	Waist.C0 = start * CFrame.Angles(0, 1, 0)
+regressions/joints	feb-2027	StarterPlayer.StarterCharacterScripts.LookAt:7	if joint:IsA("Motor6D") then
 regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.Nozzle:9	nozzle:SetAttribute("Label", value)
 regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.TextFirst:5	sign:SetAttribute("Label", value)
 regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.EarlyReturn:5	sign:SetAttribute("Label", value)

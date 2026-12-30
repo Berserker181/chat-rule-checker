@@ -934,7 +934,13 @@ impl<'a> Checking<'_, 'a> {
             Some(get - 2).filter(|owner| p.is_part(*owner) || search(*owner).is_some())
         };
         let Some(owner) = search(joint).map(|open| open - 3).or_else(in_loop) else { return false };
-        p.code(owner) == "Torso" || search(owner).is_some_and(|open| p.text(open + 1) == Some("Torso"))
+        // local Torso = character:WaitForChild("UpperTorso")
+        let source = p.assigned.get(p.name(owner)).filter(|_| !p.is_part(owner));
+        match source {
+            Some(source) if search(owner).is_none() => p.name_ending(source.last) == Some("Torso"),
+            Some(_) => search(owner).is_some_and(|open| p.text(open + 1) == Some("Torso")),
+            None => p.code(owner) == "Torso",
+        }
     }
 
     /// Does the script also know what to do if the joint in `joint:IsA("Motor6D")` is one of the new ones? Then it reads

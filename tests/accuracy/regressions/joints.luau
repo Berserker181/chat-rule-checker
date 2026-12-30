@@ -210,7 +210,13 @@ function Singer.new(character)
 		motor.Parent = motor.Part1
 		motors[joint[1]] = motor
 	end
-	return { motors = motors }
+	return { motors = motors, model = character }
+end
+function Singer.show(singer, name)
+	local part = singer.model:FindFirstChild(name)
+	if part and part:IsA("BasePart") then
+		part.Transparency = 0
+	end
 end
 function Singer.breathe(singer, amount)
 	singer.motors.Waist.C0 = CFrame.new(0, amount, 0) --! feb-2027: fine | the script made this joint, and it stays what it is
@@ -242,5 +248,17 @@ local storage = game:GetService("ReplicatedStorage")
 local Singer = require(storage.Singer)
 local singer = Singer.new(script.Parent.Character)
 Singer.breathe(singer, 1)
+Singer.show(singer, script.Name)
 require(storage.Holder).hold(script.Parent.Character, script.Tool, singer.motors)
 require(storage.Lean).start(script.Parent.Character)
+--@@ StarterPlayer.StarterCharacterScripts.LookAt (LocalScript)
+local character = script.Parent
+local Torso = character:WaitForChild("UpperTorso")
+local Waist = Torso:WaitForChild("Waist")
+local start = Waist.C0
+Waist.C0 = start * CFrame.Angles(0, 1, 0) --! feb-2027: confirmed | only the variable has the old name
+for _, joint in Torso:GetChildren() do
+	if joint:IsA("Motor6D") then --! feb-2027: confirmed | the same in a loop
+		joint.Enabled = false
+	end
+end

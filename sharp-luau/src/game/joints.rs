@@ -44,7 +44,16 @@ pub fn is_built_here(p: &Parsed, name: &str) -> bool {
         if is_search && p.code(at + 1) != "=" {
             // The search for a part, such as :FindFirstChild("Head"), finds no joint.
             let is_other = |text: &str| is_own_name(text) && !matches!(text, "Motor6D" | "JointInstance" | "Motor");
-            if !p.text(at + 2).is_some_and(is_other) {
+            // local part = rig:FindFirstChild(name) if part and part:IsA("BasePart") then
+            let is_part = || {
+                let start = p.chain_start(at);
+                p.code(start - 1) == "=" && p.name(start - 2).variable > 0 && {
+                    let is_it = |at: &At| p.name(*at) == p.name(start - 2) && !p.is_part(*at);
+                    let asks = |at: At| p.code(at + 2) == "IsA" && p.text(at + 4).is_some_and(is_other);
+                    (start..=p.size()).filter(is_it).any(asks)
+                }
+            };
+            if !p.text(at + 2).map_or_else(is_part, is_other) {
                 return false;
             }
         }
