@@ -4824,3 +4824,97 @@ return function(tree)
 		one.Nothing = 6
 	end
 end
+=== what an object of a class that says everything certainly does not have
+Door:11 Door:14 Door:18
+--- Door
+local Door = {}
+Door.__index = Door
+function Door.new(part)
+	local self = setmetatable({}, Door)
+	self.part = part
+	self.listeners = {}
+	self.waiting = nil
+	return self
+end
+function Door:open()
+	self.settings.speed = 5
+	self.part.Transparency = 0.5
+	self.waiting:cancel()
+	self:refresh()
+end
+function Door:close()
+	self:open()
+	for _, one in self.opened do one() end
+end
+return Door
+--- Shop
+local Door = require(script.Parent.Door)
+local Shop = { settings = { speed = 1 }, opened = {} }
+function Shop:refresh() print(self.settings.speed, self.opened) end
+Shop:refresh()
+Door.new(workspace.Door):open()
+Door.new(workspace.Door):close()
+=== another script puts it into the object, or builds on the class, or the class asks for it
+nothing
+--- Door
+local Door = {}
+Door.__index = Door
+function Door.new()
+	local self = setmetatable({}, Door)
+	return self
+end
+function Door:open()
+	self.settings.speed = 5
+	self:refresh()
+	if self.sound then self.sound:Play() end
+end
+return Door
+--- Shop
+local Door = require(script.Parent.Door)
+local door = Door.new()
+door.settings = {}
+function door:refresh() print(self) end
+door:open()
+local Other = { sound = 1 }
+print(Other.sound)
+--- Base
+local Base = {}
+Base.__index = Base
+function Base.new() return setmetatable({}, Base) end
+function Base:run() self:update() self.state.count = 1 end
+return Base
+--- Sub
+local Base = require(script.Parent.Base)
+local Sub = setmetatable({}, { __index = Base })
+Sub.__index = Sub
+function Sub.new()
+	local self = setmetatable(Base.new(), Sub)
+	self.state = {}
+	return self
+end
+function Sub:update() print(self) end
+Sub.new():run()
+return Sub
+=== an object that takes its things away in a loop
+Main:3
+--- Main
+local Maid = require(script.Parent.Maid)
+local maid = Maid.new()
+maid:task(print)
+maid:Task(print)
+print(task)
+--- Maid
+local Maid = {}
+Maid.__index = Maid
+local known = setmetatable({}, { __mode = "k" })
+function Maid.new()
+	local self = setmetatable({}, Maid)
+	self.list = {}
+	known[self] = true
+	return self
+end
+function Maid:Task(one) table.insert(self.list, one) end
+function Maid:Destroy()
+	for key in pairs(self) do self[key] = nil end
+end
+return Maid

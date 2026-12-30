@@ -917,7 +917,7 @@ impl<'w, 'a> Ask<'w, 'a> {
         self.stands(name, |all| all & mention::FIRED == 0 && all != mention::TYPED)
     }
     /// Whether the name stands in a script that says this about it.
-    fn stands(self, name: &str, says: impl Fn(u8) -> bool) -> bool {
+    fn stands(self, name: &str, says: impl Fn(u16) -> bool) -> bool {
         self.asker.note(MENTIONED, name);
         // Few scripts ask this, and one set with all names of the game takes longer than the rest of the game.
         self.game.scripts.iter().any(|script| script.links.mentioned.get(name).is_some_and(|all| says(*all)))
@@ -1019,6 +1019,10 @@ impl<'w, 'a> Ask<'w, 'a> {
     /// Whether a name stands anywhere in the game.
     pub fn is_there(self, name: &str) -> bool {
         self.stands(name, |all| all != 0)
+    }
+    /// Whether a script can put something with this name into a thing that it doesn't make itself.
+    pub fn is_put(self, name: &str) -> bool {
+        self.stands(name, |all| all & mention::PUT != 0)
     }
     /// Whether a type says that something has this name.
     pub fn is_typed(self, name: &str) -> bool {

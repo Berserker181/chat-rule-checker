@@ -23,21 +23,23 @@ use crate::sources::{makes_store, Given, Kind as Thing};
 /// What the places where a word stands say about whether the game has something with this name.
 pub mod mention {
     /// There can be such a thing: "routes = {}", "if self.routes then", "routes" in a text.
-    pub const GIVEN: u8 = 1;
+    pub const GIVEN: u16 = 1;
     /// The line fails if there is none: "self.routes[name]".
-    pub const NEEDED: u8 = 2;
+    pub const NEEDED: u16 = 2;
     /// It's called as a part of something: "door:Open()".
-    pub const PART: u8 = 4;
+    pub const PART: u16 = 4;
     /// It's called by itself: "open()".
-    pub const RUN: u8 = 8;
+    pub const RUN: u16 = 8;
     /// This script sends messages through a remote with this name, which says nothing about who listens.
-    pub const FIRED: u8 = 16;
+    pub const FIRED: u16 = 16;
     /// A type says that something has it.
-    pub const TYPED: u8 = 32;
+    pub const TYPED: u16 = 32;
     /// This script changes which names a function of another one knows, and this can be one of them.
-    pub const LENT: u8 = 64;
+    pub const LENT: u16 = 64;
     /// A module calls it on itself: "self:DebugLog(text)".
-    pub const OF_SELF: u8 = 128;
+    pub const OF_SELF: u16 = 128;
+    /// This script can put it into something that it doesn't make itself: "door.Opened = true".
+    pub const PUT: u16 = 256;
 }
 
 /// A function that a module gives to other scripts. We can't always see its parameters.
@@ -101,7 +103,7 @@ pub struct Learned<'a> {
     /// The folders of which it loads modules without saying their names. Nothing for one that nobody knows.
     pub folders: Vec<Option<Box<str>>>,
     /// All words and texts of the script, and what the places where one stands say about whether there is such a thing.
-    pub mentioned: Map<&'a str, u8>,
+    pub mentioned: Map<&'a str, u16>,
     /// It loads something that isn't in the game, or that nobody knows.
     pub needs_more: bool,
     /// The same, apart from functions that answer for each name.
@@ -298,6 +300,14 @@ fn objects_of<'a>(p: &Parsed<'a>, class: &str, bases: &[Target]) -> Option<Vec<&
                     continue;
                 }
                 let is_own = given.len() == 2 && p.single(given[1]) == class;
+                // "setmetatable({}, { __mode = "k" })" is another table, which gets nothing from there.
+                let is_weak = given.len() == 2
+                    && p.code(given[1].first) == "{"
+                    && given[1].last == given[1].first + 4
+                    && p.code(given[1].first + 1) == "__mode";
+                if is_weak {
+                    continue;
+                }
                 // "setmetatable(self, { __index = ... })" could give it anything.
                 if !is_own {
                     return None;
@@ -307,6 +317,10 @@ fn objects_of<'a>(p: &Parsed<'a>, class: &str, bases: &[Target]) -> Option<Vec<&
             "rawset" => return None,
             "=" if p.code(index - 1) == "]" => {
                 let open = p.open_of(index - 1)?;
+                // "self[key] = nil" only takes things away.
+                if p.code(index + 1) == "nil" && !matches!(p.code(index + 2), "or" | "==" | "~=") {
+                    continue;
+                }
                 if matches!(p.code(open - 1), "self" | "object") || p.code(open - 1) == class {
                     return None;
                 }
@@ -406,7 +420,7 @@ fn is_called_as_part(p: &Parsed, index: At) -> bool {
         && p.code(p.path_start(index).wrapping_sub(1)) != "function"
 }
 
-fn mention_at(p: &Parsed, index: At) -> u8 {
+fn mention_at(p: &Parsed, index: At) -> u16 {
     if is_called_as_part(p, index) {
         let is_of_self = p.code(index - 1) == ":" && p.code(index - 2) == "self" && !p.is_part(index - 2);
         mention::PART | if is_of_self { mention::OF_SELF } else { 0 }
@@ -527,6 +541,39 @@ fn gets_name(p: &Parsed, index: At) -> bool {
     is_function || p.code(index + 1) == "=" && p.code(index - 1) != "local"
 }
 
+/// Stands for a script that hands a whole module on, in the list of what is put into modules.
+const WHOLE: &str = "*";
+
+/// Does a script do more with the module at `index` than use its parts: "setmetatable(object, Door)", "Base = Door"?
+fn goes_on_whole(p: &Parsed, index: At) -> bool {
+    p.kind(index) == Some(Kind::Name)
+        && !p.is_part(index)
+        && !matches!(p.code(index + 1), "." | ":" | "=" | "::")
+        && !matches!(p.code(index - 1), "local" | "function")
+        && !(p.in_table(index) && p.code(index + 1) == "=")
+}
+
+/// Does this put something with this name into a thing that the script got from elsewhere? "door.Opened = true", but not
+/// after "local door = {}", and not "self.Opened = true", which is about an object of this script.
+fn puts_at(p: &Parsed, index: At) -> bool {
+    if !p.is_part(index) || !p.is_name(index) {
+        return false;
+    }
+    let start = p.path_start(index);
+    let is_function = p.code(start - 1) == "function";
+    if !is_function && p.code(index + 1) != "=" && !sets_several(p, start) {
+        return false;
+    }
+    let is_direct = start + 2 == index && p.is_name(start) && !p.is_part(start);
+    let is_new = || {
+        p.assigned.get(p.name(start)).is_some_and(|value| {
+            let first = if p.code(value.first) == "setmetatable" { value.first + 2 } else { value.first };
+            p.code(first) == "{"
+        })
+    };
+    !(is_direct && (p.code(start) == "self" || is_new()))
+}
+
 /// "__index = function(_, name) ... end"
 pub(super) fn answers_all(p: &Parsed, index: At) -> bool {
     p.code(index) == "__index" && p.code(index + 1) == "=" && p.code(index + 2) == "function"
@@ -585,7 +632,12 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
         {
             let says = mention_at(p, index);
             let is_lent = lends && gets_name(p, index);
-            *all.mentioned.entry(word).or_default() |= if is_lent { says | mention::LENT } else { says };
+            let is_put = kind == Some(Kind::Text) || puts_at(p, index);
+            *all.mentioned.entry(word).or_default() |=
+                says | if is_lent { mention::LENT } else { 0 } | if is_put { mention::PUT } else { 0 };
+        }
+        if let Some(module) = p.aliases.get(p.name(index)).filter(|_| goes_on_whole(p, index)) {
+            all.patched.push((module.itself(), WHOLE));
         }
         if let Some(name) = fires_at(p, index) {
             fired.insert(name);
@@ -1002,7 +1054,13 @@ impl<'a> Checking<'_, 'a> {
         // Other checks know what a module has.
         let is_module = || p.stands_for(index).is_some() || self.source_module(index - 2).is_some();
         let is_known = || matches!(name, "typeof" | "disconnect") || is_of_roblox(name) || is_module();
-        if !is_field && is_known() || game.may_be_there(name, own) {
+        if !is_field && is_known() {
+            return;
+        }
+        if game.may_be_there(name, own) {
+            if is_of_self {
+                self.check_own_absent(index);
+            }
             return;
         }
         let is_own = || is_of_self && self.is_own_object(index);
@@ -1087,6 +1145,55 @@ impl<'a> Checking<'_, 'a> {
         self.report(Problem { why: Some(why), todo, ..Problem::new(rule, p.line(index)) });
     }
 
+    /// The same if other things in the game have that name, but this class certainly doesn't: its script says everything
+    /// about it and never gives it that, and no other script puts something with that name into what it gets.
+    fn check_own_absent(&mut self, index: At) {
+        let (p, game) = (self.p, self.game.expect("only called with a game"));
+        let name = p.code(index);
+        let is_there = |at: At| {
+            if p.value(at) != name || p.kind(at) == Some(Kind::Symbol) {
+                return false;
+            }
+            let is_part = p.is_part(at) && p.is_name(at);
+            is_part && mention_at(p, at) == mention::GIVEN || p.text(at).is_some() || p.in_table(at) && !is_part
+        };
+        if (1..=p.size()).any(is_there) || game.is_put(name) {
+            return;
+        }
+        let of_class = p.functions.iter().filter(|func| func.owner.is_some() && func.holds(index));
+        let class = of_class.min_by_key(|func| func.last - func.first).and_then(|func| func.owner);
+        let is_given = p.return_at.is_some_and(|at| class == Some(p.code(at + 1)));
+        // Somebody can build another class on one that a library gives, and call its functions on that.
+        let is_closed = || match p.itself().filter(|_| is_given) {
+            Some(own) => {
+                game.is_required(own) && game.children(own).next().is_none() && !game.is_patched(own, WHOLE)
+            }
+            None => true,
+        };
+        // Whoever makes the objects decides what is in them.
+        let makes_object = |at: At| {
+            p.code(at) == "setmetatable" && p.arguments(at + 1).get(1).is_some_and(|given| Some(p.single(*given)) == class)
+        };
+        if !(1..=p.size()).any(makes_object) {
+            return;
+        }
+        if !self.is_own_object(index) || !is_closed() || !self.is_of_own_class(index) {
+            return;
+        }
+        let line = p.line(index);
+        if self.has_seen("failing-line", line) || self.has_seen("missing-function", line) {
+            return;
+        }
+        let is_call = p.code(index + 1) == "(";
+        let (what, rule) = if is_call { ("function ", "missing-function") } else { ("", "failing-line") };
+        let word = class.unwrap_or("this class");
+        let why = format!(
+            "This script never gives an object of {word} a {what}\"{name}\", so this line stops the script with an error."
+        );
+        let todo = self.near_field(index).map(|meant| format!("Did you mean \"{meant}\"?"));
+        self.report(Problem { why: Some(why), todo, ..Problem::new(rule, line) });
+    }
+
     /// Does this object come from a call that also says whether there is one, and does somebody ask for that before
     /// `index`? "local found, Promise = findPromise()", and then "if found then Promise.resolve() end".
     fn is_optional(&self, object: At, index: At) -> bool {
@@ -1167,7 +1274,8 @@ impl<'a> Checking<'_, 'a> {
             p.code(at) == "rawset"
                 || p.code(at) == "self" && p.code(at + 1) == "[" && {
                     let end = p.end_of(at + 1);
-                    p.code(end + 1) == "=" && !(p.text(at + 2).is_some() && end == at + 3)
+                    let is_nil = p.code(end + 2) == "nil" && !matches!(p.code(end + 3), "or" | "==" | "~=");
+                    p.code(end + 1) == "=" && !is_nil && !(p.text(at + 2).is_some() && end == at + 3)
                 }
         };
         // "function Door.open(self: Door)", but "self" can be anything if there are no objects of Door.
