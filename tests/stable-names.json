@@ -87,6 +87,7 @@
 		"LocalUnused",
 		"MethodCall",
 		"MisleadingAndOr",
+		"MisspelledField",
 		"ReadOnlyMember",
 		"SelfAssignment",
 		"SimplerCode",
