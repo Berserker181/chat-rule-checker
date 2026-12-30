@@ -1399,25 +1399,43 @@ fn is_misspelled(called: &str, meant: &str) -> bool {
     } else {
         // A library can have "GetTag" where Roblox has "GetTags".
         let is_plural = called.trim_end_matches('s') == meant.trim_end_matches('s') && called.len() < 12;
-        called.len() > 7 && !is_plural && starts_same()
+        called.len() > 7 && !is_plural && starts_same() && !says_something_else(called, meant)
     }
+}
+
+/// "WaitForChildBy" has one word more than "WaitForChild", and the "Flags" of "GetFlags" aren't the "Tags" of "GetTags":
+/// whoever wrote that meant another function.
+fn says_something_else(called: &str, meant: &str) -> bool {
+    let (called, meant) = (words(called), words(meant));
+    if called.len() > meant.len() {
+        return has_in_order(&called, &meant);
+    }
+    let is_other = |(one, other): (&&str, &&str)| {
+        one != other && {
+            let edits = one.len().max(other.len()) / 3;
+            roblox::distance(&one.to_ascii_lowercase(), &other.to_ascii_lowercase(), edits).is_none()
+        }
+    };
+    called.len() == meant.len() && called.iter().zip(&meant).any(is_other)
 }
 
 /// "FindFirstOfClass" instead of "FindFirstChildOfClass"
 fn leaves_out_words(called: &str, meant: &str) -> bool {
-    let words = |name: &str| -> Vec<String> {
-        let mut all: Vec<String> = Vec::new();
-        for letter in name.chars() {
-            match all.last_mut() {
-                Some(word) if !letter.is_ascii_uppercase() => word.push(letter),
-                _ => all.push(letter.into()),
-            }
-        }
-        all
-    };
     let (called, meant) = (words(called), words(meant));
-    let mut rest = meant.iter();
-    called.len() > 2 && called.len() < meant.len() && called.iter().all(|word| rest.any(|other| other == word))
+    called.len() > 2 && called.len() < meant.len() && has_in_order(&meant, &called)
+}
+
+/// "Wait", "For" and "Child" of "WaitForChild"
+fn words(name: &str) -> Vec<&str> {
+    let starts = |(at, letter): (usize, char)| (at > 0 && letter.is_ascii_uppercase()).then_some(at);
+    let mut from = 0;
+    let ends = name.char_indices().filter_map(starts).chain([name.len()]);
+    ends.map(|end| &name[std::mem::replace(&mut from, end)..end]).collect()
+}
+
+fn has_in_order(all: &[&str], some: &[&str]) -> bool {
+    let mut rest = all.iter();
+    some.iter().all(|word| rest.any(|other| other == word))
 }
 
 /// Is the last argument "..."? Then we can't tell how many there are.
