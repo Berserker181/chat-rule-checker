@@ -198,3 +198,4 @@ trash-rpg	unheard-remote	*	wrong	other	the table says blockEnd = Remotes.get("Bl
 inflate-every-second	ignored-load-error	*	right		after a failed load the player starts from the beginning, which is saved
 ability-codex	failing-line	src.shared.packages.roact-spring.Signal:117	right		"function Signal()" put a function into Signal, and that can not get a metatable
 rented	failing-line	arc.Game.Workspace.Modules.Values:66	right		Values has FetchRel and no FetchGet, nor has any other script
+jojo-stand-legacy	failing-line	src.server.BasicCombat.StandModules.StickyFingers.AbilityRegistry:83	right		ZipperPull(standModel) reads standModel.Parent at once, and gets nothing here

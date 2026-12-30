@@ -211,6 +211,7 @@ hotshot	old-chat-call	src.ReplicatedStorage.Modules.Commands.CommandsServer.Cmdr
 imperium	may-2027	src.ServerScriptService.Game.Start:168
 imperium	unfiltered-text	src.ServerScriptService.Lobby.Start:55
 inflate-every-second	ignored-load-error	src.ServerScriptService.DataHandler:107
+jojo-stand-legacy	failing-line	src.server.BasicCombat.StandModules.StickyFingers.AbilityRegistry:83
 jojo-stand-legacy	feb-2027	src.clientchar.Ragdoll:10
 jojo-stand-legacy	free-item	src.server.DataSaving.TradeSystem:102
 jojo-stand-legacy	ignored-load-error	src.server.Objectives.OneVsOneModule:197
