@@ -93,8 +93,15 @@ impl<'a> Checking<'_, 'a> {
             let says_queue = |at: At| has_any(p.code(at), &["queue", "addrequest"]);
             p.code(open) == "(" && open > 1 && (p.chain_start(open - 1)..open).any(says_queue)
         };
-        p.around(index)
-            .any(|number| guards.functions.contains(&number) || world.is_protected(own(number)) || is_queued(number))
+        for number in p.around(index) {
+            if guards.functions.contains(&number) || world.is_protected(own(number)) || is_queued(number) {
+                return true;
+            }
+            if p.runs_alone(number) {
+                return false;
+            }
+        }
+        false
     }
 
     /// A save that stands alone can be wrapped. If its result is used, the owner must decide what to do.

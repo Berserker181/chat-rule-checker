@@ -45,3 +45,30 @@ local store = game:GetService("DataStoreService"):GetDataStore("Coins")
 Tools.try(function()
 	return store:SetAsync("try", 1) --! unprotected-save: confirmed | this one catches nothing
 end)
+--@@ ServerScriptService.OwnThread (Script)
+local store = game:GetService("DataStoreService"):GetDataStore("Coins")
+local function saveAtOnce()
+	store:SetAsync("once", 1) --! unprotected-save: fine | pcall runs this function
+end
+local function saveLoop()
+	task.spawn(function()
+		while task.wait(60) do
+			store:SetAsync("loop", 1) --! unprotected-save: confirmed | it runs in a thread of its own, where nobody waits for it
+		end
+	end)
+	game.Players.PlayerRemoving:Connect(function(player)
+		store:SetAsync("leaves", 1) --! unprotected-save: confirmed; no-shutdown-save: confirmed | it runs much later, when nobody waits for it
+	end)
+	task.delay(5, function()
+		pcall(function()
+			store:SetAsync("inner", 1) --! unprotected-save: fine | with a pcall of its own
+		end)
+	end)
+end
+local isDone, problem = pcall(function()
+	saveAtOnce()
+	saveLoop()
+end)
+if not isDone then
+	warn(problem)
+end

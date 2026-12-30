@@ -1748,6 +1748,22 @@ impl<'a> Parsed<'a> {
         self.code(start - 1) == "(" && matches!(self.code(start - 2), "pcall" | "xpcall")
     }
 
+    /// Does the function run in a thread of its own, or whenever something happens? Then nobody waits for it, and a
+    /// pcall around the place where it is written catches nothing of what goes wrong in it.
+    pub fn runs_alone(&self, func: usize) -> bool {
+        let start = self.functions[func].start;
+        let open = self.outer_open(start);
+        if self.code(open) != "(" || !matches!(self.code(start - 1), "(" | ",") {
+            return false;
+        }
+        match self.code(open - 1) {
+            "spawn" | "defer" | "delay" => !self.is_part(open - 1) || self.code(open - 3) == "task",
+            "wrap" | "create" => self.code(open - 3) == "coroutine",
+            "Connect" | "Once" => self.code(open - 2) == ":",
+            _ => false,
+        }
+    }
+
     /// Is the value at `first` what "pcall" runs? "pcall(save)", but also "task.spawn(pcall, save)",
     /// "coroutine.wrap(pcall)(save)" and "coroutine.resume(coroutine.create(pcall), save)".
     pub fn is_for_pcall(&self, first: At) -> bool {
