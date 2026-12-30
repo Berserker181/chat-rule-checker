@@ -83,10 +83,14 @@ impl<'a> Aims<'a> {
         &self.folders
     }
 
+    /// The full name of the script itself.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
     /// Whether the script is in one of these folders, or could be.
     pub fn is_in<'f>(&self, folders: impl IntoIterator<Item = &'f Option<Box<str>>>) -> bool {
-        let holds = |folder: &str| self.path.strip_prefix(folder).is_some_and(|rest| rest.starts_with('.'));
-        folders.into_iter().any(|folder| folder.as_deref().is_none_or(holds))
+        is_in(&self.path, folders)
     }
 
     /// Whether the script only gets to the devices of the players, and never runs on the server.
@@ -99,6 +103,12 @@ impl<'a> Aims<'a> {
         let found = self.requires.binary_search_by_key(&start, |(at, _)| *at as usize).ok()?;
         Some(self.requires[found].1)
     }
+}
+
+/// Whether the script with this full name is in one of these folders, or could be.
+pub fn is_in<'f>(path: &str, folders: impl IntoIterator<Item = &'f Option<Box<str>>>) -> bool {
+    let holds = |folder: &str| path.strip_prefix(folder).is_some_and(|rest| rest.starts_with('.'));
+    folders.into_iter().any(|folder| folder.as_deref().is_none_or(holds))
 }
 
 /// The first part of a full name.

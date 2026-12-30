@@ -3594,6 +3594,51 @@ function Shop:KnitStart()
 	self:setState({ open = self:getState() })
 end
 return Shop
+=== services that a framework outside of the game loads and fills
+nothing
+--- Shop
+local Shop = {}
+local others
+function Shop:Init()
+	others = self:FindOthers("Bank")
+	self:Tell(self.Settings.Name)
+end
+return Shop
+--- Bank
+local Bank = {}
+function Bank:Start()
+	self:Watch("Money")
+end
+return Bank
+=== the same services with a script that loads and starts them
+Bank:3
+--- Main
+local shop, bank = require(script.Parent.Shop), require(script.Parent.Bank)
+shop:Init()
+bank:Start()
+--- Shop
+local Shop = {}
+function Shop:Init()
+	print("Shop")
+end
+return Shop
+--- Bank
+local Bank = {}
+function Bank:Start()
+	self:Watch("Money")
+end
+return Bank
+=== a list of functions that calls itself by its name, which nothing loads yet
+Tables:6
+--- Tables
+local Tables = {}
+function Tables:Keys(list)
+	return list
+end
+function Tables:First(list)
+	return Tables:Kys(list)[1]
+end
+return Tables
 === the same in a class on a class that the game does not have
 nothing
 --- Main

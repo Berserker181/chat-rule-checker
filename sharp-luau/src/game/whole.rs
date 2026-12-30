@@ -24,7 +24,7 @@ use super::follow::{is_for_all, related, says_little};
 use super::known::Known;
 use super::learn::Learned;
 use super::links::{mention, Heard, Module, Typed};
-use super::places::Aims;
+use super::places::{is_in, Aims};
 use super::shape::{self, print};
 use super::timings::{self, Part};
 use super::util::{Map, Ordered, Quick, Set};
@@ -972,6 +972,28 @@ impl<'w, 'a> Ask<'w, 'a> {
         };
         self.game.scripts.iter().any(wants)
     }
+    /// Whether a script that starts by itself loads this module, itself or over other modules, also by loading everything
+    /// in its folder.
+    pub fn is_loaded(self, first: FileId) -> bool {
+        self.asker.note(REQUIRED, "");
+        let (mut seen, mut left) = (Set::default(), vec![first]);
+        while let Some(file) = left.pop() {
+            let script = &self.game.scripts[file as usize];
+            if script.links.starts || seen.len() > MOST {
+                return true;
+            }
+            let Some(module) = script.file.module.filter(|_| seen.insert(file)) else { continue };
+            self.asker.note(REQUIRED, module);
+            let is_it = |target: &Target<'a>| {
+                target.name == module && (target.which == Which::ByName || self.unique(*target) == Some(file))
+            };
+            let loads = |other: &Arc<Learned<'a>>| {
+                other.file.requires.0.iter().any(is_it) || is_in(&script.links.path, &other.links.folders)
+            };
+            left.extend((0..).zip(&self.game.scripts).filter(|(_, other)| loads(other)).map(|(at, _)| at));
+        }
+        false
+    }
     fn leads_only_to(self, first: FileId, is_open: impl Fn(&super::links::Learned) -> bool) -> bool {
         let (mut seen, mut left) = (Set::default(), vec![first]);
         while let Some(file) = left.pop() {
@@ -1191,13 +1213,13 @@ fn parts(script: &Learned, number: usize, marks: &[u32]) -> Vec<(Cell, u64)> {
         }
     }
     for target in &file.requires.0 {
-        put!(REQUIRED, target.name, print(&target.which));
+        put!(REQUIRED, target.name, print(&(target.which, number, links.starts)));
     }
     for target in &links.wants {
         put!(REQUIRED, target.name, print(&("wants", target.which)));
     }
     if !links.folders.is_empty() {
-        put!(REQUIRED, "", print(&links.folders));
+        put!(REQUIRED, "", print(&(&links.folders, number, links.starts)));
     }
     for clean in &file.cleans {
         put!(REDUCERS, (), print(clean));
