@@ -267,6 +267,22 @@ impl<'a> Checking<'_, 'a> {
         p.code(first - 1) == "local" || (p.code(last + 1) == "=" && p.starts_statement(first))
     }
 
+    /// Does the loop around the load at `index` only end once `ok` is true? "while not ok do ok, data = pcall(...) end"
+    fn tries_until(&self, ok: At, index: At) -> bool {
+        let p = self.p;
+        let first = p.enclosing(index).map_or(1, |func| func.first);
+        let is_ok = |at: At| p.name(at) == p.name(ok) && !p.is_part(at);
+        (first..index).any(|at| match p.code(at) {
+            // "while not ok and tries < 5 do" ends without it too.
+            "do" if p.end_of(at) > index => p.code(at - 3) == "while" && p.code(at - 2) == "not" && is_ok(at - 1),
+            "repeat" if p.end_of(at) > index => {
+                let end = p.end_of(at);
+                p.code(end) == "until" && is_ok(end + 1) && p.starts_statement(end + 2)
+            }
+            _ => false,
+        })
+    }
+
     /// "local ok, data = pcall(...)" where ok is never looked at again.
     /// `back` is the last pcall before it.
     fn check_load(&mut self, index: At, back: At) {
@@ -278,6 +294,7 @@ impl<'a> Checking<'_, 'a> {
             && p.code(back - 3) == ","
             && p.is_name(back - 4)
             && !self.has_fallback(back)
+            && !self.tries_until(back - 4, back)
         {
             if self.is_ignored(back - 4, close, back) {
                 self.report(Problem::new("ignored-load-error", p.line(back)));
@@ -349,7 +366,9 @@ impl<'a> Checking<'_, 'a> {
             if !is_store && (self.thing_at(index - 2) != Some(Thing::Store) || is_mock()) {
                 continue;
             }
-            if let (Some(guard), false) = (guard, writes) {
+            // A sorted list is for everybody, such as the names of the best. No player starts from zero without it.
+            let is_theirs = p.code(index) != "GetSortedAsync";
+            if let (Some(guard), false, true) = (guard, writes, is_theirs) {
                 self.check_load(index, guard);
             }
             if p.code(index - 1) == ":" && p.code(index + 1) == "(" && !self.is_guarded(guards, index) {

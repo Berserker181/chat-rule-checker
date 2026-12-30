@@ -53,6 +53,7 @@ regressions/eleventh-look	feb-2027	StarterPlayer.StarterPlayerScripts.Creatures:
 regressions/eleventh-look	ignored-load-error	ServerScriptService.Ranks:11	local _, found = pcall(function()
 regressions/eleventh-look	may-2027	StarterPlayer.StarterPlayerScripts.Tags:1	game:GetService("TextChatService").OnIncomingMessage = function(message)
 regressions/eleventh-look	may-2027	StarterPlayer.StarterPlayerScripts.Tags:2	message.PrefixText = "[VIP]" .. message.PrefixText
+regressions/failed-loads	ignored-load-error	ServerScriptService.OtherLoop:6	if not success then
 regressions/fifteenth-look	feb-2027	StarterPlayer.StarterPlayerScripts.Heads:13	if humanoid and neck and neck:IsA("Motor6D") then
 regressions/fifteenth-look	failing-line	ServerScriptService.Plant:3	print(Trees.new().left)
 regressions/fifth-look	missing-function	ReplicatedStorage.Uses:7	Codec.unpack("5")
