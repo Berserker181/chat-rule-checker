@@ -384,6 +384,8 @@ The numbers are good to compare two versions on one computer. Times differ by so
 notices any change. `sharp-luau/benches/checker.rs` measures the checker, `tests/benchmark.luau` the plugin in
 the stand-in, and the self-test prints times from the real Studio.
 
+`tests/speed-comparison.py` compares the checker with other tools. [benchmarks.md](benchmarks.md) has the results and the steps.
+
 Five more ways to look closer:
 
     sharp-luau serve --timings

@@ -26,7 +26,7 @@
 - **Ask your AI:** writes a message about the problem that you can paste into any AI. It includes about 30 lines of your code.
 - **Ignore:** hides something you've looked at and know is fine. You can show ignored items again at any time.
 
-**6. Playtest.** Do this after every fix. When you stop the playtest, errors and wrong spawns from it are added to the list. After you restart your computer, open `ChatRuleChecker.exe` again first.
+**6. Playtest.** Do this after every fix. When you stop the playtest, errors and wrong spawns from it are added to the list. After you restart your computer, open Chat Rule Checker again first.
 
 ## Work faster in a big game
 
