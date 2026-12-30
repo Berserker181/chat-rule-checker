@@ -252,6 +252,7 @@ regressions/second-look	invoke-client	ServerScriptService.Asks:8	local answer = 
 regressions/services-of-others	failing-line	ServerScriptService.Services:3	print(game.GetService("Players"))
 regressions/seventeenth-look	unprotected-save	ServerScriptService.Settings:8	store:SetAsync("two", 2)
 regressions/seventeenth-look	ignored-load-error	ServerScriptService.Bans:12	local known, notes = pcall(function()
+regressions/seventeenth-look	ignored-load-error	ServerScriptService.LastScore:7	if not ok then
 regressions/seventh-look	may-2027	ServerScriptService.OwnChat:10	player.Chatted:Connect(print)
 regressions/seventh-look	may-2027	ServerScriptService.OwnChat:11	player.Chatted:Once(print)
 regressions/seventh-look	may-2027	ServerScriptService.OwnChat:12	print(player.Chatted:Wait())

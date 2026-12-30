@@ -86,3 +86,51 @@ local notes = MockStores.GetDataStore(MockStores, "Notes") --! unprotected-save:
 print(notes:GetAsync("one"))
 local made, more = pcall(MockStores.GetDataStore, MockStores, "More")
 print(made and more)
+--@@ ServerScriptService.BestScore (Script)
+local store = game:GetService("DataStoreService"):GetDataStore("BestScore")
+local best = {}
+local function load(player)
+	local ok, value = pcall(function()
+		return store:GetAsync(player.UserId)
+	end)
+	if not ok then --! ignored-load-error: fine | the save keeps the higher number
+		warn(value)
+		return 0
+	end
+	return if typeof(value) == "number" then value else 0
+end
+game.Players.PlayerAdded:Connect(function(player)
+	best[player] = load(player)
+end)
+game.Players.PlayerRemoving:Connect(function(player)
+	local score = best[player]
+	pcall(function()
+		store:UpdateAsync(player.UserId, function(old)
+			return math.max(if typeof(old) == "number" then old else 0, score)
+		end)
+	end)
+end)
+--@@ ServerScriptService.LastScore (Script)
+local store = game:GetService("DataStoreService"):GetDataStore("LastScore")
+local best = {}
+local function load(player)
+	local ok, value = pcall(function()
+		return store:GetAsync(player.UserId)
+	end)
+	if not ok then --! ignored-load-error: confirmed | the save only looks at the old number
+		warn(value)
+		return 0
+	end
+	return if typeof(value) == "number" then value else 0
+end
+game.Players.PlayerAdded:Connect(function(player)
+	best[player] = load(player)
+end)
+game.Players.PlayerRemoving:Connect(function(player)
+	local score = best[player]
+	pcall(function()
+		store:UpdateAsync(player.UserId, function(old)
+			return if old == score then nil else score
+		end)
+	end)
+end)

@@ -185,12 +185,30 @@ impl<'a> Checking<'_, 'a> {
         while matches!(p.code(next), "warn" | "print") && p.code(next + 1) == "(" {
             next = p.end_of(next + 1) + 1;
         }
-        let saves = |at: At| matches!(p.code(at), "SetAsync" | "UpdateAsync");
+        let saves = |at: At| self.overwrites(at);
         // A save inside the same pcall is skipped too. And somebody has to use what was loaded.
         let is_safe = (inside..=from).any(saves);
         let is_used = (inside..=from).any(|at| p.code(at) == "=")
             || (next..=last).any(|at| p.is_name(at) && p.name(at) == p.name(ok + 2));
         (is_used && next > at + 2 && p.code(next) == "end" && !is_safe && (1..=p.size()).any(saves)).then_some(at - 2)
+    }
+
+    /// Is this a save after which the old value is gone? "store:UpdateAsync(key, function(old) return math.max(old or 0,
+    /// score) end)" never makes it smaller, whatever was loaded before.
+    fn overwrites(&self, at: At) -> bool {
+        let p = self.p;
+        if p.code(at) != "UpdateAsync" {
+            return p.code(at) == "SetAsync";
+        }
+        let given = p.arguments(at + 1).get(1).and_then(|given| p.function_at(given.first));
+        let Some(number) = given else { return true };
+        let old = p.functions[number].param_name(1);
+        let keeps = |at: At| {
+            let is_max = p.code(at + 1) == "math" && p.code(at + 3) == "max" && p.code(at + 4) == "(";
+            is_max && (at + 5..p.end_of(at + 4)).any(|inner| p.name(inner) == old && !p.is_part(inner))
+        };
+        let mut returns = p.returns_from.iter().filter(|(_, from)| **from == number).peekable();
+        returns.peek().is_none() || !returns.all(|(at, _)| keeps(*at))
     }
 
     /// The block after the "then" of the condition that starts at `index`: its first and its last token.
@@ -217,7 +235,7 @@ impl<'a> Checking<'_, 'a> {
         let func = p.enclosing(inside)?;
         let is_ok = |at: &At| p.name(*at) == p.name(ok) && p.is_name(*at) && !p.is_part(*at);
         let is_theirs = |at: At| p.is_name(at) && has_any(p.code(at), &["player", "plr", "user"]);
-        let saves = |at: At| matches!(p.code(at), "SetAsync" | "UpdateAsync");
+        let saves = |at: At| self.overwrites(at);
         if !(func.start..=from).any(is_theirs) || (inside..=from).any(saves) || !(1..=p.size()).any(saves) {
             return None;
         }
