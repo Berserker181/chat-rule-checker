@@ -366,6 +366,14 @@ impl<'g> All<'g> {
         (gift != Gift::ANYTHING).then(|| gift.with_own())
     }
 
+    /// Whether a name that somebody writes into a module without a name is anywhere in this table.
+    fn is_written_into(&self, table: &Gifts) -> bool {
+        let Some(writes) = &self.writes else { return false };
+        table.fields.iter().any(|(name, field)| {
+            writes.contains(&name.print()) || matches!(&field.gift, Gift::Table(inner) if self.is_written_into(inner))
+        })
+    }
+
     fn touched(
         &self,
         gift: &Gift,
@@ -383,6 +391,15 @@ impl<'g> All<'g> {
             }
             // Most tables stay as they are.
             Gift::Table(table) if touches.is_empty() && !table.has_modules && self.writes.is_none() => {
+                return gift.clone();
+            }
+            Gift::Table(table)
+                if depth > 0
+                    && touches.is_empty()
+                    && reads.is_empty()
+                    && !table.has_modules
+                    && !self.is_written_into(table) =>
+            {
                 return gift.clone();
             }
             Gift::Table(table) if depth < DEEP => table,

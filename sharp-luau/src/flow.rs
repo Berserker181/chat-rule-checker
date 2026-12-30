@@ -2353,19 +2353,13 @@ impl<'t, 'p> Walk<'t, 'p> {
             // It does something with the object that nobody follows.
             args[0] = Value::kinds(TABLE);
         }
-        // The tables that go in, with the numbers of their parameters, and what the function can reach in another way.
+        // The tables that go in, with the numbers of their parameters.
         let mut given: Vec<(u32, usize)> = object.map(|site| (site, 0)).into_iter().collect();
-        let mut others = HashSet::new();
-        let inside = |shape: &Rc<Shape>| shape.values().filter_map(Value::site).collect();
-        if let Some(shape) = object.and_then(|site| state.table(site)).or(fresh.as_ref()) {
-            reach_from(inside(shape), state, &mut others);
-        }
         for arg in &call.args {
             let value = self.value(arg, state, &mut Vec::new());
             let is_followed = self.is_param_followed(id, args.len());
             args.push(match (&arg.ungrouped().kind, value.site()) {
                 (ExprKind::Table(_), _) if is_followed => {
-                    self.reach(arg, state, &mut others);
                     let mut state = state.clone();
                     let made = self.make(arg, &mut state, &mut Vec::new());
                     match made.site().and_then(|site| state.table(site)) {
@@ -2376,7 +2370,6 @@ impl<'t, 'p> Walk<'t, 'p> {
                 (_, Some(site)) if is_followed => match state.table(site) {
                     Some(shape) => {
                         given.push((site, args.len()));
-                        reach_from(inside(shape), state, &mut others);
                         let param = self.acts.params[id].get(args.len());
                         let is_alone = param.is_some_and(|param| self.acts.leaves_inside_alone(*param));
                         let shape = if is_alone { frozen(shape, state, &mut vec![site]) } else { alone(shape) };
@@ -2384,16 +2377,29 @@ impl<'t, 'p> Walk<'t, 'p> {
                     }
                     None => outside(value).given(),
                 },
-                _ => {
-                    self.reach(arg, state, &mut others);
-                    outside(value).given()
-                }
+                _ => outside(value).given(),
             });
         }
-        // The function can't know that two of its tables are the same one, or that one is in the other.
-        for (site, at) in &given {
-            if others.contains(site) || given.iter().filter(|(other, _)| other == site).count() > 1 {
-                args[*at].what = What::Open;
+        if !given.is_empty() {
+            // What the function can reach in another way.
+            let mut others = HashSet::new();
+            let inside = |shape: &Rc<Shape>| shape.values().filter_map(Value::site).collect();
+            if let (None, Some(shape)) = (object, &fresh) {
+                reach_from(inside(shape), state, &mut others);
+            }
+            for (site, _) in &given {
+                state.table(*site).iter().for_each(|shape| reach_from(inside(shape), state, &mut others));
+            }
+            for (arg, at) in call.args.iter().zip(usize::from(call.method.is_some())..) {
+                if !given.iter().any(|(_, other)| *other == at) {
+                    self.reach(arg, state, &mut others);
+                }
+            }
+            // It can't know that two of its tables are the same one, or that one is in the other.
+            for (site, at) in &given {
+                if others.contains(site) || given.iter().filter(|(other, _)| other == site).count() > 1 {
+                    args[*at].what = What::Open;
+                }
             }
         }
         if call.args.last().is_some_and(Expr::is_multi) {
@@ -2429,17 +2435,19 @@ impl<'t, 'p> Walk<'t, 'p> {
             }
         }
         // What all calls together say can be better: they went around more often.
-        let usual = self.turns.borrow().get(id).map(|turn| turn.returns.clone());
+        let turns = self.turns.borrow();
+        let usual = turns.get(id).map(|turn| &turn.returns);
         let is_worse = |one: &Value, usual: &Value| one.kinds == usual.kinds && matches!(one.what, What::Open);
         returns = returns.filter(|returns| {
             let is_worse = |usual: &Returns| (0..2).all(|at| is_worse(returns.get(at), usual.get(at)));
-            !returns.is_none() && (returns.same.is_some() || !usual.as_ref().is_some_and(is_worse))
+            !returns.is_none() && (returns.same.is_some() || !usual.is_some_and(is_worse))
         });
         if returns.is_none() && call.method.is_some() {
             // Nobody else will ask for it.
             self.asked.borrow_mut().push(id);
-            returns = usual;
+            returns = usual.cloned();
         }
+        drop(turns);
         if let Some(mut returns) = returns {
             // A table that is only there for this call comes back with what the function did to it.
             if let Some(param) = returns.same {
