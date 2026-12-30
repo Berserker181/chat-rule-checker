@@ -103,6 +103,7 @@ regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:30	store:Se
 regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:37	store:SetAsync("job", 1)
 regressions/guarded-saves	ignored-load-error	ServerScriptService.CheckedNowhere:4	ready, notes = pcall(function()
 regressions/guarded-saves	unprotected-save	ServerScriptService.StoreChecks:6	other:SetAsync("count", 1)
+regressions/guarded-values-of-modules	failing-line	ServerScriptService.Main:6	studio:Leave()
 regressions/joints	feb-2027	ServerScriptService.Ragdoll:4	if joint:IsA("Motor6D") then
 regressions/joints	feb-2027	ServerScriptService.Hammer:6	local waist = character.UpperTorso:FindFirstChildWhichIsA("Motor6D")
 regressions/joints	feb-2027	StarterPlayer.StarterCharacterScripts.Fall:4	if joint:IsA("Motor6D") then
