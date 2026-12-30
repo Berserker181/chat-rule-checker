@@ -913,6 +913,12 @@ impl<'w, 'a> Ask<'w, 'a> {
         // Few scripts ask this.
         self.game.scripts.iter().any(|script| script.links.hears.iter().any(|reach| reach.hears(remote, way)))
     }
+    /// Whether somebody listens to a remote by the name that the script which makes it gives it for others.
+    pub fn is_heard_as_other(self, remote: &str) -> bool {
+        self.asker.note(HEARD, remote);
+        let renamed = self.game.scripts.iter().flat_map(|script| &script.links.renamed);
+        renamed.filter(|(text, _)| *text == remote).any(|(_, name)| self.heard(name).is_some())
+    }
     pub fn is_mentioned(self, name: &str) -> bool {
         self.stands(name, |all| all & mention::FIRED == 0 && all != mention::TYPED)
     }
@@ -1247,6 +1253,9 @@ fn parts(script: &Learned, number: usize, marks: &[u32]) -> Vec<(Cell, u64)> {
     }
     for (remote, heard) in &links.heard {
         put!(HEARD, remote, print(heard));
+    }
+    for (remote, name) in &links.renamed {
+        put!(HEARD, remote, print(name));
     }
     for reach in &links.hears {
         put!(HEARD, (), print(reach));

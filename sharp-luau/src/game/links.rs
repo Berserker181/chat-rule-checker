@@ -96,6 +96,8 @@ pub struct Learned<'a> {
     /// Functions that this script adds to a module. "" is any name.
     pub patched: Vec<(Target<'a>, &'a str)>,
     pub heard: Vec<(&'a str, Heard<'a>)>,
+    /// The remotes that it makes and gives out under another name: `{ ask = remote("Ask") }`.
+    pub renamed: Vec<(&'a str, &'a str)>,
     /// What it can hear without saying the name.
     pub hears: Vec<Reach>,
     /// The folders of which it loads modules without saying their names. Nothing for one that nobody knows.
@@ -577,6 +579,7 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
     let is_remote = |at: At| p.text(at).is_some_and(is_class_of_remote);
     let only_makes = !file.hears_players && p.mentions.contains("Instance") && (1..=p.size()).any(is_remote);
     let handed = if only_makes { names_handed_on(p) } else { Vec::new() };
+    all.renamed = if only_makes { renamed(p) } else { Vec::new() };
     let mut fired: Set<&str> = Set::default();
     // setfenv(require(module), { log = print })()
     let lends = (1..=p.size()).any(|index| lends_names(p, index));
@@ -632,6 +635,18 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
     }
     for name in fired {
         all.mentioned.entry(name).and_modify(|all| *all |= mention::FIRED);
+    }
+    all
+}
+
+/// The texts in what a field gets, with the name of the field: ("Ask", "ask") for `ask = remote("Ask")`.
+fn renamed<'a>(p: &Parsed<'a>) -> Vec<(&'a str, &'a str)> {
+    let mut all = Vec::new();
+    for equals in (2..p.size()).filter(|at| p.code(*at) == "=" && p.is_name(at - 1)) {
+        let is_field = p.is_part(equals - 1) || matches!(p.code(equals - 2), "{" | "," | ";");
+        let Some(value) = p.first_value(equals + 1, p.size()).filter(|_| is_field) else { continue };
+        let texts = (value.first..=value.last).filter_map(|at| p.text(at));
+        all.extend(texts.filter(|text| *text != p.code(equals - 1)).map(|text| (text, p.code(equals - 1))));
     }
     all
 }
@@ -1558,7 +1573,7 @@ impl<'a> Checking<'_, 'a> {
         let Some((file, listener)) = names().find_map(|name| game.heard(name)) else {
             let sent = p.remotes.sent.iter().find(|sent| p.index_of(sent.at) == Some(index));
             let way = sent.map(|sent| &*sent.steps);
-            let is_heard = |name| game.hears(name, way) || game.is_mentioned(name);
+            let is_heard = |name| game.hears(name, way) || game.is_mentioned(name) || game.is_heard_as_other(name);
             let is_missing = is_known(p, index - 2) && !names().any(is_heard);
             if is_missing && !is_called_otherwise(p, remote) && !asks_for_class(p, index - 2) {
                 self.report(Problem::new("unheard-remote", p.line(index)));
