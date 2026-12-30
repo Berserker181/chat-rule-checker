@@ -24,6 +24,7 @@ use super::follow::{is_for_all, related, says_little};
 use super::known::Known;
 use super::learn::Learned;
 use super::links::{mention, Heard, Module, Typed};
+use super::places::Aims;
 use super::shape::{self, print};
 use super::timings::{self, Part};
 use super::util::{Map, Ordered, Quick, Set};
@@ -812,6 +813,11 @@ impl<'w, 'a> Ask<'w, 'a> {
         self.asker.note(REQUIRED, module.name);
         [Which::ByName, module.which].iter().any(|which| self.game.required.contains(&(module.name, *which)))
     }
+    /// Whether any script loads modules without saying their names that this one can be among.
+    pub fn may_load(self, module: &Aims) -> bool {
+        self.asker.note(REQUIRED, "");
+        self.game.scripts.iter().any(|script| module.is_in(&script.links.folders))
+    }
     pub fn is_asset_number(self, name: &str) -> bool {
         self.asker.note(NUMBER, name);
         self.game.asset_numbers.contains(name)
@@ -1164,6 +1170,9 @@ fn parts(script: &Learned, number: usize, marks: &[u32]) -> Vec<(Cell, u64)> {
     }
     for target in &file.requires.0 {
         put!(REQUIRED, target.name, print(&target.which));
+    }
+    if !links.folders.is_empty() {
+        put!(REQUIRED, "", print(&links.folders));
     }
     for clean in &file.cleans {
         put!(REDUCERS, (), print(clean));

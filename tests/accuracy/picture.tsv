@@ -139,6 +139,9 @@ regressions/library-environments	hidden-code	ServerScriptService.LoadsSafely:1	l
 regressions/library-environments	failing-line	ReplicatedStorage.Spec.Vectors:9	return Vector3.new(1, 2, 3) * nil
 regressions/limits-on-copies	client-amount	ServerScriptService.Casino:61	player.leaderstats.Coins.Value += math.floor(value)
 regressions/listeners-in-table-fields	unheard-remote	ReplicatedStorage.Shop:20	assets.sell:FireServer(id)
+regressions/lists-without-entries	failing-line	ServerScriptService.Queue:8	print(1 - ticks[one])
+regressions/lists-without-entries	failing-line	ServerScriptService.Filled:6	print(1 - ticks[one.rate])
+regressions/lists-without-entries	failing-line	ServerScriptService.Places:4	print(CFrame.new().PointToObjectSpace(point))
 regressions/loops-that-end	freezing-loop	ServerScriptService.Stuck:2	while always do
 regressions/loops-that-end	freezing-loop	ServerScriptService.Same:1	while 1 == 1 do
 regressions/loops-that-end	freezing-loop	ServerScriptService.NotFalse:1	while not false do
@@ -253,6 +256,9 @@ regressions/sixteenth-look	failing-line	ReplicatedStorage.Screen:19	graph:walkAl
 regressions/sixteenth-look	failing-line	ReplicatedStorage.Screen:20	return Screen.make(graph)
 regressions/sixth-look	failing-line	ReplicatedStorage.Frames:13	none[name] = true
 regressions/sixth-look	unprotected-save	ServerStorage.Session:14	self.DataStore:SetAsync(key, value)
+regressions/started-from-outside	failing-line	ServerScriptService.Levels:4	self:LoadLevel(1)
+regressions/started-from-outside	failing-line	ServerScriptService.Services.Shop:3	self:OpenDoors()
+regressions/started-from-outside	failing-line	ServerScriptService.Services.Bank:3	self:OpenDoors()
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:8	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:13	Text = text,
 regressions/tables-with-text	unfiltered-text	ServerScriptService.Signs:18	Text = text,

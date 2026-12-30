@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::facts::{Target, Which};
-use super::util::{Map, Set};
+use super::util::Map;
 use crate::ways::{Base, Need};
 
 /// Where the scripts of a game are. The tree is only known if their full names begin with one of these: the scripts of
@@ -84,9 +84,9 @@ impl<'a> Aims<'a> {
     }
 
     /// Whether the script is in one of these folders, or could be.
-    pub fn is_in(&self, folders: &Set<Option<Box<str>>>) -> bool {
-        folders.contains(&None)
-            || self.path.match_indices('.').any(|(end, _)| folders.contains(&Some(self.path[..end].into())))
+    pub fn is_in<'f>(&self, folders: impl IntoIterator<Item = &'f Option<Box<str>>>) -> bool {
+        let holds = |folder: &str| self.path.strip_prefix(folder).is_some_and(|rest| rest.starts_with('.'));
+        folders.into_iter().any(|folder| folder.as_deref().is_none_or(holds))
     }
 
     /// Whether the script only gets to the devices of the players, and never runs on the server.

@@ -286,17 +286,32 @@ fn needs<'t>(
     let value = |id: LocalId| if let Origin::Value(value) = of[id] { Some(value) } else { None };
     let ways = Ways { value: &value, name: &|expr| ways::name(expr, flow) };
     let (mut all, mut ups) = (Vec::new(), Vec::new());
+    let is_require = |expr: &Expr| matches!(&expr.kind, ExprKind::Global(name) if &**name == "require");
     for call in calls {
-        let is_require = matches!(&call.func.kind, ExprKind::Global(name) if &**name == "require");
-        let (true, Some(module)) = (is_require && call.method.is_none(), call.args.first()) else { continue };
-        let at = vec![call.func.span.start];
         let mut steps = Vec::new();
+        // "pcall(require, module)" loads a module without a way that the rest could follow.
+        if let Some(handed) = call.args.iter().position(is_require) {
+            let base =
+                call.args.get(handed + 1).map_or(Base::Unknown, |module| folder_behind(module, &ways, &mut steps));
+            let at = vec![call.args[handed].span.start];
+            ways::add_need(&mut all, Need { base, steps, is_certain: true, is_folder: true, at });
+            continue;
+        }
+        let (true, Some(module)) = (is_require(&call.func) && call.method.is_none(), call.args.first()) else {
+            continue;
+        };
+        let at = vec![call.func.span.start];
         if let Some(folder) = looped_over(module, loops) {
             let base = folder.map_or(Base::Unknown, |folder| folder_of(folder, loops, &ways, &mut steps, 0));
             ways::add_need(&mut all, Need { base, steps, is_certain: true, is_folder: true, at });
             continue;
         }
         let base = ways.to(module, &mut steps, 0);
+        if base == Base::Unknown && steps.is_empty() && !is_foreign(module) {
+            let base = folder_behind(module, &ways, &mut steps);
+            ways::add_need(&mut all, Need { base, steps, is_certain: true, is_folder: true, at });
+            continue;
+        }
         let list = if ways::is_nobody(&steps) { &mut ups } else { &mut all };
         if !steps.is_empty() {
             ways::add_need(list, Need { base, steps, is_certain: true, is_folder: false, at });
@@ -319,6 +334,29 @@ fn looped_over<'t>(expr: &Expr, loops: &[(&'t [LocalId], &'t [Expr])]) -> Option
         },
         _ => Some(list),
     }))
+}
+
+/// Whether this module can't be one of the game: `require(1234567)` and `require("@lune/fs")`.
+fn is_foreign(module: &Expr) -> bool {
+    matches!(module.ungrouped().kind, ExprKind::Number(_) | ExprKind::Str(_))
+}
+
+/// The way to the folder that has this module, for one whose own name nobody has to know: `script.Shops[name]` and
+/// `script.Shops:FindFirstChild(name)`.
+fn folder_behind<'t>(module: &'t Expr, ways: &Ways<'_, 't>, steps: &mut Vec<Arc<str>>) -> Base {
+    let folder = match &module.ungrouped().kind {
+        ExprKind::Index(folder, _) | ExprKind::Field(folder, ..) => folder,
+        ExprKind::Call(call) => match &call.method {
+            Some((name, _)) if matches!(&**name, "FindFirstChild" | "WaitForChild") => &call.func,
+            _ => return Base::Unknown,
+        },
+        ExprKind::Local(id) => match (ways.value)(*id).map(Expr::ungrouped) {
+            Some(value) if !matches!(value.kind, ExprKind::Local(_)) => return folder_behind(value, ways, steps),
+            _ => return Base::Unknown,
+        },
+        _ => return Base::Unknown,
+    };
+    ways.to(folder, steps, 0)
 }
 
 /// The way to the folder whose objects are in this list: `script.Shops:GetChildren()`.

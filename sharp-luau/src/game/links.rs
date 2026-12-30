@@ -94,6 +94,8 @@ pub struct Learned<'a> {
     pub heard: Vec<(&'a str, Heard<'a>)>,
     /// What it can hear without saying the name.
     pub hears: Vec<Reach>,
+    /// The folders of which it loads modules without saying their names. Nothing for one that nobody knows.
+    pub folders: Vec<Option<Box<str>>>,
     /// All words and texts of the script, and what the places where one stands say about whether there is such a thing.
     pub mentioned: Map<&'a str, u8>,
     /// It loads something that isn't in the game, or that nobody knows.
@@ -531,6 +533,7 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
         }
     }
     all.lends = lends;
+    all.folders = p.aims.folders().to_vec();
     all.needs_more = (1..=p.size()).any(|index| loads_unknown(p, index));
     all.loads_unknown = (1..=p.size()).any(|index| loads_unknown(p, index) && !answers_all(p, index));
     all.answers_all = (1..=p.size()).any(|index| answers_all(p, index));
@@ -938,7 +941,7 @@ impl<'a> Checking<'_, 'a> {
                 || is_never_run(p.name(first))
                 || (start + 1..=p.size()).take_while(is_same_line).any(|at| p.is_name(at) && is_never_run(p.name(at)))
         };
-        if !is_field && !is_own() && comes_from_param() {
+        if !is_field && !is_own() && comes_from_param() || is_of_self && self.is_of_framework(name) {
             return;
         }
         // "local service = game:GetService("NewestService")" can have what the list doesn't know yet.
@@ -1088,8 +1091,10 @@ impl<'a> Checking<'_, 'a> {
         let (p, game) = (self.p, self.game.expect("only called with a game"));
         let (Some(own), Some(at)) = (p.itself(), p.return_at) else { return false };
         let of_module = |func: &&Func<'a>| func.method && func.owner == Some(p.code(at + 1));
-        let mut names = p.functions.iter().filter(of_module).filter_map(|func| func.name);
-        !game.is_required(own) && names.any(|name| !game.is_run(name)) && game.is_mentioned_twice(called)
+        let names: Vec<_> = p.functions.iter().filter(of_module).filter_map(|func| func.name).collect();
+        let is_run_outside =
+            names.iter().any(|name| !game.is_run(name)) || !names.is_empty() && !game.may_load(&p.aims);
+        !game.is_required(own) && is_run_outside && game.is_mentioned_twice(called)
     }
 
     fn report_nowhere(&mut self, index: At, owner: &str, meant: Option<&str>) {
