@@ -662,6 +662,12 @@ impl<'w, 'a> Ask<'w, 'a> {
         };
         Some(Id { file, index: self.file(file).whole? })
     }
+    /// The function that another module is, which this one gives under a name.
+    pub fn held(self, module: Target<'a>, name: &str) -> Option<Id> {
+        let held = self.only_module(module)?.holds.get(name)?;
+        let reached = self.reach(*held);
+        self.whole(reached.module).filter(|_| reached.part.is_none())
+    }
     pub fn module_in_any_case(self, name: &str) -> Option<&'a str> {
         let name = name.to_ascii_lowercase();
         self.asker.note(ANY_CASE, &name);

@@ -97,6 +97,8 @@ regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.OwnTry:7	
 regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.OwnThread:8	store:SetAsync("loop", 1)
 regressions/guarded-in-other-ways	no-shutdown-save	ServerScriptService.OwnThread:12	store:SetAsync("leaves", 1)
 regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.OwnThread:12	store:SetAsync("leaves", 1)
+regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.Migration:14	return store:GetAsync("Again")
+regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.Migration:20	store:SetAsync("Seen", found and again)
 regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:30	store:SetAsync("later", 1)
 regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:37	store:SetAsync("job", 1)
 regressions/guarded-saves	ignored-load-error	ServerScriptService.CheckedNowhere:4	ready, notes = pcall(function()

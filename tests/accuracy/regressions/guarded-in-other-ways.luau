@@ -72,3 +72,46 @@ end)
 if not isDone then
 	warn(problem)
 end
+--@@ ReplicatedStorage.Tools (ModuleScript)
+return {
+	Retry = require(script:WaitForChild("Retry")),
+	Always = require(script:WaitForChild("Always")),
+}
+--@@ ReplicatedStorage.Tools.Retry (ModuleScript)
+local function Retry(callback, attempts, ...)
+	for attempt = 1, attempts or 3 do
+		local results = table.pack(pcall(callback, ...))
+		if results[1] or attempt == attempts then
+			return table.unpack(results, 1, results.n)
+		end
+		task.wait(attempt)
+	end
+	return false
+end
+return Retry
+--@@ ReplicatedStorage.Tools.Always (ModuleScript)
+return function(callback)
+	return callback()
+end
+--@@ ServerScriptService.Migration (Script)
+local Tools = require(game:GetService("ReplicatedStorage"):WaitForChild("Tools"))
+local store = game:GetService("DataStoreService"):GetDataStore("Old")
+local function attempt(run, ...)
+	local worked, result = coroutine.resume(coroutine.create(run), ...)
+	if not worked then
+		warn("It didn't work: " .. tostring(result))
+	end
+	return worked, result
+end
+local found, data = Tools.Retry(function()
+	return store:GetAsync("Save") --! unprotected-save: fine | Retry is the function that the module gives, and it uses pcall
+end)
+local again = Tools.Always(function()
+	return store:GetAsync("Again") --! unprotected-save: confirmed | this one only calls the function
+end)
+attempt(function()
+	store:SetAsync("New", data) --! unprotected-save: fine | coroutine.resume tells if it worked
+end)
+coroutine.resume(coroutine.create(function()
+	store:SetAsync("Seen", found and again) --! unprotected-save: confirmed | nobody hears about the error
+end))

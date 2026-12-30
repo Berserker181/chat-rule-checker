@@ -1778,8 +1778,19 @@ impl<'a> Parsed<'a> {
             ("(", _) if is_pcall(first - 2) => true,
             (",", _) if is_pcall(first - 2) => matches!(self.code(first - 3), "(" | ","),
             ("(" | ",", ")") => is_pcall(first - 3) && self.code(first - 4) == "(",
+            ("(", "create") => self.tells_of_failure(first - 6),
             _ => false,
         }
+    }
+
+    /// Is this the "resume" of "local ok, problem = coroutine.resume(coroutine.create(load))"? It catches errors as pcall
+    /// does. If nobody takes what it gives, the error is lost.
+    fn tells_of_failure(&self, resume: At) -> bool {
+        let is_made = ["(", "coroutine", ".", "create", "("];
+        self.code(resume) == "resume"
+            && self.code(resume - 1) == "."
+            && (resume + 1..).zip(&is_made).all(|(at, word)| self.code(at) == *word)
+            && matches!(self.code(resume - 3), "=" | "return" | "(" | "," | "if" | "not" | "and" | "or")
     }
 
     pub fn is_pause(&self, index: At) -> bool {
@@ -2154,7 +2165,7 @@ impl<'a> Parsed<'a> {
                     record.own |= facts::LIMITS;
                     file.limited = true;
                 }
-                if matches!(name, "pcall" | "xpcall") {
+                if matches!(name, "pcall" | "xpcall") || self.tells_of_failure(index) {
                     record.own |= facts::GUARDS;
                 } else if name == "GetAsync"
                     && self.code(index - 1) == ":"

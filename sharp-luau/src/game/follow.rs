@@ -339,6 +339,10 @@ impl<'w, 'a> World<'w, 'a> {
         // Nobody knows what the "Shop" of "All.Shop.buy()" is, but there can be a module with this name.
         let guess = part.map(|part| game.function(Target::by_name(part), call.name)).filter(|ids| !ids.is_empty());
         let records = guess.unwrap_or_else(|| game.given(module, call.name));
+        // "return { Retry = require(script.Retry) }", where that module is one function
+        if let Some(whole) = game.held(module, call.name).filter(|_| records.is_empty() && part.is_none()) {
+            return Some(one(whole));
+        }
         Some(self.with_overrides(call, records, base(if guess.is_some() { Target::by_name(part?) } else { module })))
     }
 
