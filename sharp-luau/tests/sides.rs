@@ -86,3 +86,22 @@ fn who_asks_for_the_side_knows_it() {
     let own = "local Net = require(script.Net)\nNet.Buy:FireServer()\nreturn Net.Buy.OnClientEvent:Connect(print)";
     assert!(lines("Script", "ServerScriptService.Shop", own).is_empty());
 }
+
+#[test]
+fn a_module_that_nothing_loads_belongs_to_what_can_not_be_read() {
+    let shop = "local Shop = {}\nfunction Shop:Init()\n\tself:Watch(\"Money\")\n\tself:Tel(1)\nend\nfunction Shop:Tell() end\nreturn Shop";
+    let found = |main: &str, has_unseen| {
+        let runs = |class| Runs { has_unseen, ..Runs::new(class, None, None, Some("ServerScriptService")) };
+        let script =
+            |name, path, class, source| Script { name: Some(name), path: Some(path), source, runs: runs(class) };
+        let all = [
+            script("Main", "ServerScriptService.Main", "Script", main),
+            script("Shop", "ServerScriptService.Shop", "ModuleScript", shop),
+        ];
+        check(&all, &[]).iter().map(|one| one.place.line).collect::<Vec<_>>()
+    };
+    assert_eq!(found("print(1)", false), [3, 4]);
+    assert_eq!(found("print(1)", true), [4], "nearly the name of a function that it has");
+    assert_eq!(found("require(script.Parent.Shop):Init()", true), [3, 4]);
+    assert_eq!(found("for _, one in script.Parent:GetChildren() do require(one):Init() end", true), [3, 4]);
+}

@@ -169,7 +169,11 @@ impl Snapshot {
     /// The scripts, ready for a check. `body` says which state of the game it is about.
     pub fn read(&self, body: &Json) -> Result<Scripts, Refusal> {
         self.is_about(body)?;
-        self.read_as(None)
+        let mut all = self.read_as(None)?;
+        if let Some(Json::Bool(true)) = body.get("unseen") {
+            all.items.iter_mut().for_each(|item| item.runs.has_unseen = true);
+        }
+        Ok(all)
     }
 
     /// The scripts as they would be if one thing were somewhere else.

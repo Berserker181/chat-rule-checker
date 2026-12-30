@@ -6,6 +6,7 @@ use super::checker::{Checking, Edit, Handler, Problem};
 use super::facts::{self, At, File, Harm, Id, Step, OWN};
 use super::follow::{Goal, Seen};
 use super::learn::Guards;
+use super::links::is_of_roblox;
 use super::parse::{is_frame_event, Parsed, Range};
 use super::side::Side;
 use super::timings::{self, Part};
@@ -94,8 +95,25 @@ impl<'a> Checking<'_, 'a> {
             let says_queue = |at: At| has_any(p.code(at), &["queue", "addrequest"]);
             p.code(open) == "(" && open > 1 && (p.chain_start(open - 1)..open).any(says_queue)
         };
+        // saves:submitAndWait(key, function() store:SetAsync(key, value) end): nobody knows which queue "saves" is, but
+        // everything in the game that is called like that catches what goes wrong.
+        let is_caught = |number: usize| {
+            let (open, func) = (p.outer_open(p.functions[number].start), &p.functions[number]);
+            if p.code(open) != "("
+                || open < 3
+                || func.start < open
+                || !p.is_part(open - 1)
+                || is_of_roblox(p.code(open - 1))
+            {
+                return false;
+            }
+            let found = world.candidates(&p.call_at(open - 1), OWN);
+            let guards = |game: Ask<'_, 'a>| game.count_named(&found, facts::GUARDS) == found.len();
+            !found.is_empty() && !found.exact && self.game.is_some_and(guards)
+        };
         for number in p.around(index) {
-            if guards.functions.contains(&number) || world.is_protected(own(number)) || is_queued(number) {
+            let is_run_safely = || is_queued(number) || is_caught(number);
+            if guards.functions.contains(&number) || world.is_protected(own(number)) || is_run_safely() {
                 return true;
             }
             if p.runs_alone(number) {

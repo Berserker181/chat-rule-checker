@@ -1243,8 +1243,8 @@ impl<'a> Checking<'_, 'a> {
     }
 
     /// Can a framework that isn't in the game have put this function into the module? No script of the game loads the
-    /// module, so only somebody else can run its "function Shop:Start()", with whatever is in "self" by then, or other
-    /// modules use the same function: "Shop:DebugLog(text)". `index` is the object.
+    /// module, so only somebody else can run its "function Shop:Start()", with whatever is in "self" by then. Either
+    /// some files of the game can't be read, or other modules use the same function: "Shop:DebugLog(text)". `index` is the object.
     fn is_of_framework(&self, index: At, called: &str) -> bool {
         let (p, game) = (self.p, self.game.expect("only called with a game"));
         let (Some(own), Some(at)) = (p.itself(), p.return_at) else { return false };
@@ -1260,8 +1260,10 @@ impl<'a> Checking<'_, 'a> {
         // "self:GetController("Shop")", but not nearly the name of something that it has.
         let is_plain = || p.assigned.get(p.name(at + 1)).is_some_and(|value| p.code(value.first) == "{");
         let is_near = || names.iter().any(|name| difference(called, name) <= 2) || self.near_field(index + 2).is_some();
-        let is_put_in =
-            || p.code(index) == "self" && is_plain() && !is_near() && !game.is_loaded(self.file.script as FileId);
+        let is_put_in = || {
+            let is_of_module = self.file.has_unseen && p.code(index) == "self" && is_plain();
+            is_of_module && !is_near() && !game.is_loaded(self.file.script as FileId)
+        };
         let is_shared = || game.is_twice_of_self(called) || !is_class && game.is_mentioned_twice(called);
         let is_known_by_name = || !game.is_required(own) && is_shared() && !is_run_here();
         !names.is_empty() && (is_known_by_name() || !is_class && is_put_in())

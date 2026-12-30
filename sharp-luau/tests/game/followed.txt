@@ -3594,23 +3594,7 @@ function Shop:KnitStart()
 	self:setState({ open = self:getState() })
 end
 return Shop
-=== services that a framework outside of the game loads and fills
-nothing
---- Shop
-local Shop = {}
-local others
-function Shop:Init()
-	others = self:FindOthers("Bank")
-	self:Tell(self.Settings.Name)
-end
-return Shop
---- Bank
-local Bank = {}
-function Bank:Start()
-	self:Watch("Money")
-end
-return Bank
-=== the same services with a script that loads and starts them
+=== services with a script that loads and starts them
 Bank:3
 --- Main
 local shop, bank = require(script.Parent.Shop), require(script.Parent.Bank)
