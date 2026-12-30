@@ -4918,3 +4918,32 @@ function Maid:Destroy()
 	for key in pairs(self) do self[key] = nil end
 end
 return Maid
+=== what a service of a framework certainly does not have
+Shop:10 Shop:12
+--- Shop
+local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Shop = Knit.CreateService({
+	Name = "Shop",
+	Client = { Opened = Knit.CreateSignal() },
+	prices = {},
+})
+Shop.Client.Closed = Knit.CreateSignal()
+function Shop:sell(player)
+	self.wallet = Knit.GetService("Wallet")
+	self.goods.sword = self.prices.sword
+	self.Client.Opened:Fire(player)
+	self.Client.Sold:Fire(player)
+	self:count(player)
+	self.Client.Closed:Fire(player)
+	self.wallet:take(player)
+	self.stock.sword = 1
+end
+function Shop:KnitStart() self:sell(nil) end
+return Shop
+--- Wallet
+local Knit = require(game.ReplicatedStorage.Packages.Knit)
+local Wallet = Knit.CreateService({ Name = "Wallet", Client = {}, goods = {}, Sold = 1 })
+function Wallet:count() print(self.goods, self.Sold) end
+function Wallet:take(player) self:count(player) end
+function Wallet:KnitInit() Knit.GetService("Shop").stock = {} end
+return Wallet

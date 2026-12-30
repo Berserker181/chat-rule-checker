@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock};
 
 use super::checker::{Checking, Edit, Problem};
 use super::facts::{At, Call, File, FileId, Id, Step, Target, Which};
-use super::own_class::keeps_to_itself;
+use super::own_class::{is_service, keeps_to_itself, makes_service};
 use super::parse::{Func, Name, Parsed, Range};
 use super::side::Side;
 use super::timings::{self, Part};
@@ -568,7 +568,7 @@ fn puts_at(p: &Parsed, index: At) -> bool {
     let is_new = || {
         p.assigned.get(p.name(start)).is_some_and(|value| {
             let first = if p.code(value.first) == "setmetatable" { value.first + 2 } else { value.first };
-            p.code(first) == "{"
+            p.code(first) == "{" || makes_service(p, *value)
         })
     };
     !(is_direct && (p.code(start) == "self" || is_new()))
@@ -1048,6 +1048,11 @@ impl<'a> Checking<'_, 'a> {
         let is_of_self = p.code(index - 2) == "self" && !p.is_part(index - 2);
         let is_given = || matches!(mention_at(p, index), mention::GIVEN | mention::RUN);
         let is_of_other = is_field && !is_of_self;
+        // "self.Client.Sold:Fire(player)" in a service.
+        let is_of_client = p.code(index - 2) == "Client" && p.code(index - 4) == "self" && !p.is_part(index - 4);
+        if is_of_client && name.len() > 2 && mention_at(p, index) == mention::NEEDED {
+            return self.check_own_absent(index);
+        }
         if name.len() < 3 || is_of_other && (!is_only_changed(p, index) || is_of_roblox(name)) || is_given() {
             return;
         }
@@ -1166,15 +1171,21 @@ impl<'a> Checking<'_, 'a> {
         // Somebody can build another class on one that a library gives, and call its functions on that.
         let is_closed = || match p.itself().filter(|_| is_given) {
             Some(own) => {
-                game.is_required(own) && game.children(own).next().is_none() && !game.is_patched(own, WHOLE)
+                // The framework finds its services by itself.
+                (game.is_required(own) || class.is_some_and(|class| is_service(p, class)))
+                    && game.children(own).next().is_none()
+                    && !game.is_patched(own, WHOLE)
             }
             None => true,
         };
         // Whoever makes the objects decides what is in them.
+        let is_service = class.is_some_and(|class| is_service(p, class));
         let makes_object = |at: At| {
-            p.code(at) == "setmetatable" && p.arguments(at + 1).get(1).is_some_and(|given| Some(p.single(*given)) == class)
+            p.code(at) == "setmetatable"
+                && p.arguments(at + 1).get(1).is_some_and(|given| Some(p.single(*given)) == class)
         };
-        if !(1..=p.size()).any(makes_object) {
+        let is_of_framework = is_service && matches!(name, "Client" | "KnitComm");
+        if !is_service && !(1..=p.size()).any(makes_object) || is_of_framework {
             return;
         }
         if !self.is_own_object(index) || !is_closed() || !self.is_of_own_class(index) {
@@ -1255,7 +1266,9 @@ impl<'a> Checking<'_, 'a> {
         let class = of_class.min_by_key(|func| func.last - func.first).and_then(|func| func.owner);
         let is_there = |module| self.game.is_some_and(|game| game.has_module(module));
         let is_alone = || self.file.extends.is_empty() && self.game.is_some_and(|game| !game.is_built_on_by_all(own));
-        class.is_some_and(|class| is_alone() && keeps_to_itself(p, class, is_there))
+        // The framework can give functions to its services.
+        let is_whole = |class: &str| !is_service(p, class) || p.code(index + 1) != "(";
+        class.is_some_and(|class| is_whole(class) && is_alone() && keeps_to_itself(p, class, is_there))
     }
 
     /// Is "self" at this place an object of a class of this script, and are the names of all that is put into it written

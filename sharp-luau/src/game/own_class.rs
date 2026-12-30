@@ -21,9 +21,31 @@ pub fn keeps_to_itself<'a>(p: &Parsed<'a>, class: &'a str, is_there: impl Fn(Tar
             return false;
         }
         if held.objects.len() == known {
-            return held.made == 1 && held.finds_itself;
+            return held.made == 1 && (held.finds_itself || is_service(p, class));
         }
     }
+}
+
+/// `local Shop = Knit.CreateService({ Name = "Shop" })`: a table that is its own only object. The framework gives it
+/// nothing that a script could mean by another name.
+pub fn is_service(p: &Parsed, class: &str) -> bool {
+    let is_made = |at: &At| p.code(*at) == class && !p.is_part(*at) && p.code(at + 1) == "=";
+    (1..=p.size())
+        .find(is_made)
+        .and_then(|at| p.first_value(at + 2, p.size()))
+        .is_some_and(|value| makes_service(p, value))
+}
+
+pub fn makes_service(p: &Parsed, value: Range) -> bool {
+    let open = value.first + 3;
+    p.is_name(value.first)
+        && p.code(value.first + 1) == "."
+        && matches!(p.code(value.first + 2), "CreateService" | "CreateController")
+        && match p.code(open) {
+            "{" => p.end_of(open) == value.last,
+            "(" => p.code(open + 1) == "{" && p.end_of(open + 1) + 1 == value.last,
+            _ => false,
+        }
 }
 
 struct Held<'p, 'a, F> {
@@ -69,7 +91,7 @@ impl<'a, F: Fn(Target<'a>) -> bool> Held<'_, 'a, F> {
                 let Some(value) = p.first_value(at + 2, p.size()) else { return false };
                 self.made += usize::from(is_class);
                 let is_table = p.code(value.first) == "{" && p.end_of(value.first) == value.last;
-                is_table || !is_class && self.is_own_object(value)
+                is_table || is_class && makes_service(p, value) || !is_class && self.is_own_object(value)
             }
             _ => self.goes(Range { first: at, last: at }, is_class),
         }
