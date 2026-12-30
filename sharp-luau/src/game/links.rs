@@ -20,6 +20,10 @@ use crate::picture::Sort;
 use crate::remotes::Reach;
 use crate::sources::{makes_store, Given, Kind as Thing};
 
+/// What Roblox's older chat listens to on the server, in "DefaultChatSystemChatEvents". No script of the game shows that.
+const CHAT_REQUESTS: [&str; 5] =
+    ["SayMessageRequest", "GetInitDataRequest", "MutePlayerRequest", "UnMutePlayerRequest", "SetBlockedUserIdsRequest"];
+
 /// What the places where a word stands say about whether the game has something with this name.
 pub mod mention {
     /// There can be such a thing: "routes = {}", "if self.routes then", "routes" in a text.
@@ -1581,7 +1585,8 @@ impl<'a> Checking<'_, 'a> {
             let way = sent.map(|sent| &*sent.steps);
             let is_heard = |name| game.hears(name, way) || game.is_mentioned(name) || game.is_heard_as_other(name);
             let is_missing = is_known(p, index - 2) && !names().any(is_heard);
-            if is_missing && !is_called_otherwise(p, remote) && !asks_for_class(p, index - 2) {
+            let is_of_chat = || names().any(|name| CHAT_REQUESTS.contains(&name));
+            if is_missing && !is_of_chat() && !is_called_otherwise(p, remote) && !asks_for_class(p, index - 2) {
                 self.report(Problem::new("unheard-remote", p.line(index)));
             }
             return;

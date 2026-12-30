@@ -149,3 +149,12 @@ say:FireServer(1)";
         assert_eq!(lines.collect::<Vec<_>>(), left, "{field}");
     }
 }
+
+#[test]
+fn the_older_chat_of_roblox_listens_by_itself() {
+    let client = "\
+local events = game.ReplicatedStorage:WaitForChild('DefaultChatSystemChatEvents')
+events.SayMessageRequest:FireServer('hello', 'All')
+events.SayMessage:FireServer('hello', 'All')";
+    assert_eq!(unheard(client, "print('hello')"), [3]);
+}
