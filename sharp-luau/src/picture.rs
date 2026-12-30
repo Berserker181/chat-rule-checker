@@ -120,6 +120,9 @@ pub struct Picture {
     pub sources: Arc<Sources>,
     /// Where each function starts, in bytes, that always gives back nothing or something that it has just made.
     pub makers: Vec<u32>,
+    /// Where variables and fields that are read end, in bytes, and whether they are certainly text there. The others are
+    /// certainly none, and nothing that can hold any. From top to bottom.
+    pub texts: Arc<[(u32, bool)]>,
 }
 
 /// What the type of a variable says, as far as the checks of a game want to know. Nobody checks it while the game runs.
@@ -264,6 +267,7 @@ impl Picture {
             remotes,
             sources,
             makers,
+            texts: flow.texts(ast).into(),
         }
     }
 }

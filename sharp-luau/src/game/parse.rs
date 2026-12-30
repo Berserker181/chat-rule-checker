@@ -12,6 +12,7 @@ use super::util::{self, has_any, is_money, is_player_name, starts_can, starts_ha
 use crate::budget::{self, Steps};
 use crate::diag::Span;
 use crate::effects;
+use crate::lint::roblox::api;
 use crate::paths::Paths;
 use crate::picture::{Elsewhere, Picture, Root, Sort, Why};
 use crate::proofs::{Atom, Proof, Proofs};
@@ -174,6 +175,8 @@ pub struct Parsed<'a> {
     /// The paths through each function. Nothing for a script with a mistake.
     pub flow: Arc<Paths>,
     pub proofs: Arc<Proofs>,
+    /// Where something is certainly text, or certainly none. See [`Picture::texts`].
+    known_texts: Arc<[(u32, bool)]>,
     pub remotes: Arc<Remotes>,
     pub sources: Arc<Sources>,
     /// The places of types, which aren't among the tokens.
@@ -194,6 +197,11 @@ pub struct Parsed<'a> {
     pub paths: Names<'a, &'a str>,
     /// Which module each "local X = require(...)" name stands for, and which one made each object.
     pub aliases: Names<'a, Target<'a>>,
+    /// The aliases that come from "Knit.GetService(...)".
+    pub services: Names<'a, ()>,
+    /// Names of Roblox that a field with a module has too: "Kinds = { Vector3 = require(...) }". And whether the name
+    /// itself is still Roblox's own.
+    field_names: Map<&'a str, bool>,
     made_by: Names<'a, Target<'a>>,
     /// The same for the names of tables that only hold such objects: "carts[player] = Cart.new(player)".
     made_in: Names<'a, Target<'a>>,
@@ -302,6 +310,11 @@ fn before_value(code: &str) -> bool {
             | "or"
             | "not"
             | "#"
+            | "in"
+            | "if"
+            | "elseif"
+            | "while"
+            | "until"
     )
 }
 pub fn not_operand(name: &str) -> bool {
@@ -506,7 +519,10 @@ fn match_blocks<'a>(tokens: &[Token<'a>]) -> Blocks {
                 }
                 "if" => {
                     // "x = if a then b else c" is a value and has no "end".
-                    if before_value(previous) || value_if.contains(&index) || previous == "then" && frame.values > 0 {
+                    let is_field = previous == ";" && frame.kind == "{";
+                    let is_joined = tokens[index - 1].opens;
+                    let is_answer = value_if.contains(&index) || previous == "then" && frame.values > 0;
+                    if before_value(previous) || is_field || is_joined || is_answer {
                         frame.values += 1;
                     } else {
                         stack.push(Frame { index, kind: "block", values: 0, owner: None, bracket });
@@ -614,6 +630,12 @@ impl<'a> Parsed<'a> {
     pub fn name(&self, index: At) -> Name<'a> {
         let variable = usize::try_from(index).ok().and_then(|at| self.variables.get(at)).copied().unwrap_or(0);
         Name { text: self.code(index), variable }
+    }
+    /// Whether the variable or the path whose last name is at `index` is text in this place, if that is certain.
+    pub fn is_text_at(&self, index: At) -> Option<bool> {
+        let end = self.tokens.get(usize::try_from(index - 1).ok()?)?.end() as u32;
+        let place = self.known_texts.binary_search_by_key(&end, |(end, _)| *end).ok()?;
+        Some(self.known_texts[place].1)
     }
     /// The function that the name at `index` stands for.
     pub fn function_of(&self, index: At) -> Option<usize> {
@@ -744,6 +766,7 @@ impl<'a> Parsed<'a> {
             variables: Vec::new(),
             flow: picture.paths.clone(),
             proofs: picture.proofs.clone(),
+            known_texts: picture.texts.clone(),
             remotes: picture.remotes.clone(),
             sources: picture.sources.clone(),
             types: picture.types.clone().unwrap_or_default(),
@@ -756,6 +779,8 @@ impl<'a> Parsed<'a> {
             return_at: None,
             paths: Names::default(),
             aliases: Names::default(),
+            services: Names::default(),
+            field_names: Map::default(),
             made_by: Names::default(),
             made_in: Names::default(),
             taken: Names::default(),
@@ -1158,6 +1183,7 @@ impl<'a> Parsed<'a> {
                         }
                         if self.code(start - 1) == "=" && self.is_name(start - 2) {
                             self.aliases.insert(self.name(start - 2), Target::by_name(service));
+                            self.services.insert(self.name(start - 2), ());
                             file.requires.add(Target::by_name(service));
                         }
                     }
@@ -1215,8 +1241,20 @@ impl<'a> Parsed<'a> {
         .copied()
     }
 
+    /// Is this name Roblox's own, although a field with the same name has a module?
+    fn is_of_roblox(&self, index: At) -> bool {
+        !self.field_names.is_empty()
+            && self.field_names.get(self.code(index)) == Some(&true)
+            && self.name(index).variable == 0
+            && self.is_name(index)
+            && !self.is_part(index)
+    }
+
     /// What a function of a module makes in "Pet.new(...)" or "All.Pet.new(...)".
     pub fn made_at(&self, range: Range) -> Option<Target<'a>> {
+        if self.is_of_roblox(range.first) {
+            return None;
+        }
         let name = self.name(range.first);
         let is_part = |index: At| matches!(self.code(index), "." | ":") && self.is_name(index + 1);
         let module = self.aliases.get(name).or(self.taken.get(name)).copied()?;
@@ -1229,6 +1267,9 @@ impl<'a> Parsed<'a> {
 
     /// The module that a value stands for, or what it takes out of one: "require(Shop)", "Shop" and "Shop.buy".
     pub fn taken_at(&self, range: Range) -> Option<Target<'a>> {
+        if self.is_of_roblox(range.first) {
+            return None;
+        }
         let name = self.name(range.first);
         if range.first == range.last {
             return self.aliases.get(name).or(self.taken.get(name)).filter(|target| !target.is_made()).copied();
@@ -1347,9 +1388,15 @@ impl<'a> Parsed<'a> {
         let target = match self.aims.at(start) {
             Some(aim) if aim.which == Which::Nowhere => name.map(|name| Target::of(name, Which::Nowhere)),
             Some(aim) => Some(aim),
+            // function load(module) return require(module) end
+            None if last == index + 2 && self.is_param(self.name(last)) => None,
             None => name.map(Target::by_name),
         };
         (target, last)
+    }
+
+    fn is_param(&self, name: Name) -> bool {
+        self.functions.iter().any(|func| func.has_param(name).is_some())
     }
 
     fn find_require(&mut self, index: At, file: &mut File<'a>) {
@@ -1411,6 +1458,10 @@ impl<'a> Parsed<'a> {
                 _ => None,
             };
             self.aliases.insert(alias, part.unwrap_or(target));
+            if alias.variable == 0 && api().globals.contains_key(alias.text) {
+                let is_field = self.in_table(index) || self.is_part(holder);
+                *self.field_names.entry(alias.text).or_insert(true) &= is_field;
+            }
             if matches!(after, "." | ":" | "[" | "(") {
                 self.parts.insert(alias, ());
             }
@@ -1461,6 +1512,9 @@ impl<'a> Parsed<'a> {
     /// What stands in front of the function at `index`: the "All.Shop" of All.Shop.buy, or just the "Shop".
     pub fn stands_for(&self, index: At) -> Option<Target<'a>> {
         let (at, owner) = (index - 2, self.receiver_of(index)?);
+        if self.is_of_roblox(at) {
+            return None;
+        }
         if self.is_part(at) && !self.is_part(at - 2) && self.name(at) == owner {
             return self.aliases.get(self.name(at - 2)).and_then(|module| module.field(owner.text));
         }
@@ -1573,6 +1627,7 @@ impl<'a> Parsed<'a> {
             Some("self") => self.itself(),
             // "task.wait" is Roblox's, also if there is a module called "task".
             Some("task" | "coroutine" | "math" | "string" | "table") if root == Root::BuiltIn && !colon => None,
+            Some(_) if self.is_of_roblox(index - 2) => None,
             Some(receiver) => Some(self.stands_for(index).unwrap_or(Target::by_name(receiver))),
             None => self.aliases.get(self.name(index)).copied(),
         };
@@ -1707,8 +1762,58 @@ impl<'a> Parsed<'a> {
         self.code(start - 1) == "(" && matches!(self.code(start - 2), "pcall" | "xpcall")
     }
 
+    /// Does the function run in a thread of its own, or whenever something happens? Then nobody waits for it, and a
+    /// pcall around the place where it is written catches nothing of what goes wrong in it.
+    pub fn runs_alone(&self, func: usize) -> bool {
+        let start = self.functions[func].start;
+        let open = self.outer_open(start);
+        if self.code(open) != "(" || !matches!(self.code(start - 1), "(" | ",") {
+            return false;
+        }
+        match self.code(open - 1) {
+            "spawn" | "defer" | "delay" => !self.is_part(open - 1) || self.code(open - 3) == "task",
+            "wrap" | "create" => self.code(open - 3) == "coroutine",
+            "Connect" | "Once" => self.code(open - 2) == ":",
+            _ => false,
+        }
+    }
+
+    /// Is the value at `first` what "pcall" runs? "pcall(save)", but also "task.spawn(pcall, save)",
+    /// "coroutine.wrap(pcall)(save)" and "coroutine.resume(coroutine.create(pcall), save)".
+    pub fn is_for_pcall(&self, first: At) -> bool {
+        let is_pcall = |at: At| matches!(self.code(at), "pcall" | "xpcall") && !self.is_part(at);
+        match (self.code(first - 1), self.code(first - 2)) {
+            ("(", _) if is_pcall(first - 2) => true,
+            (",", _) if is_pcall(first - 2) => matches!(self.code(first - 3), "(" | ","),
+            ("(" | ",", ")") => is_pcall(first - 3) && self.code(first - 4) == "(",
+            ("(", "create") => self.tells_of_failure(first - 6),
+            _ => false,
+        }
+    }
+
+    /// Is this the "resume" of "local ok, problem = coroutine.resume(coroutine.create(load))"? It catches errors as pcall
+    /// does. If nobody takes what it gives, the error is lost.
+    fn tells_of_failure(&self, resume: At) -> bool {
+        let is_made = ["(", "coroutine", ".", "create", "("];
+        self.code(resume) == "resume"
+            && self.code(resume - 1) == "."
+            && (resume + 1..).zip(&is_made).all(|(at, word)| self.code(at) == *word)
+            && matches!(self.code(resume - 3), "=" | "return" | "(" | "," | "if" | "not" | "and" | "or")
+    }
+
     pub fn is_pause(&self, index: At) -> bool {
         self.is_name(index) && self.code(index + 1) == "(" && effects::pauses(self.code(index))
+    }
+
+    /// The "GetChildren" or "GetDescendants" of the loop that the variable at `index` runs through:
+    /// "for _, part in handle:GetChildren() do".
+    pub fn loop_over(&self, index: At) -> Option<At> {
+        let name = self.name(index);
+        let is_loop = |at: &At| self.code(*at) == "in" && (self.name(at - 1) == name || self.name(at - 3) == name);
+        let start = (1..index).rev().find(is_loop).filter(|_| name.variable > 0)?;
+        (start..index)
+            .take_while(|at| self.code(*at) != "do")
+            .find(|at| matches!(self.code(*at), "GetChildren" | "GetDescendants") && self.code(at - 1) == ":")
     }
 
     /// The bracket that surrounds a token.
@@ -2068,7 +2173,7 @@ impl<'a> Parsed<'a> {
                     record.own |= facts::LIMITS;
                     file.limited = true;
                 }
-                if matches!(name, "pcall" | "xpcall") {
+                if matches!(name, "pcall" | "xpcall") || self.tells_of_failure(index) {
                     record.own |= facts::GUARDS;
                 } else if name == "GetAsync"
                     && self.code(index - 1) == ":"

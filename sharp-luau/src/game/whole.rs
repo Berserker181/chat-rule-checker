@@ -220,7 +220,7 @@ weigh!(Methods<'_> { owners, lower_owners } has_other, most);
 weigh!(Derived { known, safe, knots });
 weigh!(Game<'_> { scripts, numbers, starts, by_name, methods, by_module, modules, lower_names, listeners, readers,
     protected, before, asset_numbers, registrars, required, needed_by, dispatch, children, reducers, cleaned, patched,
-    heard, derived } size, closes);
+    heard, lenders, derived } size, closes);
 
 impl<'a> Methods<'a> {
     fn add(&mut self, record: &Record<'a>) {
@@ -289,6 +289,8 @@ pub struct Game<'a> {
     patched: Map<(&'a str, &'a str), Vec<Which>>,
     /// The script, and the position in its list.
     heard: Map<&'a str, (FileId, usize)>,
+    /// The scripts that change which names another function knows.
+    lenders: Vec<FileId>,
     derived: Derived,
 }
 
@@ -380,6 +382,9 @@ impl<'a> Game<'a> {
         all.checked |= new.checked;
         all.field = new.field.or(all.field);
         self.closes |= script.closes;
+        if script.links.lends {
+            self.lenders.push(id);
+        }
         for (module, function) in &script.links.patched {
             self.patched.entry((module.name, function)).or_default().push(module.which);
         }
@@ -662,6 +667,12 @@ impl<'w, 'a> Ask<'w, 'a> {
         };
         Some(Id { file, index: self.file(file).whole? })
     }
+    /// The function that another module is, which this one gives under a name.
+    pub fn held(self, module: Target<'a>, name: &str) -> Option<Id> {
+        let held = self.only_module(module)?.holds.get(name)?;
+        let reached = self.reach(*held);
+        self.whole(reached.module).filter(|_| reached.part.is_none())
+    }
     pub fn module_in_any_case(self, name: &str) -> Option<&'a str> {
         let name = name.to_ascii_lowercase();
         self.asker.note(ANY_CASE, &name);
@@ -904,6 +915,11 @@ impl<'w, 'a> Ask<'w, 'a> {
         // Few scripts ask this, and one set with all names of the game takes longer than the rest of the game.
         self.game.scripts.iter().any(|script| script.links.mentioned.get(name).is_some_and(|all| says(*all)))
     }
+    /// Whether the name stands in more than one script.
+    pub fn is_mentioned_twice(self, name: &str) -> bool {
+        self.asker.note(MENTIONED, name);
+        self.game.scripts.iter().filter(|script| script.links.mentioned.contains_key(name)).nth(1).is_some()
+    }
     /// The only script that this module can be.
     pub fn file_of(self, module: Target<'a>) -> Option<FileId> {
         self.asker.note(GIVES, module.name);
@@ -967,6 +983,13 @@ impl<'w, 'a> Ask<'w, 'a> {
             return true;
         }
         self.stands(name, |all| all & (mention::GIVEN | mention::RUN) != 0)
+    }
+    /// Whether a script that changes which names a function knows can give it this one.
+    pub fn is_lent(self, name: &str) -> bool {
+        self.asker.note(MENTIONED, name);
+        // Each unknown name of each script asks this, and hardly any script lends one.
+        let lent = |id: &FileId| self.game.scripts[*id as usize].links.mentioned.get(name);
+        self.game.lenders.iter().filter_map(lent).any(|all| all & mention::LENT != 0)
     }
     /// Whether a type says that something has this name.
     pub fn is_typed(self, name: &str) -> bool {

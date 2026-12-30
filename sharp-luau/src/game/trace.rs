@@ -1171,15 +1171,20 @@ impl<'a> Tracer<'_, 'a> {
             }
         }
         let mut is_words = false;
+        let is_text = p.is_text_at(cursor);
         if self.checked.has_types() {
             let path: String = (index..=cursor).map(|at| p.value(at)).collect();
+            let asked = self.checked.type_of(p.name(index), &path);
             // Text is no amount, but tonumber(text) is one.
-            is_words = self.checked.type_of(p.name(index), &path) == "string" && p.code(index - 1) != "(";
-            match self.checked.type_of(p.name(index), &path) {
+            is_words = asked == "string" && p.code(index - 1) != "(";
+            // What holds in this place counts more than what the function asks somewhere.
+            match is_text.map_or(asked, |is_text| if is_text { "string" } else { "number" }) {
                 "string" if text != Text::No && !is_choice => text = Text::Yes,
                 "number" | "boolean" => text = Text::No,
                 _ => {}
             }
+        } else if is_text == Some(false) {
+            text = Text::No;
         }
         let is_clean = |field: &str| {
             let cleaned = known.cleaned.iter().flat_map(|cleaned| cleaned.iter());
@@ -1490,14 +1495,21 @@ impl<'a> Tracer<'_, 'a> {
             // What the code checks about the new name counts for this value as well.
             add(&mut Rc::make_mut(known).names, name);
         }
+        let before = self.from.get(&name).filter(|before| before.text != Text::No).cloned();
+        // "if type(value) == "number" then value = tostring(value) end" says nothing about a value that is a text.
+        let is_other_kind =
+            |range: Range| (range.first..=range.last).any(|at| p.name(at) == name && p.is_text_at(at) == Some(false));
+        let is_kept = before.is_some() && !is_local && range.is_some_and(is_other_kind);
         match known {
-            Some(known) => _ = self.from.insert(name, known),
-            None => {
-                let was_text = self.from.get(&name).is_some_and(|before| before.text != Text::No);
-                if !(was_text && self.may_keep_old(index)) {
-                    self.from.remove(&name);
+            Some(mut known) => {
+                if let (true, Text::No, Some(before)) = (is_kept, known.text, &before) {
+                    let changed = Rc::make_mut(&mut known);
+                    (changed.text, changed.given) = (before.text, before.given);
                 }
+                self.from.insert(name, known);
             }
+            None if is_kept || before.is_some() && self.may_keep_old(index) => {}
+            None => _ = self.from.remove(&name),
         }
         match range.and_then(|range| self.is_chosen(range.last)) {
             Some(picked) => self.chosen.insert(name, picked),

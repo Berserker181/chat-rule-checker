@@ -530,3 +530,57 @@ fn a_class_gets_its_object_in_front() {
     // Without objects of its own, the table itself is meant.
     assert_eq!(found(&[("ReplicatedStorage.Set", &set("")), main]), ["wrong-call ServerScriptService.Main:4"]);
 }
+
+#[test]
+fn a_module_in_a_thing_nobody_knows_may_be_another_one() {
+    let config = "return { Speed = 5 }";
+    let uses = |way: &str| {
+        let main = format!("return function(tool)\n\tlocal Config = require({way})\n\tprint(Config.Sound.Id)\nend");
+        found(&[("ReplicatedStorage.Config", config), ("ServerScriptService.Main", &main)])
+    };
+    let wrong = ["failing-line ServerScriptService.Main:3 over ServerScriptService.Main:3, ReplicatedStorage.Config:1"];
+    // The tool can have its own one, which isn't in the game yet.
+    assert_eq!(uses("tool.Config"), [""; 0]);
+    assert_eq!(uses("tool:WaitForChild('Config')"), [""; 0]);
+    assert_eq!(uses("game.ReplicatedStorage.Config"), wrong);
+}
+
+#[test]
+fn a_name_of_roblox_stays_that_when_a_field_has_it_too() {
+    let field = "local Kinds = { Vector3 = require(script.Vector3) }\n";
+    let uses = |source: &str| {
+        let main = format!("{field}{source}");
+        found(&[(MAIN, &main), ("ServerScriptService.Main.Vector3", GET)])
+    };
+    assert_eq!(uses("print(Vector3.new(1, 2, 3))"), [""; 0]);
+    assert_eq!(uses("local place = Vector3.new(1, 2, 3)\nprint(place:Dot(place))"), [""; 0]);
+    assert_eq!(uses("local Kind = Vector3\nprint(Kind.new(1, 2, 3))"), [""; 0]);
+    // The field is the module, and so is a variable or a global that the script makes.
+    assert_eq!(uses("print(Kinds.Vector3.new(1, 2, 3))"), [GONE]);
+    let module = ("ServerScriptService.Main.Vector3", GET);
+    for start in ["local Vector3", "Vector3"] {
+        let main = format!("\n{start} = require(script.Vector3) Vector3.new(1)");
+        assert!(found(&[(MAIN, &main), module]).contains(&GONE.to_owned()), "{start}");
+    }
+}
+
+#[test]
+fn a_player_only_gets_the_client_part_of_a_knit_service() {
+    let pets = "local Knit = require(game.ReplicatedStorage.Packages.Knit) local Pets = { Name = 'Pets', Client = {} }\nfunction Pets.Client:Feed(player)\n\treturn self.Server:FeedFor(player)\nend\nfunction Pets:FeedFor(player)\n\treturn player\nend\nreturn Pets";
+    // Whether a server script or a module has the call.
+    let uses = |is_server: bool, source: &str| {
+        let main = format!("local Knit = require(game.ReplicatedStorage.Packages.Knit)\nlocal Pets\nfunction start()\n\tPets = {source}\nend");
+        let texts = [(MAIN, main.as_str()), ("ServerScriptService.Pets", pets)];
+        let mut all = scripts(&texts);
+        if is_server {
+            all[0].runs = Runs::new("Script", None, None, Some("ServerScriptService"));
+        }
+        told(&[MAIN, "Pets"], &check(&all, &[]))
+    };
+    let wrong = ["missing-function ServerScriptService.Main:5"];
+    assert_eq!(uses(false, "Knit.GetService('Pets')\n\tPets:Feed()"), [""; 0]);
+    assert_eq!(uses(false, "Knit.GetService('Pets')\n\tPets:Feeed()"), wrong);
+    // The server gets all of it, and there the functions for players are in "Client".
+    assert_eq!(uses(true, "Knit.GetService('Pets')\n\tPets:Feed()"), wrong);
+    assert_eq!(uses(false, "require(script.Parent.Pets)\n\tPets:Feed()"), wrong);
+}

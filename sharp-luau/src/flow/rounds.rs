@@ -418,6 +418,7 @@ fn is_same(after: &State, before: &State) -> bool {
         && after.gone == before.gone
         && after.is_waiting == before.is_waiting
         && after.is_doubtful == before.is_doubtful
+        && after.judged == before.judged
         && before
             .tables
             .iter()

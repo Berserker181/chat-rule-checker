@@ -6,9 +6,10 @@ use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 
 use super::checker::{Checking, Edit, Problem};
-use super::facts::{At, Call, File, FileId, Step, Target, Which};
+use super::facts::{At, Call, File, FileId, Id, Step, Target, Which};
 use super::own_class::keeps_to_itself;
 use super::parse::{Func, Name, Parsed, Range};
+use super::side::Side;
 use super::timings::{self, Part};
 use super::token::Kind;
 use super::util::{has_any, Map, Set};
@@ -33,6 +34,8 @@ pub mod mention {
     pub const FIRED: u8 = 16;
     /// A type says that something has it.
     pub const TYPED: u8 = 32;
+    /// This script changes which names a function of another one knows, and this can be one of them.
+    pub const LENT: u8 = 64;
 }
 
 /// A function that a module gives to other scripts. We can't always see its parameters.
@@ -99,6 +102,8 @@ pub struct Learned<'a> {
     pub loads_unknown: bool,
     /// A function answers for each name in one of its tables.
     pub answers_all: bool,
+    /// It changes which names another function knows.
+    pub lends: bool,
 }
 
 /// The names inside "{ start = f, stop = g }".
@@ -410,6 +415,46 @@ fn is_needed_part(p: &Parsed, index: At) -> bool {
         && p.code(p.path_start(index).wrapping_sub(1)) != "function"
 }
 
+/// Where the names of new objects stand that a function of a module gets, which can listen to them:
+/// remote.Name = "Swing" Combat.start({ remote = remote })
+fn names_handed_on(p: &Parsed) -> Vec<At> {
+    let is_plain = |at: At| p.is_name(at) && !p.is_part(at) && matches!(p.code(at + 1), "," | ";" | ")" | "}");
+    let opens = (4..p.size()).filter(|open| {
+        p.code(*open) == "(" && matches!(p.code(open - 2), "." | ":") && p.aliases.contains(p.name(open - 3))
+    });
+    let given = opens.flat_map(|open| (open + 1..p.end_of(open)).filter(|at| is_plain(*at)));
+    let names: Set<Name> = given.map(|at| p.name(at)).collect();
+    let made = names.iter().filter_map(|name| p.assigned.get(*name)).flat_map(|value| value.first..value.last + 1);
+    let named = (1..p.size()).filter(|at| {
+        let sets_name = p.code(at + 1) == "." && p.code(at + 2) == "Name" && p.code(at + 3) == "=";
+        sets_name && names.contains(&p.name(*at))
+    });
+    made.chain(named.map(|at| at + 4)).filter(|at| p.text(*at).is_some_and(|text| !is_class_of_remote(text))).collect()
+}
+
+fn is_class_of_remote(name: &str) -> bool {
+    matches!(name, "RemoteEvent" | "RemoteFunction" | "UnreliableRemoteEvent")
+}
+
+/// Does this change which names another function knows? "setfenv(start, names)", but not "setfenv(1, names)", which is
+/// about this script itself.
+fn lends_names(p: &Parsed, index: At) -> bool {
+    matches!(p.code(index), "setfenv" | "getfenv")
+        && p.kind(index) == Some(Kind::Name)
+        && p.code(index + 1) == "("
+        && p.code(index + 2) != ")"
+        && p.kind(index + 2) != Some(Kind::Number)
+}
+
+/// Does something get this name here? "{ log = print }", "names.log = print", `names["log"] = print`
+fn gets_name(p: &Parsed, index: At) -> bool {
+    if p.kind(index) == Some(Kind::Text) {
+        return p.code(index - 1) == "[" && p.code(index + 1) == "]" && p.code(index + 2) == "=";
+    }
+    let is_function = p.is_part(index) && p.code(p.path_start(index).wrapping_sub(1)) == "function";
+    is_function || p.code(index + 1) == "=" && p.code(index - 1) != "local"
+}
+
 /// "__index = function(_, name) ... end"
 pub(super) fn answers_all(p: &Parsed, index: At) -> bool {
     p.code(index) == "__index" && p.code(index + 1) == "=" && p.code(index + 2) == "function"
@@ -440,16 +485,22 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
         all.module = describe(p, file);
     }
     // A script that only makes the remotes knows all their names, but doesn't listen to them.
-    let is_remote = |at: At| {
-        p.text(at).is_some_and(|text| matches!(text, "RemoteEvent" | "RemoteFunction" | "UnreliableRemoteEvent"))
-    };
+    let is_remote = |at: At| p.text(at).is_some_and(is_class_of_remote);
     let only_makes = !file.hears_players && p.mentions.contains("Instance") && (1..=p.size()).any(is_remote);
+    let handed = if only_makes { names_handed_on(p) } else { Vec::new() };
     let mut fired: Set<&str> = Set::default();
+    // setfenv(require(module), { log = print })()
+    let lends = (1..=p.size()).any(|index| lends_names(p, index));
     for index in 1..=p.size() {
         let (kind, value) = (p.kind(index), p.code(index));
         let word = p.value(index);
-        if kind != Some(Kind::Symbol) && word.len() > 2 && !(only_makes && kind == Some(Kind::Text)) {
-            *all.mentioned.entry(word).or_default() |= mention_at(p, index);
+        if kind != Some(Kind::Symbol)
+            && word.len() > 2
+            && !(only_makes && kind == Some(Kind::Text) && !handed.contains(&index))
+        {
+            let says = mention_at(p, index);
+            let is_lent = lends && gets_name(p, index);
+            *all.mentioned.entry(word).or_default() |= if is_lent { says | mention::LENT } else { says };
         }
         if let Some(name) = fires_at(p, index) {
             fired.insert(name);
@@ -479,6 +530,7 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
             }
         }
     }
+    all.lends = lends;
     all.needs_more = (1..=p.size()).any(|index| loads_unknown(p, index));
     all.loads_unknown = (1..=p.size()).any(|index| loads_unknown(p, index) && !answers_all(p, index));
     all.answers_all = (1..=p.size()).any(|index| answers_all(p, index));
@@ -532,7 +584,13 @@ fn learn_listener<'a>(p: &Parsed<'a>, index: At, all: &mut Learned<'a>) {
         params: func.map_or_else(Vec::new, |func| p.functions[func].params.clone()),
         call: is_elsewhere.then(|| p.call_at(at + 2)),
     };
+    all.heard.extend(last_name(remote).map(|name| (name, heard.clone())));
     all.heard.push((remote, heard));
+}
+
+/// The remote at the end of a way that is one text: "Buy" in "Shop.Buy".
+fn last_name(remote: &str) -> Option<&str> {
+    remote.rsplit_once('.').map(|(_, name)| name).filter(|name| !name.is_empty())
 }
 
 /// What the script puts into the table with this name, if it isn't "table.name =". "" can be anything.
@@ -1018,7 +1076,18 @@ impl<'a> Checking<'_, 'a> {
         if called.len() < 3 || called == "typeof" || !is_called_as_part(p, index + 2) {
             return false;
         }
-        !game.is_given(called) && !is_of_roblox(called) && game.has_all(file)
+        !game.is_given(called) && !is_of_roblox(called) && game.has_all(file) && !self.is_of_framework(called)
+    }
+
+    /// Can a framework that isn't in the game have put this function into the module? No script of the game loads the
+    /// module, so only somebody else can run its "function Shop:Start()", and other modules use the same function:
+    /// "self:DebugLog(text)".
+    fn is_of_framework(&self, called: &str) -> bool {
+        let (p, game) = (self.p, self.game.expect("only called with a game"));
+        let (Some(own), Some(at)) = (p.itself(), p.return_at) else { return false };
+        let of_module = |func: &&Func<'a>| func.method && func.owner == Some(p.code(at + 1));
+        let mut names = p.functions.iter().filter(of_module).filter_map(|func| func.name);
+        !game.is_required(own) && names.any(|name| !game.is_run(name)) && game.is_mentioned_twice(called)
     }
 
     fn report_nowhere(&mut self, index: At, owner: &str, meant: Option<&str>) {
@@ -1070,6 +1139,16 @@ impl<'a> Checking<'_, 'a> {
         self.swap(index, ":", format!("Write {name}:{called}(...) instead of {name}.{called}(...)."))
     }
 
+    /// Knit gives a player only the "Client" part of a service: after "Pets = Knit.GetService(...)", "Pets:Feed()" is the
+    /// function "Pets.Client:Feed(player)".
+    fn is_for_players(&self, index: At, service: Target<'a>) -> bool {
+        let (p, game) = (self.p, self.game.expect("only called with a game"));
+        let is_of_client = |id: &Id| game.record(*id).owner == Some("Client");
+        self.file.side != Side::Server
+            && p.services.contains(p.name(index))
+            && game.function(service, p.code(index + 2)).iter().any(is_of_client)
+    }
+
     /// Does the script look whether "Module.name" is there, as in: if Module.name then Module.name() end
     fn asks_for(&self, call: At) -> bool {
         let p = self.p;
@@ -1096,7 +1175,8 @@ impl<'a> Checking<'_, 'a> {
             // "Maid: typeof(Maid)" is a type, not a call.
             let is_type = separator == ":" && called == "typeof";
             let is_patched = game.is_patched(module, called);
-            if !info.open && !is_patched && !is_type && !self.asks_for(index) {
+            let is_there = is_patched || is_type || self.asks_for(index) || self.is_for_players(index, module);
+            if !info.open && !is_there {
                 let todo = closest(called, &info.defs)
                     .map(|meant| format!("Did you mean \"{meant}\"? If not, add \"{called}\" to {word}."));
                 let why =
@@ -1270,10 +1350,13 @@ impl<'a> Checking<'_, 'a> {
 
     fn check_message(&mut self, index: At, remote: &str, game: Ask<'_, 'a>) {
         let p = self.p;
-        let Some((file, listener)) = game.heard(remote) else {
+        // Resources:Get("Shop.Buy") can be a remote with this name, or "Buy" in "Shop".
+        let names = || std::iter::once(remote).chain(last_name(remote));
+        let Some((file, listener)) = names().find_map(|name| game.heard(name)) else {
             let sent = p.remotes.sent.iter().find(|sent| p.index_of(sent.at) == Some(index));
             let way = sent.map(|sent| &*sent.steps);
-            let is_missing = is_known(p, index - 2) && !game.hears(remote, way) && !game.is_mentioned(remote);
+            let is_heard = |name| game.hears(name, way) || game.is_mentioned(name);
+            let is_missing = is_known(p, index - 2) && !names().any(is_heard);
             if is_missing && !is_called_otherwise(p, remote) && !asks_for_class(p, index - 2) {
                 self.report(Problem::new("unheard-remote", p.line(index)));
             }
@@ -1368,25 +1451,43 @@ fn is_misspelled(called: &str, meant: &str) -> bool {
     } else {
         // A library can have "GetTag" where Roblox has "GetTags".
         let is_plural = called.trim_end_matches('s') == meant.trim_end_matches('s') && called.len() < 12;
-        called.len() > 7 && !is_plural && starts_same()
+        called.len() > 7 && !is_plural && starts_same() && !says_something_else(called, meant)
     }
+}
+
+/// "WaitForChildBy" has one word more than "WaitForChild", and the "Flags" of "GetFlags" aren't the "Tags" of "GetTags":
+/// whoever wrote that meant another function.
+fn says_something_else(called: &str, meant: &str) -> bool {
+    let (called, meant) = (words(called), words(meant));
+    if called.len() > meant.len() {
+        return has_in_order(&called, &meant);
+    }
+    let is_other = |(one, other): (&&str, &&str)| {
+        one != other && {
+            let edits = one.len().max(other.len()) / 3;
+            roblox::distance(&one.to_ascii_lowercase(), &other.to_ascii_lowercase(), edits).is_none()
+        }
+    };
+    called.len() == meant.len() && called.iter().zip(&meant).any(is_other)
 }
 
 /// "FindFirstOfClass" instead of "FindFirstChildOfClass"
 fn leaves_out_words(called: &str, meant: &str) -> bool {
-    let words = |name: &str| -> Vec<String> {
-        let mut all: Vec<String> = Vec::new();
-        for letter in name.chars() {
-            match all.last_mut() {
-                Some(word) if !letter.is_ascii_uppercase() => word.push(letter),
-                _ => all.push(letter.into()),
-            }
-        }
-        all
-    };
     let (called, meant) = (words(called), words(meant));
-    let mut rest = meant.iter();
-    called.len() > 2 && called.len() < meant.len() && called.iter().all(|word| rest.any(|other| other == word))
+    called.len() > 2 && called.len() < meant.len() && has_in_order(&meant, &called)
+}
+
+/// "Wait", "For" and "Child" of "WaitForChild"
+fn words(name: &str) -> Vec<&str> {
+    let starts = |(at, letter): (usize, char)| (at > 0 && letter.is_ascii_uppercase()).then_some(at);
+    let mut from = 0;
+    let ends = name.char_indices().filter_map(starts).chain([name.len()]);
+    ends.map(|end| &name[std::mem::replace(&mut from, end)..end]).collect()
+}
+
+fn has_in_order(all: &[&str], some: &[&str]) -> bool {
+    let mut rest = all.iter();
+    some.iter().all(|word| rest.any(|other| other == word))
 }
 
 /// Is the last argument "..."? Then we can't tell how many there are.

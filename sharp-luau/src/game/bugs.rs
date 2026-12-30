@@ -93,8 +93,15 @@ impl<'a> Checking<'_, 'a> {
             let says_queue = |at: At| has_any(p.code(at), &["queue", "addrequest"]);
             p.code(open) == "(" && open > 1 && (p.chain_start(open - 1)..open).any(says_queue)
         };
-        p.around(index)
-            .any(|number| guards.functions.contains(&number) || world.is_protected(own(number)) || is_queued(number))
+        for number in p.around(index) {
+            if guards.functions.contains(&number) || world.is_protected(own(number)) || is_queued(number) {
+                return true;
+            }
+            if p.runs_alone(number) {
+                return false;
+            }
+        }
+        false
     }
 
     /// A save that stands alone can be wrapped. If its result is used, the owner must decide what to do.
@@ -260,6 +267,22 @@ impl<'a> Checking<'_, 'a> {
         p.code(first - 1) == "local" || (p.code(last + 1) == "=" && p.starts_statement(first))
     }
 
+    /// Does the loop around the load at `index` only end once `ok` is true? "while not ok do ok, data = pcall(...) end"
+    fn tries_until(&self, ok: At, index: At) -> bool {
+        let p = self.p;
+        let first = p.enclosing(index).map_or(1, |func| func.first);
+        let is_ok = |at: At| p.name(at) == p.name(ok) && !p.is_part(at);
+        (first..index).any(|at| match p.code(at) {
+            // "while not ok and tries < 5 do" ends without it too.
+            "do" if p.end_of(at) > index => p.code(at - 3) == "while" && p.code(at - 2) == "not" && is_ok(at - 1),
+            "repeat" if p.end_of(at) > index => {
+                let end = p.end_of(at);
+                p.code(end) == "until" && is_ok(end + 1) && p.starts_statement(end + 2)
+            }
+            _ => false,
+        })
+    }
+
     /// "local ok, data = pcall(...)" where ok is never looked at again.
     /// `back` is the last pcall before it.
     fn check_load(&mut self, index: At, back: At) {
@@ -271,6 +294,7 @@ impl<'a> Checking<'_, 'a> {
             && p.code(back - 3) == ","
             && p.is_name(back - 4)
             && !self.has_fallback(back)
+            && !self.tries_until(back - 4, back)
         {
             if self.is_ignored(back - 4, close, back) {
                 self.report(Problem::new("ignored-load-error", p.line(back)));
@@ -297,9 +321,12 @@ impl<'a> Checking<'_, 'a> {
         let is_made_up = |first: At, last: At| {
             (first..=last).any(|at| p.is_name(at) && has_any(p.code(at), &["mock", "fakedata", "fakestore"]))
         };
-        let first = p.chain_start(index);
+        let first = p.path_start(index);
+        // "Mock.New({ speed = 1 }):GetDataStore", but not "Stores.new(noMock):GetDataStore"
+        let own = |at: &At| p.outer_open(*at) == p.outer_open(index);
         let source = p.assigned.get(p.name(first));
-        is_made_up(first, index) || source.is_some_and(|value| is_made_up(value.first, value.last))
+        (first..=index).filter(own).any(|at| is_made_up(at, at))
+            || source.is_some_and(|value| is_made_up(value.first, value.last))
     }
 
     fn check_saves(&mut self, guards: &Guards<'a>) {
@@ -342,7 +369,9 @@ impl<'a> Checking<'_, 'a> {
             if !is_store && (self.thing_at(index - 2) != Some(Thing::Store) || is_mock()) {
                 continue;
             }
-            if let (Some(guard), false) = (guard, writes) {
+            // A sorted list is for everybody, such as the names of the best. No player starts from zero without it.
+            let is_theirs = p.code(index) != "GetSortedAsync";
+            if let (Some(guard), false, true) = (guard, writes, is_theirs) {
                 self.check_load(index, guard);
             }
             if p.code(index - 1) == ":" && p.code(index + 1) == "(" && !self.is_guarded(guards, index) {
@@ -656,31 +685,20 @@ impl<'a> Checking<'_, 'a> {
         }
     }
 
-    /// Does "remote:InvokeClient(player)" stand alone in a thread of its own, so that a player who never answers holds up
-    /// nothing? task.spawn(function() pcall(function() ... end) end)
+    /// Does "remote:InvokeClient(player)" run in a thread of its own, so that a player who never answers holds up nothing
+    /// else? task.spawn(function() local answer = remote:InvokeClient(player) ... end), also with a pcall in between.
     fn nobody_waits(&self, index: At) -> bool {
         let p = self.p;
-        // task.spawn(function() local answer = remote:InvokeClient(player) ... end): only this thread waits.
-        let handed = p.enclosing(index).filter(|func| p.code(func.start - 1) == "(").map(|func| p.code(func.start - 2));
-        if matches!(handed, Some("spawn" | "defer" | "Spawn" | "Defer"))
-            || handed == Some("create") && p.enclosing(index).is_some_and(|func| p.code(func.start - 4) == "coroutine")
-        {
-            return true;
-        }
-        if !p.starts_statement(p.path_start(index)) {
-            return false;
-        }
-        let mut last = p.end_of(index + 1);
         for number in p.around(index) {
-            let func = &p.functions[number];
-            let caller = p.code(func.start - 2);
-            // Nothing comes after it in this function.
-            if p.code(func.start - 1) != "(" || last + 1 != func.last {
+            let start = p.functions[number].start;
+            if p.code(start - 1) != "(" {
                 return false;
             }
-            match caller {
-                "spawn" | "defer" => return true,
-                "pcall" => last = p.end_of(func.start - 1),
+            match (p.code(start - 4), p.code(start - 2)) {
+                (_, "spawn" | "defer" | "Spawn" | "Defer") | ("coroutine", "create") => return true,
+                // A promise runs its function on its own, too: Promise.new(function(resolve) ... end)
+                ("Promise", "new" | "try" | "Try") => return true,
+                (_, "pcall") => {}
                 _ => return false,
             }
         }

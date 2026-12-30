@@ -55,6 +55,9 @@ struct Known {
     is_waiting: bool,
     /// A run only comes here if a module gives something else than it does now. Then what modules give doesn't count.
     is_doubtful: bool,
+    /// The variables that a function nobody knows has looked at, with the number of the test and the answer that led
+    /// here. If it only says yes to something else, a run never comes here, so they can be anything.
+    judged: Vec<(u32, u32, bool)>,
 }
 
 type State = Rc<Known>;
@@ -72,6 +75,9 @@ impl PartialEq for Kept {
 impl Known {
     fn get(&self, variable: u32) -> Option<&Value> {
         self.variables.get(variable)
+    }
+    fn is_judged(&self, variable: u32) -> bool {
+        self.judged.iter().any(|(judged, ..)| *judged == variable)
     }
     fn table(&self, site: u32) -> Option<&Rc<Shape>> {
         self.tables.get(site).map(|kept| &kept.0)
@@ -285,6 +291,8 @@ fn join(one: &State, other: &State, wide: bool) -> State {
         })
     });
     both.links = join_links(&one.links, &other.links);
+    // After both answers, everything is as it was before.
+    both.judged = one.judged.iter().filter(|one| other.judged.contains(one)).copied().collect();
     let mut both = Rc::new(both);
     leak(&mut both, &mut lost);
     both
@@ -324,7 +332,9 @@ pub struct Flow {
     reached_by_form: Vec<bool>,
     /// For each place where a variable is read that can't be anything there.
     reads: HashMap<u32, Value>,
-    /// The same for fields, by where they end.
+    /// Where a variable is read that a function nobody knows has [judged](Known::judged).
+    judged: HashSet<u32>,
+    /// What fields are, by where they end, if they can't be anything.
     fields: HashMap<u32, Value>,
     /// The variables whose declaration writes down what they are, and which nobody changes.
     fixed: Vec<bool>,
@@ -421,6 +431,7 @@ impl Flow {
         let mut open = vec![false; paths.ways.len()];
         let mut changes = Vec::new();
         let (mut reads, mut fields, mut gives) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let mut judged = HashSet::new();
         for (function, found) in (0..).zip(done) {
             let Some(found) = found else { continue };
             let first = paths.functions[function as usize].first as usize;
@@ -429,6 +440,7 @@ impl Flow {
                 open[way] = is_open;
             }
             reads.extend(found.reads);
+            judged.extend(found.judged);
             fields.extend(found.fields);
             gives.extend(found.gives);
             changes.extend(found.changes);
@@ -458,6 +470,7 @@ impl Flow {
             paths,
             reached_by_form,
             reads,
+            judged,
             fields,
             fixed,
             callee,
@@ -511,14 +524,7 @@ impl Flow {
 
     /// Whether this is one of Luau's own functions, such as `print` or `math.floor`.
     pub(crate) fn is_builtin_function(&self, expr: &Expr) -> bool {
-        match &expr.ungrouped().kind {
-            ExprKind::Global(name) => GLOBAL_FUNCTIONS.contains(&&**name) && !self.replaced.contains(&**name),
-            ExprKind::Field(object, name, _) => match &object.kind {
-                ExprKind::Global(library) => !self.replaced.contains(&**library) && is_library_function(library, name),
-                _ => false,
-            },
-            _ => false,
-        }
+        is_builtin_function(expr, |name| self.replaced.contains(name))
     }
 
     /// What a variable can be at any time, if it can't be anything.
@@ -579,6 +585,24 @@ impl Flow {
         self.reads.get(&at)
     }
 
+    /// Where the variables and fields end that can only be text where they are read, with a yes, and those that can only
+    /// be a number, true, false or nil, with a no.
+    pub fn texts(&self, ast: &Ast) -> Vec<(u32, bool)> {
+        let is_text = |value: &Value| match value.kinds {
+            TEXT => Some(true),
+            kinds if kinds != 0 && kinds & !(NUMBER | TRUE | FALSE | NILS) == 0 => Some(false),
+            _ => None,
+        };
+        let reads = ast.locals.iter().flat_map(|local| &local.reads).filter_map(|place| {
+            let value = self.reads.get(&place.span.start)?;
+            Some((place.span.end, is_text(value)?))
+        });
+        let fields = self.fields.iter().filter_map(|(end, value)| Some((*end, is_text(value)?)));
+        let mut all: Vec<(u32, bool)> = reads.chain(fields).collect();
+        all.sort_unstable();
+        all
+    }
+
     /// Whether the variable that is read at this place is certainly nil.
     pub fn is_nil(&self, at: u32) -> bool {
         self.reads.get(&at).is_some_and(|value| value.is(NILS))
@@ -587,6 +611,12 @@ impl Flow {
     /// Whether the variable that is read here is one that nobody gave a value to yet.
     pub fn is_unset(&self, at: u32) -> bool {
         self.reads.get(&at).is_some_and(|value| value.kinds == UNSET)
+    }
+
+    /// Whether a function nobody knows was asked about the variable that is read here, and the code only runs after one
+    /// of its answers. In "if isThere(door) then", `door` is there, also if it never was so far.
+    pub fn is_judged(&self, at: u32) -> bool {
+        self.judged.contains(&at)
     }
 
     /// What a variable or a field can be where it is read, if it can't be anything.
@@ -636,6 +666,17 @@ pub(crate) const GLOBAL_FUNCTIONS: [&str; 16] = [
     "next", "select", "unpack", "require",
 ];
 
+fn is_builtin_function(expr: &Expr, is_replaced: impl Fn(&str) -> bool) -> bool {
+    match &expr.ungrouped().kind {
+        ExprKind::Global(name) => GLOBAL_FUNCTIONS.contains(&&**name) && !is_replaced(name),
+        ExprKind::Field(object, name, _) => match &object.kind {
+            ExprKind::Global(library) => !is_replaced(library) && is_library_function(library, name),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// Whether Luau has a function in one of its libraries with this name.
 pub(crate) fn is_library_function(library: &str, name: &str) -> bool {
     // The other ones are Roblox's own types.
@@ -663,6 +704,7 @@ pub(crate) struct Details<'t> {
 #[derive(Default)]
 struct Found {
     reads: Vec<(u32, Value)>,
+    judged: Vec<u32>,
     fields: Vec<(u32, Value)>,
     changes: Vec<(u32, Value)>,
     reached: Vec<bool>,
@@ -1632,7 +1674,7 @@ impl<'t, 'p> Walk<'t, 'p> {
     }
 
     fn get(&self, state: &State, variable: u32) -> Value {
-        if state.is_doubtful && self.borrowed[variable as usize] {
+        if state.is_doubtful && self.borrowed[variable as usize] || state.is_judged(variable) {
             return Value::ALL;
         }
         let fixed = &self.fixed[variable as usize];
@@ -1654,7 +1696,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         for number in self.paths.said_after(test, answer) {
             let (said, cond) = (&self.paths.said[number], self.code.said[number]);
             if said.start == asked && self.value(cond, before, &mut lost).holds() == Some(!said.is) {
-                if !self.borrowed_tests[number] {
+                if !self.borrowed_tests[number] || self.is_never(cond, said.is, before) {
                     return None;
                 }
                 Rc::make_mut(&mut state).is_doubtful = true;
@@ -1713,6 +1755,12 @@ impl<'t, 'p> Walk<'t, 'p> {
                     }
                 }
             });
+            self.judged_by_others(cond, before, &mut |variable| {
+                let is_new = is_later && self.paths.is_changed(variable, said.end, asked);
+                if !is_new && !state.judged.contains(&(variable, test as u32, answer)) {
+                    Rc::make_mut(&mut state).judged.push((variable, test as u32, answer));
+                }
+            });
         }
         // "if local x = f() then": the new variable has the value that was asked about.
         if let Some(id) = self.code.lets[test] {
@@ -1728,6 +1776,41 @@ impl<'t, 'p> Walk<'t, 'p> {
             }
         }
         is_possible.then_some(state)
+    }
+
+    /// Whether a condition never has this answer, whatever the other scripts give. For "ticks[Config.rate]", it only
+    /// matters that nothing is in `ticks`.
+    fn is_never(&self, cond: &Expr, answer: bool, state: &State) -> bool {
+        let mut calls = false;
+        cond.walk(&mut |inner| {
+            if let ExprKind::Call(call) = &inner.kind {
+                calls = calls || !self.is_builtin(&call.func, "typeof") && !self.is_builtin(&call.func, "type");
+            }
+        });
+        let mut state = state.clone();
+        Rc::make_mut(&mut state).is_doubtful = true;
+        !calls && self.value(cond, &state, &mut Vec::new()).holds() == Some(!answer)
+    }
+
+    /// Finds the variables without a value that a condition gives to a function whose answer isn't known:
+    /// "if isThere(door) then".
+    fn judged_by_others(&self, cond: &Expr, state: &State, tell: &mut dyn FnMut(u32)) {
+        cond.walk(&mut |inner| {
+            let ExprKind::Call(call) = &inner.kind else { return };
+            let is_replaced = |name: &str| self.acts.replaced.contains(name);
+            if call.method.is_none() && is_builtin_function(&call.func, is_replaced) {
+                return;
+            }
+            let mut is_unknown = None;
+            for arg in &call.args {
+                let ExprKind::Local(id) = arg.ungrouped().kind else { continue };
+                let value = self.get(state, id as u32);
+                let is_open = || self.value(inner, state, &mut Vec::new()).holds().is_none();
+                if !value.is_none() && value.is(NO) && *is_unknown.get_or_insert_with(is_open) {
+                    tell(id as u32);
+                }
+            }
+        });
     }
 
     /// Whether an expression has the same value at a later place as when a condition was asked.
@@ -1887,6 +1970,8 @@ impl<'t, 'p> Walk<'t, 'p> {
                     let value = self.seen(self.get(state, *variable), state);
                     if !value.is_any() && is_here(*at) {
                         found.reads.push((*at, value));
+                    } else if state.is_judged(*variable) {
+                        found.judged.push(*at);
                     }
                 }
             }
@@ -1977,6 +2062,9 @@ impl<'t, 'p> Walk<'t, 'p> {
         for (number, value) in numbers.zip(values.into_iter().chain(more)) {
             let variable = self.paths.changes[number].variable;
             unlink(state, variable);
+            if state.is_judged(variable) {
+                Rc::make_mut(state).judged.retain(|(judged, ..)| *judged != variable);
+            }
             set(state, variable, value);
         }
         if let Some(link) = link {
@@ -3019,6 +3107,10 @@ impl<'t, 'p> Walk<'t, 'p> {
             },
             _ => (list, false),
         };
+        // "ipairs" counts, whatever is in the list.
+        if is_list && number == 0 {
+            return Value::range(Range { lo: 1.0, hi: f64::INFINITY, nan: false });
+        }
         let mut lost = Vec::new();
         let written;
         let value = self.value(list, state, &mut lost);
@@ -3038,8 +3130,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         };
         let places = || shape.fields.iter().filter(|(key, _)| matches!(key, Key::Number(_))).map(|(_, value)| value);
         let found = match (number, is_list) {
-            (0, true) => Value::range(Range { lo: 1.0, hi: f64::INFINITY, nan: false }),
-            (0, false) => shape.keys().unwrap_or(unknown.clone()),
+            (0, _) => shape.keys().unwrap_or(unknown.clone()),
             (_, true) => {
                 let rest = shape.list.as_ref().map_or(&shape.rest, |list| &list.value).clone();
                 places().fold(rest, |all, value| all.join(value, &mut lost)).only(!NILS)
@@ -3791,6 +3882,8 @@ impl<'t, 'p> Walk<'t, 'p> {
             ExprKind::Global(_) if self.is_builtin(expr, "workspace") => {
                 Value::new(What::Object("Workspace".into(), true))
             }
+            // What is for another Lua never runs here: if _VERSION == "Lua 5.1" then
+            ExprKind::Global(_) if self.is_builtin(expr, "_VERSION") => Value::text(b"Luau"[..].into()),
             ExprKind::Vararg => self.further_argument(0),
             ExprKind::Global(_) | ExprKind::Error => Value::ALL,
         }

@@ -65,3 +65,10 @@ game.ReplicatedStorage.Titles.OnServerInvoke = function()
 	local ready = #game.Players:GetPlayers() > 1
 	return if ready then notes else nil
 end
+--@@ ServerScriptService.StoreChecks (Script)
+local Mock = require(script.Parent.Mock)
+local Stores = require(script.Parent.Stores)
+local store = Mock.New({ Throttled = false }, 1):GetDataStore("Coins")
+store:SetAsync("count", 1) --! unprotected-save: fine | a store that is only made up can't fail
+local other = Stores.New({ isMock = false }):GetDataStore("Coins")
+other:SetAsync("count", 1) --! unprotected-save: confirmed

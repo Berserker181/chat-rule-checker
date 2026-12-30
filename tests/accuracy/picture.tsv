@@ -1,5 +1,6 @@
 # What the checks say about the labelled games. Tabs between the fields.
 # The holdout games are not in here on purpose: see README.md.
+regressions/both-chats	may-2027	ServerScriptService.AsksInside:17	player.Chatted:Connect(function(message)
 regressions/checks-on-every-path	client-amount	ServerScriptService.OnePath:7	player.leaderstats.Coins.Value += amount
 regressions/checks-on-every-path	client-amount	ServerScriptService.OtherBranch:9	player.leaderstats.Coins.Value += amount
 regressions/checks-on-every-path	client-amount	ServerScriptService.TooLate:2	player.leaderstats.Coins.Value += amount
@@ -53,6 +54,7 @@ regressions/eleventh-look	feb-2027	StarterPlayer.StarterPlayerScripts.Creatures:
 regressions/eleventh-look	ignored-load-error	ServerScriptService.Ranks:11	local _, found = pcall(function()
 regressions/eleventh-look	may-2027	StarterPlayer.StarterPlayerScripts.Tags:1	game:GetService("TextChatService").OnIncomingMessage = function(message)
 regressions/eleventh-look	may-2027	StarterPlayer.StarterPlayerScripts.Tags:2	message.PrefixText = "[VIP]" .. message.PrefixText
+regressions/failed-loads	ignored-load-error	ServerScriptService.OtherLoop:6	if not success then
 regressions/fifteenth-look	feb-2027	StarterPlayer.StarterPlayerScripts.Heads:13	if humanoid and neck and neck:IsA("Motor6D") then
 regressions/fifteenth-look	failing-line	ServerScriptService.Plant:3	print(Trees.new().left)
 regressions/fifth-look	missing-function	ReplicatedStorage.Uses:7	Codec.unpack("5")
@@ -88,12 +90,41 @@ regressions/fourth-look	feb-2027	ServerScriptService.OldBodies:20	Neck.C0 = CFra
 regressions/fourth-look	may-2027	ServerScriptService.BothChats:6	player.Chatted:Connect(warn)
 regressions/fourth-look	invoke-client	ServerScriptService.Asks:7	local other = ask:InvokeClient(player)
 regressions/fourth-look	unprotected-save	ServerScriptService.SaveTests:6	real:SetAsync("count", 1)
+regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.Handed:22	store:SetAsync("print", 1)
+regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.Handed:25	store:SetAsync("alone", 1)
+regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.Library:7	return store:SetAsync("new", 1)
+regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.OwnTry:7	return store:SetAsync("try", 1)
+regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.OwnThread:8	store:SetAsync("loop", 1)
+regressions/guarded-in-other-ways	no-shutdown-save	ServerScriptService.OwnThread:12	store:SetAsync("leaves", 1)
+regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.OwnThread:12	store:SetAsync("leaves", 1)
+regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.Migration:14	return store:GetAsync("Again")
+regressions/guarded-in-other-ways	unprotected-save	ServerScriptService.Migration:20	store:SetAsync("Seen", found and again)
 regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:30	store:SetAsync("later", 1)
 regressions/guarded-saves	unprotected-save	ServerScriptService.Saves:37	store:SetAsync("job", 1)
 regressions/guarded-saves	ignored-load-error	ServerScriptService.CheckedNowhere:4	ready, notes = pcall(function()
+regressions/guarded-saves	unprotected-save	ServerScriptService.StoreChecks:6	other:SetAsync("count", 1)
 regressions/joints	feb-2027	ServerScriptService.Ragdoll:4	if joint:IsA("Motor6D") then
 regressions/joints	feb-2027	ServerScriptService.Hammer:6	local waist = character.UpperTorso:FindFirstChildWhichIsA("Motor6D")
 regressions/joints	feb-2027	StarterPlayer.StarterCharacterScripts.Fall:4	if joint:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Grips:23	if (child.Name == "BagGrip" or child.Name == "Root") and child:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Grips:26	if child.Name ~= "BagGrip" and child:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Grips:29	if child.Name == "BagGrip" or child:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Grips:32	if child.Name == "Waist" and child:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Wheels:5	elseif child:IsA("Motor6D") and child.Name:find("Shoulder") then
+regressions/joints	feb-2027	ServerScriptService.Wheels:7	elseif child:IsA("Motor6D") and string.match(child.Name, "^%a+$") then
+regressions/joints	feb-2027	ServerScriptService.Wheels:11	elseif child:IsA("Motor6D") and not child:GetAttribute("Speed") then
+regressions/joints	feb-2027	ServerScriptService.Monster:13	elseif joint:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.OldTorso:10	if joint:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Bow:13	other.C0 = CFrame.new(0, 1, 0)
+regressions/joints	feb-2027	ReplicatedStorage.Holder:7	joints.RightShoulder.C0 = CFrame.new(1, 0, 0)
+regressions/joints	feb-2027	ReplicatedStorage.Lean:8	joints.Waist.C0 = CFrame.new(0, 1, 0)
+regressions/joints	feb-2027	StarterPlayer.StarterCharacterScripts.LookAt:5	Waist.C0 = start * CFrame.Angles(0, 1, 0)
+regressions/joints	feb-2027	StarterPlayer.StarterCharacterScripts.LookAt:7	if joint:IsA("Motor6D") then
+regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.Nozzle:9	nozzle:SetAttribute("Label", value)
+regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.TextFirst:5	sign:SetAttribute("Label", value)
+regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.EarlyReturn:5	sign:SetAttribute("Label", value)
+regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.Setting:9	sign:SetAttribute("Label", value)
+regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.Crates:6	crate:SetAttribute("Label", tostring(label))
 regressions/library-environments	hidden-code	ServerScriptService.Computed:1	local names = getfenv()
 regressions/library-environments	hidden-code	ServerScriptService.Direct:1	getfenv()["require"](6677889911)
 regressions/library-environments	hidden-code	ServerScriptService.Plain:1	getfenv(0).loadstring("print(1)")()
@@ -121,6 +152,14 @@ regressions/more-found	unfiltered-text	ServerScriptService.Speech:17	game:GetSer
 regressions/more-found	stacking-loop	ServerScriptService.Stars:4	while true do
 regressions/more-found	failing-line	ServerScriptService.Count:2	print("doors: " .. doors)
 regressions/more-found	ignored-load-error	ServerScriptService.Saves:7	if not ok then
+regressions/names-of-libraries	failing-line	ServerScriptService.Rounds:6	for _, part in rounds:GetDecendants() do
+regressions/names-of-libraries	failing-line	ServerScriptService.Rounds:7	part:SetAtribute("Round", 1)
+regressions/names-of-libraries	failing-line	ServerScriptService.Rounds:8	print(part:FindFirstChildofClas("Decal"))
+regressions/names-of-libraries	failing-line	ServerScriptService.Rounds:9	print(part:WaitforChild("Decal"))
+regressions/names-of-libraries	failing-line	ServerScriptService.Services.BeaconService:4	self:CountBeacons()
+regressions/names-of-libraries	failing-line	ServerScriptService.Services.LanternService:3	self:LightAllOfThem()
+regressions/names-of-libraries	failing-line	ServerScriptService.Services.CandleService:3	self:LightAllOfThem()
+regressions/names-of-libraries	failing-line	StarterPlayer.StarterPlayerScripts.View:5	require(ReplicatedStorage.module).goodbye("you")
 regressions/names-of-your-own	invoke-client	ReplicatedStorage.Bridge:7	return self.remote:InvokeClient(player, ...)
 regressions/names-of-your-own	may-2027	ServerScriptService.Talk:7	player.Chatted:Connect(print)
 regressions/names-of-your-own	client-kick	ServerScriptService.Bans:9	Players:BanAsync({ UserIds = { id }, Duration = 60, DisplayReason = "Speed", PrivateReason...
@@ -179,6 +218,7 @@ regressions/other-files	hidden-code	ReplicatedStorage.Profiles.spec:7	loadstring
 regressions/other-files	unprotected-save	ServerScriptService.Vars:3	return store:GetAsync(key) or ""
 regressions/packages-and-paths	load-loop	ReplicatedStorage.Selfish:1	local again = require(script)
 regressions/packages-and-paths	missing-function	StarterGui.ChatBar:6	Whisper.Stop()
+regressions/remotes-handed-on	unheard-remote	StarterPlayer.StarterPlayerScripts.Input:3	ReplicatedStorage:WaitForChild("ParryRemote"):FireServer("parry")
 regressions/remotes-in-a-table	unheard-remote	StarterPlayer.StarterPlayerScripts.Fight:9	remotes.kick:FireServer()
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:6	guild.motto = words
 regressions/scripts-that-share	unfiltered-text	ServerScriptService.TakesNames:8	script.GuildSlogan.Value = words
@@ -212,6 +252,7 @@ regressions/thirteenth-look	unfiltered-text	ServerScriptService.Keys:12	remotes.
 regressions/thirteenth-look	failing-line	StarterPlayer.StarterPlayerScripts.Panel:5	label.Font = round
 regressions/thirteenth-look	failing-line	StarterPlayer.StarterPlayerScripts.Panel:8	table.insert(list, string.gsub(label.Text, " ", ""))
 regressions/thirteenth-look	failing-line	StarterPlayer.StarterPlayerScripts.Panel:11	if state == States.Canceled then
+regressions/threads-that-wait	invoke-client	ServerScriptService.OnlyPcall:4	return ask:InvokeClient(player)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:6	Signs:Say(words)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:9	Signs.Say(Signs, words)
 regressions/through-other-scripts	unfiltered-text	ServerScriptService.Main:15	Signs.write(1, words)

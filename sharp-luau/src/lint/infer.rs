@@ -146,6 +146,7 @@ impl Linter<'_> {
             ExprKind::Function(_) => Type::Function,
             ExprKind::Table(_) => Type::Table,
             ExprKind::Group(inner) => self.infer(inner),
+            ExprKind::Local(_) if self.flow.is_judged(expr.span.start) => Type::Unknown,
             ExprKind::Local(id) => match self.facts[*id].ty {
                 Type::Unknown => self.type_here(expr),
                 Type::Object(class, is_exact) => match self.type_here(expr) {
