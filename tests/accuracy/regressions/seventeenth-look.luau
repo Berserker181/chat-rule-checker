@@ -43,3 +43,27 @@ end)
 saves:later("two", function()
 	store:SetAsync("two", 2) --! unprotected-save: confirmed | this one runs it without
 end)
+--@@ ServerScriptService.Bans (Script)
+local store = game:GetService("DataStoreService"):GetDataStore("Bans")
+game.Players.PlayerAdded:Connect(function(player)
+	local ban
+	local loaded, problem = pcall(function() --! ignored-load-error: fine | only a failure gives a second value
+		ban = store:GetAsync(player.UserId)
+	end)
+	if not problem and ban then
+		player:Kick("Banned")
+	end
+end)
+game.Players.PlayerRemoving:Connect(function(player)
+	local known, notes = pcall(function() --! ignored-load-error: confirmed | here it is what was loaded
+		return store:GetAsync(player.UserId)
+	end)
+	notes = notes or {}
+	notes.left = os.time()
+	pcall(function()
+		store:SetAsync(player.UserId, notes)
+	end)
+end)
+game:BindToClose(function()
+	task.wait(2)
+end)

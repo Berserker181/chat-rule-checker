@@ -147,8 +147,19 @@ impl<'a> Checking<'_, 'a> {
         if p.code(ok) != "_" && p.code(ok - 1) != "local" {
             return !(1..=p.size()).any(|at| p.name(at) == p.name(ok) && !self.is_set_at(at));
         }
-        let last = p.enclosing(inside).map_or(p.size(), |func| func.last);
-        !(from..=last).any(|at| p.code(at) == p.code(ok))
+        // In a script with a mistake, nobody knows where a function ends.
+        let is_readable = !p.flow.functions.is_empty();
+        let end = p.enclosing(inside).map_or(p.size(), |func| func.last);
+        let (from, last) = if is_readable { (from, end) } else { (inside, p.size()) };
+        let is_asked = |name: At| (from..=last).any(|at| p.code(at) == p.code(name));
+        // "local _, problem = pcall(function() data = store:GetAsync(key) end)": what gives nothing back has a second
+        // value only if it failed.
+        let gives_nothing = || {
+            let given = p.arguments(inside + 1).first().and_then(|given| p.function_at(given.first));
+            given.is_some_and(|number| !p.returns_from.values().any(|from| *from == number) && p.code(inside) == "pcall")
+        };
+        let problem = ok + 2;
+        !is_asked(ok) && !(p.code(ok + 1) == "," && is_asked(problem) && gives_nothing())
     }
 
     /// "xpcall(load, function() return { coins = 0 } end)": the second function decides what counts after a failure.

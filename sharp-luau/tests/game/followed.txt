@@ -4879,3 +4879,19 @@ Main:3
 local wait = zune.task.wait
 wait(1)
 print(zone.task)
+=== asking for the sort in a script that changes what functions see
+Main:10
+--- Main
+local mocks, names = {}, {}
+local function load(module, code)
+	if typeof(mocks[module]) == "function" then
+		return mocks[module]()
+	end
+	getfenv(code).require = load
+	if type(names[module]) ~= "nil" then
+		print(names[module].size)
+	end
+	print(names[module].size)
+	return code()
+end
+return load
