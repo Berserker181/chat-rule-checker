@@ -14,6 +14,7 @@ mod follow;
 pub mod gaps;
 mod given;
 mod hidden;
+mod joints;
 mod known;
 mod learn;
 mod links;

@@ -2,6 +2,7 @@
 
 use super::facts::{self, At, Call, File, Harm, Id, Key, Listener, Need, Step, Target, Text, OWN};
 use super::follow::{Seen, World};
+use super::joints;
 use super::learn::{kept, note_saves, record_flows, stored, Guards};
 use super::parse::{Func, Name, Parsed, Range};
 use super::rules;
@@ -845,32 +846,13 @@ impl<'a> Checking<'_, 'a> {
         if !p.is_name(joint) || p.is_part(joint) {
             return false;
         }
-        let is_own = |name: &str| {
-            let part = name.trim_start_matches("Left").trim_start_matches("Right").trim_start();
-            !matches!(
-                part,
-                "Neck" | "Waist" | "Root" | "RootJoint" | "Shoulder" | "Elbow" | "Wrist" | "Hip" | "Knee" | "Ankle"
-            )
-        };
-        // joint:IsA("Motor6D") and string.sub(joint.Name, 1, 6) == "Joint_"
-        let after = joint + 6;
-        if (p.code(after), p.code(after + 1), p.code(after + 3)) == ("and", "string", "sub")
-            && p.name(after + 5) == p.name(joint)
-            && p.code(after + 7) == "Name"
-        {
-            let close = p.end_of(after + 4);
-            return p.code(close + 1) == "==" && p.text(close + 2).is_some_and(is_own);
-        }
-        // joint:IsA("Motor6D") and joint.Name == "SwordJoint"
-        let is_compared = p.code(after) == "and"
-            && p.name(after + 1) == p.name(joint)
-            && (p.code(after + 2), p.code(after + 3), p.code(after + 4)) == (".", "Name", "==");
-        if is_compared {
-            return p.text(after + 5).is_some_and(is_own);
+        if joints::Asked::new(p, joint + 4).is_some_and(|asked| asked.is_own()) {
+            return true;
         }
         // local joint = rig:FindFirstChild("SwordJoint", true)
         let Some(open) = p.assigned.get(p.name(joint)).and_then(|value| p.open_of(value.last)) else { return false };
-        matches!(p.code(open - 1), "FindFirstChild" | "WaitForChild") && p.text(open + 1).is_some_and(is_own)
+        matches!(p.code(open - 1), "FindFirstChild" | "WaitForChild")
+            && p.text(open + 1).is_some_and(joints::is_own_name)
     }
 
     /// Whose joints this script is about. Only those of R15 avatars change: the ones of doors, pets, statues and R6
@@ -946,7 +928,12 @@ impl<'a> Checking<'_, 'a> {
             p.open_of(found.last)
                 .filter(|open| is_only && matches!(p.code(open - 1), "FindFirstChild" | "WaitForChild"))
         };
-        let Some(owner) = search(joint).map(|open| open - 3) else { return false };
+        // for _, joint in torso:GetChildren() do
+        let in_loop = || {
+            let get = p.loop_over(joint).filter(|get| p.code(*get) == "GetChildren")?;
+            Some(get - 2).filter(|owner| p.is_part(*owner) || search(*owner).is_some())
+        };
+        let Some(owner) = search(joint).map(|open| open - 3).or_else(in_loop) else { return false };
         p.code(owner) == "Torso" || search(owner).is_some_and(|open| p.text(open + 1) == Some("Torso"))
     }
 
@@ -988,18 +975,14 @@ impl<'a> Checking<'_, 'a> {
 
     /// Is `part` one of the things in a weapon or its handle? for _, part in handle:GetChildren() do
     fn is_in_a_weapon(&self, part: At) -> bool {
-        let (p, name) = (self.p, self.p.name(part));
-        let is_loop = |at: &At| p.code(*at) == "in" && (p.name(at - 1) == name || p.name(at - 3) == name);
-        let Some(loops) = (1..part).rev().find(is_loop).filter(|_| name.variable > 0) else { return false };
-        let get = (loops..part)
-            .take_while(|at| p.code(*at) != "do")
-            .find(|at| matches!(p.code(*at), "GetChildren" | "GetDescendants") && p.code(at - 1) == ":");
+        let p = self.p;
         let says_weapon = |holder: &str| {
             let holder = holder.to_ascii_lowercase();
             ["handle", "weapon", "tool", "gun", "sword", "muzzle"].iter().any(|word| holder.ends_with(word))
         };
         // The variable can say it, and so can the name of what is in it.
-        get.is_some_and(|get| says_weapon(p.code(get - 2)) || p.name_ending(get - 2).is_some_and(says_weapon))
+        p.loop_over(part)
+            .is_some_and(|get| says_weapon(p.code(get - 2)) || p.name_ending(get - 2).is_some_and(says_weapon))
     }
 
     /// Is the neck at `index` that of an R6 avatar? The function around it also has joints that only those have.
@@ -1110,7 +1093,14 @@ impl<'a> Checking<'_, 'a> {
                 ("C0" | "C1", ".") if p.code(index + 1) == "=" => {
                     let is_joint =
                         is_avatar_joint(p.code(index - 2)) || p.name_ending(index - 2).is_some_and(is_avatar_joint);
-                    if is_joint && *joints == Joints::Avatars && !self.is_for_r6(index) && !self.is_r6_neck(index) {
+                    if is_joint
+                        && *joints == Joints::Avatars
+                        && !self.is_for_r6(index)
+                        && !self.is_r6_neck(index)
+                        && !self.is_in_torso(index - 2)
+                        && (is_body(p, index - 4)
+                            || !joints::is_built_here(p, p.name_ending(index - 2).unwrap_or_default()))
+                    {
                         self.report(Problem::new("feb-2027", line));
                     }
                 }

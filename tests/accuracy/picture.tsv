@@ -101,6 +101,18 @@ regressions/guarded-saves	ignored-load-error	ServerScriptService.CheckedNowhere:
 regressions/joints	feb-2027	ServerScriptService.Ragdoll:4	if joint:IsA("Motor6D") then
 regressions/joints	feb-2027	ServerScriptService.Hammer:6	local waist = character.UpperTorso:FindFirstChildWhichIsA("Motor6D")
 regressions/joints	feb-2027	StarterPlayer.StarterCharacterScripts.Fall:4	if joint:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Grips:23	if (child.Name == "BagGrip" or child.Name == "Root") and child:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Grips:26	if child.Name ~= "BagGrip" and child:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Grips:29	if child.Name == "BagGrip" or child:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Grips:32	if child.Name == "Waist" and child:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Wheels:5	elseif child:IsA("Motor6D") and child.Name:find("Shoulder") then
+regressions/joints	feb-2027	ServerScriptService.Wheels:7	elseif child:IsA("Motor6D") and string.match(child.Name, "^%a+$") then
+regressions/joints	feb-2027	ServerScriptService.Wheels:11	elseif child:IsA("Motor6D") and not child:GetAttribute("Speed") then
+regressions/joints	feb-2027	ServerScriptService.Monster:13	elseif joint:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.OldTorso:10	if joint:IsA("Motor6D") then
+regressions/joints	feb-2027	ServerScriptService.Bow:13	other.C0 = CFrame.new(0, 1, 0)
+regressions/joints	feb-2027	ReplicatedStorage.Holder:7	joints.RightShoulder.C0 = CFrame.new(1, 0, 0)
+regressions/joints	feb-2027	ReplicatedStorage.Lean:8	joints.Waist.C0 = CFrame.new(0, 1, 0)
 regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.Nozzle:9	nozzle:SetAttribute("Label", value)
 regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.TextFirst:5	sign:SetAttribute("Label", value)
 regressions/kinds-at-their-place	unfiltered-text	ServerScriptService.EarlyReturn:5	sign:SetAttribute("Label", value)

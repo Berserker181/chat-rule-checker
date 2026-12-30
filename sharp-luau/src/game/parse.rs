@@ -1780,6 +1780,17 @@ impl<'a> Parsed<'a> {
         self.is_name(index) && self.code(index + 1) == "(" && effects::pauses(self.code(index))
     }
 
+    /// The "GetChildren" or "GetDescendants" of the loop that the variable at `index` runs through:
+    /// "for _, part in handle:GetChildren() do".
+    pub fn loop_over(&self, index: At) -> Option<At> {
+        let name = self.name(index);
+        let is_loop = |at: &At| self.code(*at) == "in" && (self.name(at - 1) == name || self.name(at - 3) == name);
+        let start = (1..index).rev().find(is_loop).filter(|_| name.variable > 0)?;
+        (start..index)
+            .take_while(|at| self.code(*at) != "do")
+            .find(|at| matches!(self.code(*at), "GetChildren" | "GetDescendants") && self.code(at - 1) == ":")
+    }
+
     /// The bracket that surrounds a token.
     pub fn outer_open(&self, index: At) -> At {
         usize::try_from(index).ok().and_then(|at| self.outer.get(at)).map_or(0, |open| *open as At)
