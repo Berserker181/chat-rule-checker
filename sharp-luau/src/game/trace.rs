@@ -2105,7 +2105,7 @@ impl<'a> Tracer<'_, 'a> {
             let last = (start + 1..index).find(|at| p.code(*at) == "then")? - 1;
             let (joined, other) = if is_true { ("and", "or") } else { ("or", "and") };
             let mut first = start + 1;
-            for at in first..=last + 1 {
+            for at in start + 1..=last + 1 {
                 if p.code(at) == other {
                     return None;
                 } else if at == last + 1 || p.code(at) == joined {
