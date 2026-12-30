@@ -823,7 +823,10 @@ impl<'a> Checking<'_, 'a> {
         if p.code(index - 1) == "." {
             let has_all = of_every_object().any(|(name, member)| *name == called && member.is_method());
             // A library that isn't there can have "Net.FireAllClients(...)".
-            let knows_all = || !self.needs_more() && game.has_all(self.file.script as FileId);
+            // "game.GetService(...)": nobody can have put another one there.
+            let is_of_game =
+                || p.name(index - 2).variable == 0 && !p.is_part(index - 2) && matches!(object, "game" | "workspace");
+            let knows_all = || is_of_game() || !self.needs_more() && game.has_all(self.file.script as FileId);
             let is_there = has_all || api().methods.contains_key(called) && knows_all();
             if !is_there || !lacks_object(p, called, index + 1) || game.is_given(called) {
                 return;
