@@ -602,3 +602,72 @@ fn a_folder_without_a_project_file() {
     let wanted = "init.luau:1 Tools has no \"Hamer\". Did you mean \"Hammer\"?";
     assert_eq!(in_folder("part-init-near", "return 1", &wrong), [wanted]);
 }
+
+/// A tool puts a package into a folder for packages, wherever a game has that.
+#[test]
+fn a_package_is_somewhere_else_in_a_game() {
+    let elsewhere = |script: &str, way: &str, right: &str| format!("failing-line {script} {way}. Write {right}.");
+    let list = LIST.replace("[dependencies]", "[dependencies]\nSignal = \"someone/signal@1.0.0\"");
+    let own = "return require(game.ReplicatedStorage.Kit.Till).open(1)";
+    let wanted =
+        |script: &str, right: &str| [elsewhere(script, "ReplicatedStorage.Kit is only in this project", right)];
+    let till = [("src/Parts/Handle.luau", own)];
+    assert_eq!(package("own", &list, &till), wanted("Handle:1", "script.Parent.Parent.Till"));
+    let up = [("src/init.luau", own)];
+    assert_eq!(package("own-init", &list, &up), wanted("Kit:1", "script.Till"));
+    let whole = [("src/Till.luau", "return require(game:GetService('ReplicatedStorage').Kit).open(1)")];
+    assert_eq!(package("own-whole", &list, &whole), wanted("Till:1", "script.Parent"));
+    // In the folder for packages is only a module that leads to the package, with nothing in it.
+    let packages = "local Packages = game.ReplicatedStorage.Packages\n";
+    let through = format!("{packages}return require(Packages.Kit.Till).open(1)");
+    let through = [("src/Parts/Handle.luau", through.as_str())];
+    let there = "ReplicatedStorage.Packages.Kit only leads to the package and has nothing in it";
+    let there = [elsewhere("Handle:2", there, "script.Parent.Parent.Till")];
+    assert_eq!(package("own-through", &list, &through), there);
+    // What it needs is beside it, and only there for sure.
+    let needs = format!("{packages}return require(Packages.Signal).new()");
+    let needs = [("src/Till.luau", needs.as_str())];
+    let there = "ReplicatedStorage.Packages.Signal is only there if the game asks for it itself";
+    let there = [elsewhere("Till:2", there, "script.Parent.Parent.Signal")];
+    assert_eq!(package("needs", &list, &needs), there);
+
+    // It can be the way that leads there: the game gives the package this name itself.
+    let link = format!("{packages}return require(Packages.Kit).open(1)");
+    assert_eq!(package("own-link", &list, &[("src/Till.luau", link.as_str())]), [""; 0]);
+    // Nobody lists it, somebody looks for it first, or no tool gets this package.
+    let other = format!("{packages}return require(Packages.Broom).new()");
+    assert_eq!(package("needs-other", &list, &[("src/Till.luau", other.as_str())]), [""; 0]);
+    let asks = format!(
+        "local near = script.Parent.Parent:FindFirstChild('Signal')\nif near then return near end\n{}",
+        needs[0].1
+    );
+    assert_eq!(package("needs-asks", &list, &[("src/Till.luau", asks.as_str())]), [""; 0]);
+    let private = list.replace("[package]", "[package]\nprivate = true");
+    assert_eq!(package("own-private", &private, &till), [""; 0]);
+    assert_eq!(package("own-nameless", "[dependencies]\n", &till), [""; 0]);
+    // Tests and examples stay with the project.
+    assert_eq!(package("own-example", &list, &[("src/Examples/Door.luau", own)]), [""; 0]);
+    assert_eq!(package("own-test", &list, &[("src/Till.spec.luau", own)]), [""; 0]);
+}
+
+/// The project beside it is only a game to try it in.
+#[test]
+fn a_package_in_a_game() {
+    let list = LIST.replace("[dependencies]", "[dependencies]\nSignal = \"someone/signal@1.0.0\"");
+    let more = |script: &'static str| {
+        let list: &'static str = list.clone().leak();
+        [("shared/Kit/init.luau", SHOP), ("shared/Kit/Till.luau", script), ("shared/Kit/wally.toml", list)]
+    };
+    let main = format!("{SHARED}require(Shared.Kit).open(1)");
+    let own = more("return require(game.ReplicatedStorage.Shared.Kit).open(1)");
+    let wanted = "failing-line Till:1 ReplicatedStorage.Shared.Kit is only in this project. Write script.Parent.";
+    assert_eq!(required("inner", &main, &own), [wanted]);
+    let needs = more("return require(game.ReplicatedStorage.Packages.Signal).open(1)");
+    let wanted =
+        "failing-line Till:1 ReplicatedStorage.Packages.Signal is only there if the game asks for it itself. Write \
+                  script.Parent.Parent.Signal.";
+    assert_eq!(required("inner-needs", &main, &needs), [wanted]);
+    // The game itself may do that.
+    let list = [("wally.toml", LIST), ("shared/Kit.luau", "return require(game.ReplicatedStorage.Packages.Janitor)")];
+    assert_eq!(required("inner-game", &main, &list), [""; 0]);
+}

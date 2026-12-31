@@ -8,12 +8,15 @@ use std::rc::Rc;
 /// Folders around a folder that are looked at.
 const MOST_AROUND: usize = 30;
 
-const LISTS: [&str; 3] = ["wally.toml", "pesde.toml", "rotriever.toml"];
+const PESDE: &str = "pesde.toml";
+const LISTS: [&str; 3] = ["wally.toml", PESDE, "rotriever.toml"];
 
 /// The packages that the lists of one folder name.
 #[derive(Default)]
 pub struct Listed {
     folder: PathBuf,
+    /// It is about a package that a tool can get, and not only about a game.
+    is_public: bool,
     /// The names that the scripts use for them, each with "wally.toml" or whichever file lists it.
     names: Vec<(&'static str, String)>,
 }
@@ -21,7 +24,7 @@ pub struct Listed {
 impl Listed {
     /// Reads `[dependencies]`, `[server-dependencies]` and `[dependencies.Shop]`. It needs no more than that.
     fn read(&mut self, file: &'static str, text: &str) {
-        let mut is_inside = false;
+        let (mut is_inside, mut is_about, mut is_private) = (false, file == PESDE, false);
         let plain = |name: &str| (file, name.trim().trim_matches(['"', '\'']).to_owned());
         for line in text.lines() {
             let line = line.trim();
@@ -31,10 +34,15 @@ impl Listed {
                 let is_list = kind.trim().ends_with("dependencies");
                 self.names.extend(name.filter(|_| is_list).map(plain));
                 is_inside = is_list && name.is_none();
+                is_about = section.trim() == "package";
             } else if let Some((name, _)) = line.split_once('=').filter(|_| is_inside && !line.starts_with('#')) {
                 self.names.push(plain(name));
+            } else if let Some((name, value)) = line.split_once('=').filter(|_| is_about) {
+                self.is_public |= name.trim() == "name";
+                is_private |= name.trim() == "private" && value.trim().starts_with("true");
             }
         }
+        self.is_public &= !is_private;
     }
 
     /// The file that lists a package with this name.
@@ -45,6 +53,13 @@ impl Listed {
     /// Whether this is about everything in a folder, not only about a part of it.
     pub fn is_for(&self, folder: &Path) -> bool {
         std::fs::canonicalize(folder).is_ok_and(|folder| folder.starts_with(&self.folder))
+    }
+
+    /// Whether what is in this folder is the package itself. `is_inside` allows the list to be beside its folder.
+    pub fn is_of_package(&self, folder: &Path, is_inside: bool) -> bool {
+        self.is_public
+            && std::fs::canonicalize(folder)
+                .is_ok_and(|folder| folder == self.folder || is_inside && folder.parent() == Some(&self.folder))
     }
 
     pub fn has(&self, name: &str) -> bool {
