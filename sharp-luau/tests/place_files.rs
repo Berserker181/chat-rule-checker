@@ -45,6 +45,7 @@ fn build(thing: &Thing) -> InstanceBuilder {
 /// Without what only a folder knows.
 fn bare(mut thing: Thing) -> Thing {
     (thing.file, thing.is_whole) = (None, true);
+    (thing.folder, thing.unread) = (None, Vec::new());
     thing.children = thing.children.into_iter().map(bare).collect();
     thing
 }
