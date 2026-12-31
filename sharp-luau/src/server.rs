@@ -824,6 +824,9 @@ fn item(item: &Json) -> Option<Json> {
     let name = item.get("rule")?.text()?;
     let rule = RULES.iter().find(|rule| rule.name == name)?;
     let mut entries = about(rule, item.get("where")?.text()?);
+    if let (Some(why), Some((_, own))) = (item.get("why"), entries.iter_mut().find(|(name, _)| name == "why")) {
+        *own = why.clone();
+    }
     for name in ["object", "script", "text", "line", "code", "note", "measured"] {
         if let Some(value) = item.get(name) {
             entries.push((name.to_owned(), value.clone()));

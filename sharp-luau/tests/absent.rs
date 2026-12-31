@@ -196,6 +196,106 @@ fn packages_may_not_be_there_yet() {
     assert_eq!(required("inside", "print('hello')", &inside), [""; 0]);
 }
 
+/// What `told` says about a package with these files: "src/init.luau" is the package itself, called "Kit".
+fn package(name: &str, list: &str, files: &[(&str, &str)]) -> Vec<String> {
+    let project = r#"{"name": "Kit", "tree": {"$path": "src"}}"#;
+    let mut all = vec![("default.project.json", project), ("src/init.luau", SHOP), ("src/Till.luau", SHOP)];
+    all.retain(|(file, _)| !files.iter().any(|(other, _)| other == file));
+    all.extend([("src/Parts/Handle.luau", SHOP), ("wally.toml", list)]);
+    all.extend(files);
+    told(name, &all)
+}
+
+const LIST: &str = "[package]\nname = \"someone/kit\"\n\n[dependencies]\nJanitor = \"someone/janitor@1.0.0\"\n";
+
+#[test]
+fn a_listed_package_is_only_where_the_tool_puts_it() {
+    let wanted = |script: &str, place: &str| {
+        format!(
+            "failing-line {script} ReplicatedStorage.{place} has no \"Janitor\". It is a package from \"wally.toml\", and \
+             those are beside ReplicatedStorage.Kit."
+        )
+    };
+    let init = [("src/init.luau", "return require(script.Janitor).new()")];
+    assert_eq!(package("list-init", LIST, &init), [wanted("Kit:1", "Kit")]);
+    let part = [("src/Till.luau", "return require(script.Parent.Janitor).new()")];
+    assert_eq!(package("list-part", LIST, &part), [wanted("Till:1", "Kit")]);
+    let inside = [("src/Parts/Handle.luau", "return require(script.Parent.Janitor).new()")];
+    assert_eq!(package("list-inside", LIST, &inside), [wanted("Handle:1", "Kit.Parts")]);
+    // There it is, or nobody listed it.
+    let right = [("src/init.luau", "return require(script.Parent.Janitor).new()")];
+    assert_eq!(package("list-right", LIST, &right), [""; 0]);
+    let other = [("src/init.luau", "return require(script.Broom).new()")];
+    assert_eq!(package("list-other", LIST, &other), [""; 0]);
+    // A part of it has its own list, and only what is there already says where those are.
+    let part = [inside[0], ("wally.toml", ""), ("src/Parts/wally.toml", LIST)];
+    assert_eq!(package("list-of-part", "", &part), [""; 0]);
+    let there = [&part[..], &[("src/Janitor.luau", SHOP)]].concat();
+    let wanted = "failing-line Handle:1 ReplicatedStorage.Kit.Parts has no \"Janitor\". There is one in \
+                  ReplicatedStorage.Kit.";
+    assert_eq!(package("list-there", "", &there), [wanted]);
+    // The files say that there is more, or git leaves it out.
+    let ignored = [init[0], (".gitignore", "/src/Janitor.lua\n")];
+    assert_eq!(package("list-ignored", LIST, &ignored), [""; 0]);
+}
+
+#[test]
+fn a_game_has_its_packages_in_one_folder() {
+    let project = PROJECT.replace(r#""Shared": {"#, r#""Packages": {"$path": "Packages"}, "Shared": {"#);
+    let files = |more: &[(&'static str, &'static str)]| {
+        let mut all = vec![("default.project.json", project.clone().leak() as &str), ("wally.toml", LIST)];
+        all.extend(more);
+        all
+    };
+    let there = [("Packages/Janitor.lua", SHOP)];
+    let wanted =
+        "failing-line Main:2 ReplicatedStorage.Shared has no \"Janitor\". It is a package from \"wally.toml\", and \
+                  those are in ReplicatedStorage.Packages.";
+    let script = format!("{SHARED}require(Shared.Janitor).open(1)");
+    assert_eq!(required("list-game", &script, &files(&there)), [wanted]);
+    assert_eq!(required("list-game-none", &script, &files(&[])), [wanted]);
+    // The list gives a package another name than the script.
+    let near =
+        "failing-line Main:1 ReplicatedStorage.Packages has no \"janitor\". \"wally.toml\" calls it \"Janitor\".";
+    let script = "require(game.ReplicatedStorage.Packages.janitor).open(1)";
+    assert_eq!(required("list-near", script, &files(&there)), [near]);
+    assert_eq!(required("list-near-none", script, &files(&[])), [near]);
+    let right = "require(game.ReplicatedStorage.Packages.Janitor).open(1)";
+    assert_eq!(required("list-same", right, &files(&[])), [""; 0]);
+    // Packages that nobody listed can come from somewhere else.
+    let other = "require(game.ReplicatedStorage.Packages.Broom).open(1)";
+    assert_eq!(required("list-unknown", other, &files(&there)), [""; 0]);
+    // Another tool can call it like the script does.
+    let both = [files(&[]), vec![("pesde.toml", "[dependencies]\njanitor = { name = \"a/janitor\" }")]].concat();
+    assert_eq!(required("list-both", script, &both), [""; 0]);
+    // Without a list, only what is there says how it is called.
+    let without = [files(&there)[0], there[0]];
+    let near = "failing-line Main:1 ReplicatedStorage.Packages has no \"janitor\". Did you mean \"Janitor\"?";
+    assert_eq!(required("list-gone", script, &without), [near]);
+    // An empty folder can be another repository, which gives itself a name.
+    let folder = [without[0], ("Packages/Janitor/readme.md", ""), ("Packages/Broom.lua", SHOP)];
+    assert_eq!(required("list-folder", script, &folder), [""; 0]);
+}
+
+/// Only the packages that a package lists are beside it.
+#[test]
+fn what_is_beside_a_package() {
+    let up = [("src/init.luau", "return require(script.Parent.Till).open(1)")];
+    let wanted = "failing-line Kit:1 ReplicatedStorage has no \"Till\". There is one in ReplicatedStorage.Kit.";
+    assert_eq!(package("beside-up", LIST, &up), [wanted]);
+    let folder = [("src/Till.luau", "return require(script.Parent.Parent.Tools.Handle).open(1)")];
+    let wanted =
+        "failing-line Till:1 ReplicatedStorage has no \"Tools\". \"Handle\" is in ReplicatedStorage.Kit.Parts.";
+    assert_eq!(package("beside-folder", LIST, &folder), [wanted]);
+    // One of them is called like a part of it.
+    let same = [("src/init.luau", "return require(script.Parent.Janitor).open(1)"), ("src/Janitor.luau", SHOP)];
+    assert_eq!(package("beside-same", LIST, &same), [""; 0]);
+    // Without a list, anything can be there.
+    let project = ("default.project.json", r#"{"name": "Kit", "tree": {"$path": "src"}}"#);
+    let handle = ("src/Parts/Handle.luau", SHOP);
+    assert_eq!(told("beside-none", &[project, handle, ("src/init.luau", SHOP), folder[0]]), [""; 0]);
+}
+
 /// Each folder in "shared" is a package of its own, and a tool puts what they need beside them.
 #[test]
 fn a_folder_of_packages_is_filled_by_a_tool() {
@@ -399,6 +499,38 @@ fn one_parent_too_many_or_too_few() {
     assert_eq!(required("empty-folder", &shared, &[("client/Services/Shop.luau", SHOP)]), [""; 0]);
 }
 
+/// Right in a service, more can be than the files say. But a module that fits exactly is the one that is meant.
+#[test]
+fn a_way_that_begins_in_a_service() {
+    let bank =
+        |script: &str| [("server/init.server.luau", script.to_owned().leak() as &str), ("server/Bank.luau", SHOP)];
+    let hello = "print('hello')";
+    let up = "failing-line Server:1 ServerScriptService has no \"Bank\". There is one in ServerScriptService.Server.";
+    assert_eq!(required("service-up", hello, &bank("require(script.Parent.Bank).open(1)")), [up]);
+    let deep =
+        "failing-line Server:1 ServerScriptService has no \"Parts\". \"Safe\" is in ServerScriptService.Server.Parts.";
+    let parts = [bank("require(script.Parent.Parts.Safe).open(1)")[0], ("server/Parts/Safe.luau", SHOP)];
+    assert_eq!(required("service-deep", hello, &parts), [deep]);
+    // The file of a script makes one with nothing in it.
+    let file = [("shared/Till.luau", "return require(script.Prices).open(1)")];
+    let wanted = "failing-line Till:1 ReplicatedStorage.Shared.Till has no \"Prices\". There is one in ReplicatedStorage.Shared.";
+    assert_eq!(required("service-file", hello, &file), [wanted]);
+    // A folder on the way was left out.
+    let left =
+        "failing-line Main:1 ReplicatedStorage has no \"Items\". \"Sword\" is in ReplicatedStorage.Shared.Items.";
+    assert_eq!(required("service-left", "require(game.ReplicatedStorage.Items.Sword).open(1)", &[]), [left]);
+    // One name alone can be anything, and so can what a script puts there.
+    assert_eq!(required("service-one", "require(game.ReplicatedStorage.Sword).open(1)", &[]), [""; 0]);
+    let mover = ("client/Mover.client.luau", "shared.thing.Parent = game.ServerScriptService");
+    let moved = [bank("require(script.Parent.Bank).open(1)"), [mover, mover]].concat();
+    assert_eq!(required("service-moved", hello, &moved), [""; 0]);
+    let named = ("client/Asks.client.luau", "print(workspace:FindFirstChild('Bank'))");
+    let asked = [bank("require(script.Parent.Bank).open(1)"), [named, named]].concat();
+    assert_eq!(required("service-asked", hello, &asked), [""; 0]);
+    // Other programs find a text by the folders on the disk.
+    assert_eq!(required("service-text", hello, &bank("require('./Bank').open(1)")), [""; 0]);
+}
+
 /// "HatPets.server.luau" is a sample that another script copies to a player's hat.
 #[test]
 fn a_sample_runs_in_another_place() {
@@ -469,4 +601,78 @@ fn a_folder_without_a_project_file() {
     let wrong = [("game/Tools/init.luau", "return require(script.Hamer)"), ("game/Tools/Hammer.luau", SHOP)];
     let wanted = "init.luau:1 Tools has no \"Hamer\". Did you mean \"Hammer\"?";
     assert_eq!(in_folder("part-init-near", "return 1", &wrong), [wanted]);
+}
+
+/// A tool puts a package into a folder for packages, wherever a game has that.
+#[test]
+fn a_package_is_somewhere_else_in_a_game() {
+    let elsewhere = |script: &str, way: &str, right: &str| format!("failing-line {script} {way}. Write {right}.");
+    let list = LIST.replace("[dependencies]", "[dependencies]\nSignal = \"someone/signal@1.0.0\"");
+    let own = "return require(game.ReplicatedStorage.Kit.Till).open(1)";
+    let wanted =
+        |script: &str, right: &str| [elsewhere(script, "ReplicatedStorage.Kit is only in this project", right)];
+    let till = [("src/Parts/Handle.luau", own)];
+    assert_eq!(package("own", &list, &till), wanted("Handle:1", "script.Parent.Parent.Till"));
+    let up = [("src/init.luau", own)];
+    assert_eq!(package("own-init", &list, &up), wanted("Kit:1", "script.Till"));
+    let whole = [("src/Till.luau", "return require(game:GetService('ReplicatedStorage').Kit).open(1)")];
+    assert_eq!(package("own-whole", &list, &whole), wanted("Till:1", "script.Parent"));
+    // In the folder for packages is only a module that leads to the package, with nothing in it.
+    let packages = "local Packages = game.ReplicatedStorage.Packages\n";
+    let through = format!("{packages}return require(Packages.Kit.Till).open(1)");
+    let through = [("src/Parts/Handle.luau", through.as_str())];
+    let there = "ReplicatedStorage.Packages.Kit only leads to the package and has nothing in it";
+    let there = [elsewhere("Handle:2", there, "script.Parent.Parent.Till")];
+    assert_eq!(package("own-through", &list, &through), there);
+    // What it needs is beside it, and only there for sure.
+    let needs = format!("{packages}return require(Packages.Signal).new()");
+    let needs = [("src/Till.luau", needs.as_str())];
+    let there = "ReplicatedStorage.Packages.Signal is only there if the game asks for it itself";
+    let there = [elsewhere("Till:2", there, "script.Parent.Parent.Signal")];
+    assert_eq!(package("needs", &list, &needs), there);
+
+    // It can be the way that leads there: the game gives the package this name itself.
+    let link = format!("{packages}return require(Packages.Kit).open(1)");
+    assert_eq!(package("own-link", &list, &[("src/Till.luau", link.as_str())]), [""; 0]);
+    // Nobody lists it, somebody looks for it first, or no tool gets this package.
+    let other = format!("{packages}return require(Packages.Broom).new()");
+    assert_eq!(package("needs-other", &list, &[("src/Till.luau", other.as_str())]), [""; 0]);
+    let asks = format!(
+        "local near = script.Parent.Parent:FindFirstChild('Signal')\nif near then return near end\n{}",
+        needs[0].1
+    );
+    assert_eq!(package("needs-asks", &list, &[("src/Till.luau", asks.as_str())]), [""; 0]);
+    // Only the project itself gets what it is tried with.
+    let dev = list.replace("[dependencies]\nSignal", "[dev-dependencies]\nSignal");
+    assert_eq!(package("needs-dev", &dev, &needs), [""; 0]);
+    let beside = [("src/Till.luau", "return require(script.Parent.Signal).new()")];
+    assert_eq!(package("beside-dev", &dev, &beside), [""; 0]);
+    let private = list.replace("[package]", "[package]\nprivate = true");
+    assert_eq!(package("own-private", &private, &till), [""; 0]);
+    assert_eq!(package("own-nameless", "[dependencies]\n", &till), [""; 0]);
+    // Tests and examples stay with the project.
+    assert_eq!(package("own-example", &list, &[("src/Examples/Door.luau", own)]), [""; 0]);
+    assert_eq!(package("own-test", &list, &[("src/Till.spec.luau", own)]), [""; 0]);
+}
+
+/// The project beside it is only a game to try it in.
+#[test]
+fn a_package_in_a_game() {
+    let list = LIST.replace("[dependencies]", "[dependencies]\nSignal = \"someone/signal@1.0.0\"");
+    let more = |script: &'static str| {
+        let list: &'static str = list.clone().leak();
+        [("shared/Kit/init.luau", SHOP), ("shared/Kit/Till.luau", script), ("shared/Kit/wally.toml", list)]
+    };
+    let main = format!("{SHARED}require(Shared.Kit).open(1)");
+    let own = more("return require(game.ReplicatedStorage.Shared.Kit).open(1)");
+    let wanted = "failing-line Till:1 ReplicatedStorage.Shared.Kit is only in this project. Write script.Parent.";
+    assert_eq!(required("inner", &main, &own), [wanted]);
+    let needs = more("return require(game.ReplicatedStorage.Packages.Signal).open(1)");
+    let wanted =
+        "failing-line Till:1 ReplicatedStorage.Packages.Signal is only there if the game asks for it itself. Write \
+                  script.Parent.Parent.Signal.";
+    assert_eq!(required("inner-needs", &main, &needs), [wanted]);
+    // The game itself may do that.
+    let list = [("wally.toml", LIST), ("shared/Kit.luau", "return require(game.ReplicatedStorage.Packages.Janitor)")];
+    assert_eq!(required("inner-game", &main, &list), [""; 0]);
 }

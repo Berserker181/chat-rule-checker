@@ -127,6 +127,7 @@ impl Reader {
                 "This project isn't a game but one {}, so it is checked as if it were in ReplicatedStorage",
                 root.class
             ));
+            self.tree.is_library = true;
             let class = "ReplicatedStorage".to_owned();
             self.tree.things = vec![Thing { name: class.clone(), class, children: vec![root], ..Thing::default() }];
         }
