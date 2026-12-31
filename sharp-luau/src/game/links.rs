@@ -308,6 +308,10 @@ fn sets_several(p: &Parsed, index: At) -> bool {
 /// one other class.
 fn objects_of<'a>(p: &Parsed<'a>, class: &str, bases: &[Target]) -> Option<Vec<&'a str>> {
     let (mut fields, mut finds_itself, mut is_made) = (Vec::new(), false, false);
+    // Other classes in the same script, such as the "Connection" of a "Signal".
+    let is_index = |at: &At| p.code(*at) == "__index" && p.code(at - 1) == "." && p.code(at + 1) == "=";
+    let is_other = |at: &At| p.code(at - 2) == p.code(at + 2) && p.code(at + 2) != class && !p.is_part(at + 4);
+    let others: Vec<&str> = (3..=p.size()).filter(|at| is_index(at) && is_other(at)).map(|at| p.code(at - 2)).collect();
     for index in 1..=p.size() {
         match p.code(index) {
             "setmetatable" => {
@@ -324,6 +328,12 @@ fn objects_of<'a>(p: &Parsed<'a>, class: &str, bases: &[Target]) -> Option<Vec<&
                     && given[1].last == given[1].first + 4
                     && p.code(given[1].first + 1) == "__mode";
                 if is_weak {
+                    continue;
+                }
+                let makes = |func: &Func| {
+                    func.owner == Some(class) && matches!(func.name, Some("new" | "create")) && func.holds(index)
+                };
+                if given.len() == 2 && others.contains(&p.single(given[1])) && !p.functions.iter().any(makes) {
                     continue;
                 }
                 // "setmetatable(self, { __index = ... })" could give it anything.
@@ -351,6 +361,9 @@ fn objects_of<'a>(p: &Parsed<'a>, class: &str, bases: &[Target]) -> Option<Vec<&
                 let name = p.code(index - 1);
                 if name == "__index" && p.code(index - 2) == "{" && !p.in_function(index) {
                     continue; // "setmetatable" was asked about it.
+                }
+                if name == "__index" && p.code(index - 2) == "." && others.contains(&p.code(index - 3)) {
+                    continue;
                 }
                 if name == "__index" {
                     if p.code(index + 1) != class {

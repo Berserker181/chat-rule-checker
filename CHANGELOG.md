@@ -11,6 +11,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Finds more in modules:** a module that gives nothing back, a normal script that others try to `require`, a field that the module calculates with but nothing ever fills, and a class used as if it were one of its objects.
 - **Finds more on the wrong side:** `OnClientInvoke` set by the server, or `LocalPlayer` used by it, if the script surely runs there.
 - **Finds more:** a method handed over without its object, as in `event:Once(self.Destroy)`, methods called on plain lists, and properties that the things from `GetDescendants` don't have.
+- **Finds more between functions:** a function that calls itself forever, as in `local function print(...) print(...) end`, `door.open(5)` instead of `door:open(5)`, the result of a method that never gives one, and functions that the things in a table don't have.
 - **Fewer wrong text warnings:** the checker follows whom a text reaches. It says nothing if only the sender sees it, or if it is only used to look something up.
 - **Fewer wrong errors:** functions that a framework outside the project gives to a module, libraries that a script only uses if they are there, objects of test libraries, functions tried inside a `pcall`, and loops over empty lists are no longer reported.
 - **Corrected:** listeners of remotes that a script keeps in a table are heard.

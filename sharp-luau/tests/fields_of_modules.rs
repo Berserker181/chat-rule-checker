@@ -218,3 +218,20 @@ fn another_script_that_gives_more_functions_to_what_it_gets() {
     assert_eq!(with("print(signal)"), [4]);
     assert_eq!(with("function signal:DisconnectAll() end"), []);
 }
+
+#[test]
+fn a_module_with_a_second_class() {
+    let signal = SIGNAL.replace(
+        "function Signal.new()",
+        "local Link = {}\nLink.__index = Link\nlocal function link(signal)\n\treturn setmetatable({ signal = signal }, Link)\nend\nfunction Link:Cut() end\nfunction Signal.new()",
+    );
+    let main = |call: &str| {
+        let source = format!("local Signal = require(script.Parent.Signal)\nlocal signal = Signal.new()\n{call}");
+        stops(&[("Signal", &signal), ("Main", &source)])
+    };
+    assert_eq!(main("signal:DisconnectAll()"), [3]);
+    assert_eq!(main("signal:Connect(print)"), []);
+    let other = signal.replace("return setmetatable({ all = {} }, Signal)", "return setmetatable({ all = {} }, Link)");
+    let source = "local Signal = require(script.Parent.Signal)\nlocal signal = Signal.new()\nsignal:Cut()";
+    assert_eq!(stops(&[("Signal", &other), ("Main", source)]), []);
+}
