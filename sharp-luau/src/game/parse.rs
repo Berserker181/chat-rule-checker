@@ -1892,6 +1892,22 @@ impl<'a> Parsed<'a> {
         start
     }
 
+    /// Whether what is between "if" and "end" has no "else", and ends with "return".
+    pub fn leaves(&self, start: At, end: At) -> bool {
+        let (mut at, mut last) = (start + 1, "");
+        while at < end {
+            let is_block =
+                matches!(self.code(at), "if" | "for" | "while" | "do" | "function" | "repeat" | "(" | "{" | "[");
+            match self.code(at) {
+                "else" | "elseif" => return false,
+                word if self.starts_statement(at) => last = word,
+                _ => {}
+            }
+            at = if is_block { self.end_of(at).max(at) + 1 } else { at + 1 };
+        }
+        last == "return"
+    }
+
     /// The "if" or "elseif" that this place is the first answer to, the one around that, and so on, each with whether
     /// its condition is true here ("then") or not ("else").
     pub fn conditions(&self, index: At) -> Vec<(At, bool)> {

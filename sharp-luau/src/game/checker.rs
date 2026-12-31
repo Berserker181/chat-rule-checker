@@ -1202,6 +1202,55 @@ impl<'a> Checking<'_, 'a> {
         p.conditions(index).into_iter().any(|(start, _)| asks(start))
     }
 
+    /// Does this only run in games with the old chat, or if the new one didn't show the message?
+    fn is_for_old_chat(&self, index: At) -> bool {
+        let p = self.p;
+        // Whether the game has the new chat if this condition is true. Without `is_true`, whether it has if it is false.
+        let has_new = |start: At, is_true: bool| {
+            let last = (start..index).find(|at| p.code(*at) == "then")?;
+            let is_unclear = |at: At| matches!(p.code(at), "or" | "not") || p.code(at) == "and" && !is_true;
+            let asked =
+                (start..last).find(|at| p.code(*at) == "ChatVersion" && matches!(p.code(at + 1), "==" | "~="))?;
+            let is_new = (asked + 2..last).find_map(|at| match p.code(at) {
+                "TextChatService" => Some(true),
+                "LegacyChatService" => Some(false),
+                _ => None,
+            })?;
+            (!(start..last).any(is_unclear)).then_some((is_new == (p.code(asked + 1) == "==")) == is_true)
+        };
+        // if channel then channel:DisplaySystemMessage(text) ... else
+        let shows_new = |start: At| {
+            let mut at = (start..index).find(|at| p.code(*at) == "then").unwrap_or(index);
+            while at < index && !matches!(p.code(at), "else" | "elseif" | "end") {
+                if matches!(p.code(at), "DisplaySystemMessage" | "DisplayBubble") && p.code(at - 1) == ":" {
+                    return true;
+                }
+                at = if opens(p, at) { p.end_of(at).max(at) + 1 } else { at + 1 };
+            }
+            false
+        };
+        let is_other =
+            |(start, is_true): (At, bool)| has_new(start, is_true) == Some(false) || !is_true && shows_new(start);
+        if p.conditions(index).into_iter().any(is_other) {
+            return true;
+        }
+        // Has the function ended before for games with the new chat? Another part of the same "if" doesn't count.
+        let (mut at, mut left, mut around) = (1, false, false);
+        while at < index {
+            let end = if opens(p, at) { p.end_of(at).max(at) } else { at };
+            match p.code(at) {
+                "if" if end < index => {
+                    left |= p.leaves(at, end) && (has_new(at, false) == Some(false) || shows_new(at));
+                }
+                "if" => around = left,
+                "else" | "elseif" if p.starts_statement(at) => left = around,
+                _ => {}
+            }
+            at = if end < index { end } else { at } + 1;
+        }
+        left
+    }
+
     /// Does the function that hears "player.Chatted" ask which of the two chats the game has?
     fn hears_with_question(&self, index: At) -> bool {
         let p = self.p;
@@ -1272,7 +1321,7 @@ impl<'a> Checking<'_, 'a> {
                     self.report(Problem::new("feb-2027", line));
                 }
                 (Some("ChatMakeSystemMessage"), "(")
-                    if p.code(index - 2) == "SetCore" && !self.asks_for_chat(index) =>
+                    if p.code(index - 2) == "SetCore" && !self.asks_for_chat(index) && !self.is_for_old_chat(index) =>
                 {
                     self.report(Problem::new("old-chat-call", line));
                 }
@@ -1303,7 +1352,9 @@ impl<'a> Checking<'_, 'a> {
                         self.report(Problem::new("feb-2027", line));
                     }
                 }
-                ("Chat", ":") if p.code(index + 1) == "(" && !self.is_own_method(index) => {
+                ("Chat", ":")
+                    if p.code(index + 1) == "(" && !self.is_own_method(index) && !self.is_for_old_chat(index) =>
+                {
                     self.report(Problem::new("old-chat-call", line));
                 }
                 ("SendAsync", ":") if !self.is_own_method(index) => self.report(later(value, line)),
@@ -1365,6 +1416,14 @@ impl<'a> Checking<'_, 'a> {
                 }
             }
         }
+    }
+}
+
+/// Does a block or a bracket start here?
+fn opens(p: &Parsed, at: At) -> bool {
+    match p.code(at) {
+        "if" => p.starts_statement(at),
+        word => matches!(word, "for" | "while" | "do" | "function" | "repeat" | "(" | "{" | "["),
     }
 }
 

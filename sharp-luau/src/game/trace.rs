@@ -1347,7 +1347,7 @@ impl<'a> Tracer<'_, 'a> {
             let is_block =
                 matches!(p.code(at), "if" | "for" | "while" | "do" | "function" | "repeat" | "(" | "{" | "[");
             let end = if is_block { p.end_of(at) } else { at };
-            if p.code(at) == "if" && end < index && asks(at) == Some(true) && self.leaves(at, end) {
+            if p.code(at) == "if" && end < index && asks(at) == Some(true) && p.leaves(at, end) {
                 return true;
             }
             at = end.max(at) + 1;
@@ -1355,22 +1355,6 @@ impl<'a> Tracer<'_, 'a> {
         false
     }
 
-    /// Whether what is between "if" and "end" has no "else", and ends with "return".
-    fn leaves(&self, start: At, end: At) -> bool {
-        let p = self.p;
-        let (mut at, mut last) = (start + 1, "");
-        while at < end {
-            let is_block =
-                matches!(p.code(at), "if" | "for" | "while" | "do" | "function" | "repeat" | "(" | "{" | "[");
-            match p.code(at) {
-                "else" | "elseif" => return false,
-                word if p.starts_statement(at) => last = word,
-                _ => {}
-            }
-            at = if is_block { p.end_of(at).max(at) + 1 } else { at + 1 };
-        }
-        last == "return"
-    }
     fn show(&mut self, index: At, known: &Value<'a>) {
         // What a device puts on its own screen isn't what the server does with a message.
         if known.params != 0 && self.is_for_devices(index) {
