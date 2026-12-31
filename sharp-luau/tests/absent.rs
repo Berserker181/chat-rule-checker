@@ -180,6 +180,18 @@ fn packages_may_not_be_there_yet() {
     assert_eq!(required("inside", "print('hello')", &inside), [""; 0]);
 }
 
+/// Each folder in "shared" is a package of its own, and a tool puts what they need beside them.
+#[test]
+fn a_folder_of_packages_is_filled_by_a_tool() {
+    let script = format!("{SHARED}require(Shared.Dev.Sword)");
+    assert!(!required("folder-plain", &script, &[]).is_empty());
+    for list in ["wally.toml", "rotriever.toml", "pesde.toml"] {
+        let list = format!("shared/Items/{list}");
+        let told = required("folder-packages", &script, &[(&list, "[package]\n")]);
+        assert_eq!(told, Vec::<String>::new(), "{list}");
+    }
+}
+
 #[test]
 fn a_script_that_is_copied_to_another_place() {
     // A script in StarterPlayerScripts is in the PlayerScripts of each player when it runs.

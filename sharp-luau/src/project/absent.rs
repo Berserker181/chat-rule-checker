@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::around::{is_for_packages, Around};
+use super::around::{has_packages, is_for_packages, Around};
 use super::{Thing, Tree};
 use crate::diag::LineMap;
 use crate::game;
@@ -312,7 +312,11 @@ impl Finder<'_> {
             || OF_ROBLOX.contains(&name)
             || path.steps[step..].iter().any(|step| is_for_packages(&step.name))
             || place.thing.unread.iter().any(is_unread)
-            || place.thing.folder.as_deref().is_some_and(|folder| self.around.may_have(folder, name, false))
+            || place
+                .thing
+                .folder
+                .as_deref()
+                .is_some_and(|folder| has_packages(folder) || self.around.may_have(folder, name, false))
         {
             return None;
         }

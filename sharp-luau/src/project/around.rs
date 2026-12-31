@@ -27,6 +27,13 @@ pub fn is_for_packages(name: &str) -> bool {
     PACKAGES.contains(&&*plain.to_ascii_lowercase())
 }
 
+/// Whether the folders in this one are packages that are made here. A tool then puts what they need beside them.
+pub fn has_packages(folder: &Path) -> bool {
+    const LISTS: [&str; 3] = ["wally.toml", "rotriever.toml", "pesde.toml"];
+    let Ok(inside) = std::fs::read_dir(folder) else { return false };
+    inside.flatten().any(|one| LISTS.iter().any(|list| one.path().join(list).is_file()))
+}
+
 /// A line of a ".gitignore".
 struct Ignored {
     glob: Glob,
