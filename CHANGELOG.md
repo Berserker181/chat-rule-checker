@@ -106,6 +106,9 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Finds more about what a script keeps:** `self.ready:Connect(...)` where the class always puts a `BindableEvent` there, which needs `.Event`, and a part used like a `CFrame` in a sum if the variable is only filled in another function. It also finds a property that gets the result of `table.insert`, which gives nothing. And `self.loop:Destroy()` where `loop` is a connection, which only has `Disconnect`.
 - **New hint:** a comparison of items from two different Enums, as in `humanoid.RigType == Enum.RigType.R15`, which is always false. The right one is `Enum.HumanoidRigType.R15`.
 - **Fewer wrong errors:** `Package.API / "name"` if the package isn't there to look at, and objects of the game's own that have a part inside and answer `IsA` for it.
+- **Finds settings that a game may not change,** as in `workspace.StreamingEnabled = true` or `Lighting.Technology = ...`. Only Studio may, so the line stops the script. Scripts that try it inside a `pcall`, and plugins, are left alone.
+- **Finds more wrong brackets,** as in `type(x == "table")`, `"now " .. (a or b and "on" or "off")`, `os.time - start`, and `tool and tool:IsA("Tool") or tool:IsA("Hat")` where the tool was searched for and can be missing.
+- **Finds more mixed up calls:** `SetAttribute` where the result shows that `GetAttribute` is meant, `math.clamp(0, 1, value)`, a tween of `bar.Size` instead of `bar`, `door.FindFirstChild("Handle")` with a "." and `player:WaitForChild("Character")`, which waits forever.
 
 ## 2.3.0 (December 2026)
 

@@ -571,7 +571,7 @@ impl Linter<'_> {
     }
 
     /// Only objects of Roblox have a method with this name, unless the script makes one itself.
-    fn is_only_of_roblox(&self, method: &str) -> bool {
+    pub(super) fn is_only_of_roblox(&self, method: &str) -> bool {
         let source = String::from_utf8_lossy(self.source);
         !source.match_indices(method).any(|(at, _)| {
             let line = source[..at].rsplit('\n').next().unwrap_or_default();
@@ -866,6 +866,7 @@ impl Linter<'_> {
                 }
             }
             BinOp::Concat => {
+                sides.iter().for_each(|(_, side)| self.joins_an_answer(side));
                 for (ty, side) in unmeant() {
                     if !matches!(ty, Type::Unknown | Type::Number | Type::Str) {
                         let message = format!(
@@ -907,6 +908,8 @@ impl Linter<'_> {
                 }
                 if op == BinOp::Or {
                     self.unused_default(a, b);
+                    self.nil_after_all(a, b);
+                    self.default_of_comparison(a, b);
                 }
                 self.unused_choice(op, a, b);
                 if let (BinOp::Or, ExprKind::Binary(BinOp::And, _, middle)) = (op, &a.ungrouped().kind) {
@@ -998,6 +1001,9 @@ impl Linter<'_> {
 
     fn equality(&mut self, op: BinOp, a: &Expr, b: &Expr, types: [Type; 2], span: Span) {
         let result = if op == BinOp::Eq { "false" } else { "true" };
+        if self.type_is_nil(op, a, b, span) || self.type_is_nil(op, b, a, span) {
+            return;
+        }
         for (side, other) in [(a, b), (b, a)] {
             // Nobody means "(10 or 2) == 10", except to try what "or" does.
             if truth(other).is_none() {

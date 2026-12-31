@@ -9,10 +9,12 @@ mod declared;
 mod infer;
 mod itself;
 mod lists;
+mod meant;
 mod near;
 mod needs;
 mod piling;
 mod properties;
+mod restricted;
 pub(crate) mod roblox;
 
 use crate::quick::{Map as HashMap, Set as HashSet};
@@ -478,6 +480,10 @@ struct Linter<'a> {
     stand_ins: Vec<Span>,
     /// Members that Roblox's libraries lack, such as "debug.getcoverage", and whether the code there only asks for one.
     lacking: Vec<(String, Span, bool)>,
+    /// The functions that a `pcall` gets, and whether the script is for Studio itself.
+    caught: OnceCell<Vec<Span>>,
+    searched: OnceCell<HashSet<LocalId>>,
+    for_studio: OnceCell<bool>,
     /// The tables that are only ever lists.
     lists: OnceCell<HashSet<LocalId>>,
     /// What "self" keeps in each field, if that is always a new object of Roblox.
@@ -554,6 +560,9 @@ impl<'a> Linter<'a> {
             behind: Vec::new(),
             stand_ins: Vec::new(),
             lacking: Vec::new(),
+            caught: OnceCell::new(),
+            searched: OnceCell::new(),
+            for_studio: OnceCell::new(),
             lists: OnceCell::new(),
             kept: OnceCell::new(),
             kept_in_locals: OnceCell::new(),

@@ -363,6 +363,9 @@ impl Linter<'_> {
         if ty == "SharedTable" {
             return;
         }
+        if access == Access::Assign && self.may_not_change(ty, name, span) {
+            return;
+        }
         let Some(member) = self.api.member(ty, name) else {
             // The members of an enum depend on which one it is.
             if matches!(ty, "Enum" | "Enums") {
@@ -426,8 +429,10 @@ impl Linter<'_> {
         }
         let ExprKind::Field(object, name, _) = &target.kind else { return };
         self.declared_field_value(object, name, value);
-        if let Type::Object(owner, _) = self.infer_owner(object) {
-            self.property_value(owner, name, value);
+        match self.infer_owner(object) {
+            Type::Object(owner, _) => self.property_value(owner, name, value),
+            Type::Unknown => self.value_of_any(name, value),
+            _ => {}
         }
     }
 
@@ -565,7 +570,10 @@ impl Linter<'_> {
                     self.error("MethodCall", span, message);
                 }
             }
-            _ => {
+            ty => {
+                if ty == Type::Unknown {
+                    self.without_colon(object, name, span, args);
+                }
                 let ExprKind::Local(id) = object.kind else { return };
                 let Some(method) = self.methods.get(&(id, name.clone())) else { return };
                 if method.is_method && args.is_empty() {
@@ -595,6 +603,10 @@ impl Linter<'_> {
                     || !exact && self.api.member(ty, name).is_none() && self.is_wrapped(&call.func, ty);
                 self.object_method(ty, exact, name, span, is_any);
                 self.roblox_arguments(ty, name, call);
+                self.property_as_child(ty, name, call.args.first(), call.args.len());
+                if ty == "TweenService" && &**name == "Create" {
+                    self.tween_of_value(&call.args);
+                }
             }
             Type::Str => {
                 let members = &self.api.libraries["string"];
@@ -614,11 +626,15 @@ impl Linter<'_> {
             // An item of an enum can be asked for its enum.
             "IsA" if matches!(ty, Type::Object("EnumItem", _)) => {}
             "IsA" if ty == Type::Unknown && literal(first).is_some_and(|name| self.is_enum(name)) => {}
-            _ if TAKES_CLASS.contains(&&**name) => self.class_name(first, matches!(ty, Type::Object(..))),
+            _ if TAKES_CLASS.contains(&&**name) => {
+                let finds = &**name != "IsA" && self.is_only_of_roblox(name);
+                self.class_name(first, matches!(ty, Type::Object(..)), finds);
+            }
             "RequestAsync" if matches!(ty, Type::Object("HttpService", _)) => self.web_request(first),
             // A module of the game can have its own "Connect", which takes a name first.
             "Connect" | "Once" | "ConnectParallel" => {
                 self.callback(first, name, matches!(ty, Type::Object("RBXScriptSignal", _)));
+                self.time_since_start(&call.func, first);
             }
             "format" if ty == Type::Str => {
                 if let Some(template) = literal(Some(&call.func)) {
@@ -897,7 +913,7 @@ impl Linter<'_> {
         std::str::from_utf8(name).is_ok_and(|name| self.api.enums.contains_key(name))
     }
 
-    fn class_name(&mut self, name: Option<&Expr>, certain: bool) {
+    fn class_name(&mut self, name: Option<&Expr>, certain: bool, finds: bool) {
         if self.only_errors {
             return; // It only warns.
         }
@@ -908,7 +924,7 @@ impl Linter<'_> {
         }
         let classes = self.api.types.iter().filter(|(_, ty)| ty.is_class && ty.described).map(|(name, _)| *name);
         let hint = closest(&text, classes);
-        if certain || hint.is_some() {
+        if certain || hint.is_some() || finds {
             self.warn("UnknownType", expr.span, format!("There is no class '{text}'{}", did_you_mean(hint)));
         }
     }
@@ -1023,6 +1039,9 @@ impl Linter<'_> {
         }
         self.builtin_arguments(path, call, span);
         match path {
+            "type" | "typeof" => self.type_of_comparison(path, call),
+            "math.clamp" => self.clamps_a_number(args),
+            "select" => self.selects_nothing(call, span),
             // assert(typeof(list) == "table")
             "assert" => {
                 let Some(ExprKind::Binary(BinOp::Eq, asked, wanted)) = args.first().map(|arg| &arg.kind) else {
