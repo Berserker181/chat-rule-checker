@@ -12,6 +12,7 @@ use crate::budget::{self, Budget, Over};
 use crate::diag::LineMap;
 use crate::game::{on_all_cores, STACK};
 use crate::parser::{self, Parsed};
+use crate::quick;
 use crate::ways::{self, Base};
 
 /// Names for names further than this aren't followed.
@@ -198,9 +199,9 @@ fn look(source: &str, parsed: &Parsed, wants_uses: bool) -> Found {
         values: values(ast),
         found: Found::default(),
         quiet: 0,
-        on_way: HashSet::new(),
+        on_way: quick::Set::default(),
         texts: Vec::new(),
-        keys: HashMap::new(),
+        keys: quick::Map::default(),
     };
     let lines = LineMap::new(source.as_bytes());
     ast.main.body.each_expr(&mut |expr| {
@@ -216,8 +217,8 @@ fn look(source: &str, parsed: &Parsed, wants_uses: bool) -> Found {
 }
 
 /// The value of each variable that only gets one.
-fn values(ast: &Ast) -> HashMap<LocalId, &Expr> {
-    let mut all = HashMap::new();
+fn values(ast: &Ast) -> quick::Map<LocalId, &Expr> {
+    let mut all = quick::Map::default();
     ast.main.body.each_stat(&mut |stat| {
         if let StatKind::Local { vars, values } = &stat.kind {
             let once = |id: &LocalId| ast.locals[*id].writes.is_empty();
@@ -228,16 +229,16 @@ fn values(ast: &Ast) -> HashMap<LocalId, &Expr> {
 }
 
 struct Reader<'t> {
-    values: HashMap<LocalId, &'t Expr>,
+    values: quick::Map<LocalId, &'t Expr>,
     found: Found,
     /// Up to here in the text, errors are caught.
     quiet: u32,
     /// Where parts of a way start and end that was seen already.
-    on_way: HashSet<(u32, u32)>,
+    on_way: quick::Set<(u32, u32)>,
     /// Texts, with where they are and whether they are only the beginning of a name.
     texts: Vec<(u32, bool, Arc<str>)>,
     /// How often each variable is a name on a way.
-    keys: HashMap<LocalId, usize>,
+    keys: quick::Map<LocalId, usize>,
 }
 
 /// What a link of a way is.

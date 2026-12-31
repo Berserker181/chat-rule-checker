@@ -244,7 +244,8 @@ fn find<'s>(nodes: &'s Nodes, found: &'s [(usize, Found)], source: &'s dyn Fn(us
             filled.extend(place(home));
         }
     }
-    let (mut things, mut unread): (HashMap<&str, Vec<usize>>, HashMap<&str, Vec<usize>>) = Default::default();
+    let mut things: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut unread: HashMap<&str, Vec<usize>> = HashMap::new();
     for (number, node) in nodes.all.iter().enumerate().filter(|(_, node)| !node.is_package) {
         things.entry(&node.thing.name).or_default().push(number);
         for name in &node.thing.unread {

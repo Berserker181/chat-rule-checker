@@ -461,6 +461,32 @@ impl Expr {
         Part::Expr(self).walk(&mut |_| {}, visit);
     }
 
+    /// Visits this and what is in it, in the order of [`Expr::parts`]. The kinds that nearly every line has don't ask
+    /// for their parts, because this is done so often that it took a noticeable part of the time.
+    fn go_through<'t>(&'t self, on_stat: &mut dyn FnMut(&'t Stat), on_expr: &mut dyn FnMut(&'t Expr)) {
+        on_expr(self);
+        match &self.kind {
+            ExprKind::Local(_)
+            | ExprKind::Global(_)
+            | ExprKind::Nil
+            | ExprKind::Bool(_)
+            | ExprKind::Number(_)
+            | ExprKind::Str(_) => {}
+            ExprKind::Field(inner, ..) | ExprKind::Unary(_, inner) | ExprKind::Group(inner) => {
+                inner.go_through(on_stat, on_expr);
+            }
+            ExprKind::Index(a, b) | ExprKind::Binary(_, a, b) => {
+                a.go_through(on_stat, on_expr);
+                b.go_through(on_stat, on_expr);
+            }
+            ExprKind::Call(call) => {
+                call.func.go_through(on_stat, on_expr);
+                call.args.iter().for_each(|arg| arg.go_through(on_stat, on_expr));
+            }
+            _ => self.parts(&mut |part| part.walk(on_stat, on_expr)),
+        }
+    }
+
     /// What this names, if it is something that can be read and written.
     pub fn place(&self) -> Option<Place<'_>> {
         Some(match &self.kind {
@@ -538,10 +564,7 @@ impl<'t> Part<'t> {
 
     fn walk(self, on_stat: &mut dyn FnMut(&'t Stat), on_expr: &mut dyn FnMut(&'t Expr)) {
         match self {
-            Part::Expr(expr) | Part::Maybe(expr) => {
-                on_expr(expr);
-                expr.parts(&mut |part| part.walk(on_stat, on_expr));
-            }
+            Part::Expr(expr) | Part::Maybe(expr) => expr.go_through(on_stat, on_expr),
             Part::Target(expr) => {
                 on_expr(expr);
                 expr.target_parts(&mut |part| part.walk(on_stat, on_expr));
@@ -550,5 +573,45 @@ impl<'t> Part<'t> {
             Part::Function(func) => func.body.walk(on_stat, on_expr),
             Part::Reads(_) | Part::Writes(_) | Part::Declares(_) | Part::Calls(_) => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Expr, Part};
+    use crate::parser::parse;
+
+    /// Each expression, one part after the other.
+    fn slow(part: Part<'_>, all: &mut Vec<u32>) {
+        match part {
+            Part::Expr(expr) | Part::Maybe(expr) => {
+                all.push(expr.span.start);
+                expr.parts(&mut |part| slow(part, all));
+            }
+            Part::Target(expr) => {
+                all.push(expr.span.start);
+                expr.target_parts(&mut |part| slow(part, all));
+            }
+            Part::Block(block) => block.stats.iter().for_each(|stat| stat.parts(&mut |part| slow(part, all))),
+            Part::Function(func) => slow(Part::Block(&func.body), all),
+            Part::Reads(_) | Part::Writes(_) | Part::Declares(_) | Part::Calls(_) => {}
+        }
+    }
+
+    #[test]
+    fn the_quick_walk_visits_the_same_in_the_same_order() {
+        let source = b"local a, b = { x = 1, [y.z] = -c }, (f(1, g.h[i], ...))
+            a.b[c], d = if a then b else c, `{a} and {b.c}`
+            function a.b:c(d) return d and self.e:f(d .. 'x') or #d, function() return nil, true end end
+            for i, v in pairs(a) do i += v end
+            for i = 1, 2, c do repeat local z = a until z == b end";
+        let parsed = parse(source);
+        assert!(parsed.errors.is_empty());
+        let body = &parsed.ast.main.body;
+        let (mut quick, mut wanted) = (Vec::new(), Vec::new());
+        body.each_expr(&mut |expr: &Expr| quick.push(expr.span.start));
+        slow(Part::Block(body), &mut wanted);
+        assert_eq!(quick, wanted);
+        assert!(quick.len() > 50, "{}", quick.len());
     }
 }
