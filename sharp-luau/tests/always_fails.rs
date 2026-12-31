@@ -39,6 +39,53 @@ fn a_function_that_can_stop_calling_itself() {
     is_right("local step\nlocal old = function() end\nstep = old\nreturn step");
 }
 
+/// Something before the call, but nothing that could make the next call go another way.
+#[test]
+fn a_function_that_calls_itself_with_the_same_values() {
+    let wrong = |source: &str| assert_eq!(errors(source), [(4, "InfiniteLoop")], "{source}");
+    // Only what this very call gives would be kept.
+    wrong("local Store = { made = {} }\nfunction Store:Get(path)\n\tif not Store.made[path] then\n\t\tStore.made[path] = Store:Get(path).new()\n\tend\n\treturn Store.made[path]\nend\nreturn Store");
+    // "folder" where "child" is meant.
+    wrong("local function parse(folder, use)\n\tfor _, child in folder:GetChildren() do\n\t\tif child:IsA(\"Folder\") then\n\t\t\tparse(folder, use)\n\t\telse\n\t\t\tuse(child)\n\t\tend\n\tend\nend\nreturn parse");
+    wrong("local Check = {}\nfunction Check.storable(data)\n\tfor key, value in pairs(data) do\n\t\tif type(value) == \"table\" then Check.storable(data) end\n\t\tassert(type(value) ~= \"function\", key)\n\tend\nend\nreturn Check");
+    // The object of a class has this very method.
+    wrong("local Scene = {}\nScene.__index = Scene\nfunction Scene.getState(self, state)\n\treturn self:getState(state)\nend\nreturn Scene");
+    wrong("local Scene = {}\nScene.__index = Scene\nfunction Scene:getState(state)\n\treturn state and self:getState(state)\nend\nreturn Scene");
+    // What the call changes is never asked about.
+    wrong("local function count(list, at)\n\tlocal size = #list\n\tif size == 0 then return 0 end\n\treturn 1 + count(list, at + 1)\nend\nreturn count");
+}
+
+#[test]
+fn a_function_that_calls_itself_with_something_new() {
+    is_right("local function parse(folder)\n\tfor _, child in folder:GetChildren() do\n\t\tif child:IsA(\"Folder\") then parse(child) end\n\tend\nend\nreturn parse");
+    is_right("local function sum(list, at)\n\tif at > #list then return 0 end\n\treturn list[at] + sum(list, at + 1)\nend\nreturn sum");
+    is_right("local function sum(list, at)\n\tat += 1\n\tif at > #list then return 0 end\n\treturn sum(list, at)\nend\nreturn sum");
+    // It is asked about something that another function can change, or that it changed itself.
+    is_right("local tries = 0\nlocal function load(key, get)\n\tif not get(key) then\n\t\treturn load(key, get)\n\tend\nend\nreturn load");
+    is_right(
+        "local tries = 0\nlocal function load(key)\n\ttries += 1\n\tif tries < 5 then load(key) end\nend\nreturn load",
+    );
+    is_right("local isMade = false\nlocal function get()\n\tif not isMade then\n\t\tisMade = true\n\t\treturn get()\n\tend\nend\nreturn get");
+    // By chance, or with time, it goes another way.
+    is_right("local function pick(list, last)\n\tlocal at = math.random(#list)\n\tif at == last then return pick(list, last) end\n\treturn at\nend\nreturn pick");
+    is_right("local function hold(till)\n\tif os.clock() < till then return hold(till) end\nend\nreturn hold");
+    // The others in the loop change what is asked about.
+    is_right("local function open(list, use)\n\tfor _, one in list do\n\t\tif one.isOpen then open(list, use) else use(one) end\n\tend\nend\nreturn open");
+    is_right("local function clean(folder)\n\tfor _, child in folder:GetChildren() do\n\t\tchild.Parent = nil\n\t\tif child:IsA(\"Folder\") then clean(folder) end\n\tend\nend\nreturn clean");
+    // The first call has no list yet.
+    is_right(
+        "local function walk(at, list)\n\tif not list then return walk(at, {}) end\n\treturn list\nend\nreturn walk",
+    );
+    is_right("local function walk(at, list)\n\tif list then return walk(at) end\n\treturn at\nend\nreturn walk");
+    is_right("local function walk(...)\n\tlocal first = ...\n\tif first then return walk(select(2, ...)) end\nend\nreturn walk");
+    // Another object is asked, or the object can have its own.
+    is_right("local Scene = {}\nScene.__index = Scene\nfunction Scene:getState(state)\n\treturn self.states:getState(state)\nend\nreturn Scene");
+    is_right("local Scene = {}\nScene.__index = Scene\nfunction Scene.new(get)\n\tlocal self = setmetatable({}, Scene)\n\tself.getState = get\n\treturn self\nend\nfunction Scene:getState(state)\n\treturn self:getState(state)\nend\nreturn Scene");
+    is_right("local Scene = {}\nScene.__index = Scene\nfunction Scene.clear(self)\n\tself:clear()\nend\nScene.clear(workspace.Terrain)\nreturn Scene");
+    // It is only made here, and called some day.
+    is_right("local function again(event)\n\tevent:Connect(function() again(event) end)\nend\nreturn again");
+}
+
 #[test]
 fn a_web_request_without_an_address() {
     let ask = |table: &str| {
