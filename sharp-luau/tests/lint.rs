@@ -83,6 +83,9 @@ const FINDS: &[(&str, Severity, &str)] = &[
     ),
     ("ComparisonPrecedence", Warning, "return function(x) return not x == 1 end"),
     ("MisleadingAndOr", Warning, "return function(x) return x and false or 1 end"),
+    ("MisleadingAndOr", Warning, "return function(stop) return (stop + 1) or 1 end"),
+    ("MisleadingAndOr", Warning, "return function(list) return #list or 0 end"),
+    ("MisleadingAndOr", Warning, "return function(name) return 'Hello ' .. name or 'you' end"),
     ("DuplicateCondition", Warning, "return function(x) if x == 1 then print(1) elseif x == 1 then print(2) end end"),
     ("DuplicateFunction", Warning, "local M = {} function M.a() end function M.a() end return M"),
     ("DuplicateLocal", Warning, "local a, a = 1, 2 print(a)"),
@@ -201,6 +204,8 @@ const CLEAN: &[&str] = &[
     "return function(x) return x ~= x end",
     "return function(x) return not (x == 1), x and x.y or nil end",
     "return function(x) if x == 'a' or x == 'b' then return 1 end return 2 end",
+    // Each of these can be nil or false.
+    "return function(x, y) return x and #x or 0, tonumber(x) or 0, (x or 1) + 1, x:match('a') or y, -(x or 1) end",
     "for i = 10, 1, -1 do print(i) end",
     "return function(t) for i = #t, 1, -1 do print(i) end end",
     "local M = {}\nfunction M:go() return self end\nfunction M.new(class) return class end\nM:go()\nM.go(M)\nM:new()\nreturn M",

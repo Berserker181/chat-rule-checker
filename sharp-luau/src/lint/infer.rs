@@ -65,6 +65,12 @@ pub(super) fn path(linter: &Linter, expr: &Expr) -> Option<String> {
     }
 }
 
+/// The name of something that can be missing.
+fn name_of(linter: &Linter, expr: &Expr) -> Option<String> {
+    let expr = expr.ungrouped();
+    matches!(expr.kind, ExprKind::Local(_) | ExprKind::Field(..)).then(|| path(linter, expr)).flatten()
+}
+
 /// Whether two expressions always have the same value and no side effects.
 pub(super) fn same(a: &Expr, b: &Expr) -> bool {
     match (&a.ungrouped().kind, &b.ungrouped().kind) {
@@ -580,7 +586,11 @@ impl Linter<'_> {
     }
 
     fn look_at_operands(&mut self, op: BinOp, a: &Expr, b: &Expr, span: Span) {
-        let types = [self.infer_used(a), self.infer_used(b)];
+        // Comparing does not fail, and a class that Roblox made later can have a property with that name.
+        let types = match op {
+            BinOp::Eq | BinOp::Ne => [self.infer(a), self.infer(b)],
+            _ => [self.infer_used(a), self.infer_used(b)],
+        };
         let sides = [(types[0], a), (types[1], b)];
         let can_be_meant = |ty: Type, side: &Expr, other: &Expr| {
             let is_given = matches!(ty, Type::Function | Type::Table)
@@ -656,6 +666,9 @@ impl Linter<'_> {
                 if same(a, b) {
                     self.warn("DuplicateCondition", b.span, "This repeats the condition on its left");
                 }
+                if op == BinOp::Or {
+                    self.unused_default(a, b);
+                }
                 if let (BinOp::Or, ExprKind::Binary(BinOp::And, _, middle)) = (op, &a.ungrouped().kind) {
                     if truth(middle) == Some(false) {
                         let message =
@@ -666,6 +679,28 @@ impl Linter<'_> {
                 }
             }
         }
+    }
+
+    /// "(stop + 1) or 1": a calculation gives a value or stops with an error, but never nil.
+    fn unused_default(&mut self, made: &Expr, default: &Expr) {
+        let (what, missing) = match &made.ungrouped().kind {
+            ExprKind::Binary(BinOp::Concat, a, b) => ("A joined text", [Some(a), Some(b)]),
+            ExprKind::Binary(op, a, b) if op.calculates() => ("A calculation", [Some(a), Some(b)]),
+            ExprKind::Unary(UnOp::Len, inner) => ("A length", [Some(inner), None]),
+            ExprKind::Unary(UnOp::Neg, inner) => ("A calculation", [Some(inner), None]),
+            _ => return,
+        };
+        // What stands there as a name can be missing. "f(x) + 1 or 0" says less.
+        let name = missing.into_iter().flatten().find_map(|side| name_of(self, side));
+        let hint = match name {
+            Some(name) => format!(". If '{name}' is nil, this line stops before; write ({name} or ...) instead"),
+            None => String::new(),
+        };
+        self.warn(
+            "MisleadingAndOr",
+            default.span,
+            format!("{what} is never nil or false, so the value after 'or' is never used{hint}"),
+        );
     }
 
     fn equality(&mut self, op: BinOp, a: &Expr, b: &Expr, types: [Type; 2], span: Span) {

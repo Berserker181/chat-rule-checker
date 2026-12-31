@@ -280,6 +280,14 @@ pub enum BinOp {
     Or,
 }
 
+impl BinOp {
+    /// "+", "-" and the like, which give a number, or whatever a metatable says.
+    pub fn calculates(self) -> bool {
+        use BinOp::*;
+        matches!(self, Add | Sub | Mul | Div | FloorDiv | Mod | Pow)
+    }
+}
+
 impl Expr {
     pub fn is_multi(&self) -> bool {
         matches!(self.kind, ExprKind::Call(_) | ExprKind::Vararg)

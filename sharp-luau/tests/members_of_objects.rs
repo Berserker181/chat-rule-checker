@@ -122,20 +122,22 @@ fn a_child_is_no_function() {
     );
     is_right("for _, module in pairs(script.Parts:GetChildren()) do\n\trequire(module)(script)\nend");
     is_wrong(
-        "local time = script.Parent.Time\nprint(time * 2)",
+        "local time = script.Parent.Minutes\nprint(time * 2)",
         2,
         "This is an Instance, and calculating with it fails",
     );
     is_wrong(
-        "print(\"Left: \" .. script.Parent.Time)",
+        "print(\"Left: \" .. script.Parent.Minutes)",
         1,
         "Joining an Instance to text fails; use tostring() or a `text {value}` string",
     );
-    is_right("print(script.Parent.Time.Value * 2, script.Parent.Position + Vector3.one, workspace.Gravity * 2)");
+    is_right("print(script.Parent.Minutes.Value * 2, script.Parent.Position + Vector3.one, workspace.Gravity * 2)");
+    // The object can be of a class with this property that Roblox made later.
+    is_right("print(script.Parent.IsDirty == true)");
     // Somebody else can have made this list.
     is_right("return function(parts)\n\tfor _, start in pairs(parts:GetChildren()) do\n\t\tstart(parts)\n\tend\nend");
     // This only looks like an object of Roblox.
-    is_right("return function(door)\n\tif door:IsA(\"Model\") then\n\t\tdoor.__open()\n\tend\nend");
+    is_right("workspace.Door.__open()");
     is_right("return function(door: Model)\n\tdoor.Open()\nend");
 }
 
