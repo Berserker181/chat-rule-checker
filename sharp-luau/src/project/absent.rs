@@ -464,7 +464,7 @@ impl Finder<'_> {
                     let right = [vec!["Parent"; ups], names[3..].to_vec()].concat();
                     (3, right, "only leads to the package and has nothing in it")
                 }
-                [_, home, name] if is_for_packages(home) && list.file_with(name) == Some("wally.toml") => {
+                [_, home, name] if is_for_packages(home) && list.needs(name) == Some("wally.toml") => {
                     (3, [vec!["Parent"; ups + 1], vec![name]].concat(), "is only there if the game asks for it itself")
                 }
                 _ => return None,
@@ -530,8 +530,7 @@ impl Finder<'_> {
         let (nodes, place) = (self.nodes, &self.nodes.all[at]);
         let name = &*path.steps[step].name;
         let begin = format!("{} has no \"{name}\".", nodes.shown(at));
-        let listed = list.as_ref().and_then(|list| list.file_with(name));
-        let is_listed = listed.is_some();
+        let is_listed = list.as_ref().is_some_and(|list| list.has(name));
         // Rojo makes a script with nothing in it from a single file.
         let is_file = || self.is_of_rojo && place.thing.is_whole && place.thing.folder.is_none() && is_script(place);
         if self.has_more(at) && !(is_file() && is_listed) {
@@ -561,7 +560,8 @@ impl Finder<'_> {
         let last = &*path.steps.last()?.name;
         let is_module = |number: &usize| *number != own && nodes.all[*number].thing.class == "ModuleScript";
         let others: Vec<usize> = self.things.get(last).into_iter().flatten().copied().filter(is_module).collect();
-        if let Some(file) = listed.filter(|_| is_last && others.is_empty() && !nodes.is_part) {
+        let needed = list.as_ref().and_then(|list| list.needs(name));
+        if let Some(file) = needed.filter(|_| is_last && others.is_empty() && !nodes.is_part) {
             let homes = self.homes_of_packages(list.as_deref()?)?;
             return Some(format!("{begin} It is a package from \"{file}\", and those are {homes}."));
         }

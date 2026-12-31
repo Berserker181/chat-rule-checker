@@ -642,6 +642,11 @@ fn a_package_is_somewhere_else_in_a_game() {
         needs[0].1
     );
     assert_eq!(package("needs-asks", &list, &[("src/Till.luau", asks.as_str())]), [""; 0]);
+    // Only the project itself gets what it is tried with.
+    let dev = list.replace("[dependencies]\nSignal", "[dev-dependencies]\nSignal");
+    assert_eq!(package("needs-dev", &dev, &needs), [""; 0]);
+    let beside = [("src/Till.luau", "return require(script.Parent.Signal).new()")];
+    assert_eq!(package("beside-dev", &dev, &beside), [""; 0]);
     let private = list.replace("[package]", "[package]\nprivate = true");
     assert_eq!(package("own-private", &private, &till), [""; 0]);
     assert_eq!(package("own-nameless", "[dependencies]\n", &till), [""; 0]);
