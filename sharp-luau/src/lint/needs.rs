@@ -383,6 +383,15 @@ impl<'a> Linter<'a> {
         })
     }
 
+    /// "self.Jump:Fire()" where "Jump" is a function of the class, and not the event.
+    fn asks_function(&self, call: &Call) -> Option<(Span, String)> {
+        let ((method, _), ExprKind::Field(_, name, _)) = (call.method.as_ref()?, &call.func.kind) else { return None };
+        let function = self.named_function(&call.func)?;
+        let line = self.lines.line(function.span.start);
+        let message = format!("'{name}' is the function from line {line}, so getting '{method}' from it fails");
+        Some((call.func.span, message))
+    }
+
     /// How to hand over a method together with its object.
     fn with_object(&self, function: &Expr) -> String {
         let ExprKind::Field(object, name, _) = &function.ungrouped().kind else { return String::new() };
@@ -590,6 +599,7 @@ impl<'a> Linter<'a> {
             if let Some(later) = self.later(call) {
                 problems.extend(self.lost_object(&later).or_else(|| self.handed_over(&later, &mut look)));
             }
+            problems.extend(self.asks_function(call));
             problems.extend(self.too_few_to_format(call));
             let Some((callee, skip)) = self.callee(call) else {
                 self.elsewhere(call, span, &mut problems, &mut needed);

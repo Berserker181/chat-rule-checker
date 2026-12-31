@@ -100,3 +100,15 @@ fn a_web_request_without_an_address() {
     // Programs that aren't Roblox have their own words for it.
     is_right("local http = require(\"./http\")\nreturn http:RequestAsync({ url = \"https://example.com\" })");
 }
+
+#[test]
+fn a_function_with_the_name_of_the_one_that_it_calls() {
+    let wrong = |source: &str| assert_eq!(errors(source), [(2, "InfiniteLoop")], "{source}");
+    wrong("local function print(...)\n\tprint(\"[Shop]\", ...)\nend\nreturn print");
+    wrong("local function warn(id, ...)\n\twarn(string.format(id, ...))\nend\nreturn warn");
+    // Not every call comes there.
+    is_right("local function show(text, ...)\n\tif text then show(...) end\nend\nreturn show");
+    is_right("local function show(text, ...)\n\treturn text and show(...)\nend\nreturn show");
+    is_right("local function show(depth)\n\tassert(depth < 5, \"too deep\")\n\tshow(depth + 1)\nend\nreturn show");
+    is_right("local old = print\nlocal function print(...)\n\told(\"[Shop]\", ...)\nend\nreturn print");
+}

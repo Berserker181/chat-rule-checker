@@ -99,3 +99,11 @@ fn a_function_in_pcall_without_its_object() {
     is_right(&get("store.GetAsync, store, \"key\""));
     is_right(&get("function() return store:GetAsync(\"key\") end"));
 }
+
+#[test]
+fn a_function_with_the_name_of_an_event() {
+    let jump = "function Cart:jump()\n\tself.jump:Fire()\nend";
+    is_wrong(&cart(jump), 7, "'jump' is the function from line 6");
+    is_right(&cart(&format!("{jump}\nfunction Cart:start(event)\n\tself.jump = event\nend")));
+    is_right(&cart(&jump.replace("self.jump:", "self.jumped:")));
+}

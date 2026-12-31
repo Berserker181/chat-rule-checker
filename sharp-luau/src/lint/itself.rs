@@ -67,6 +67,8 @@ struct Look<'l, 'a> {
     loops: RefCell<Vec<LocalId>>,
     /// All that was asked since the first of these loops is what kind of thing their variables are.
     asks_kinds: Cell<bool>,
+    /// Something was asked that can be different the next time, such as how deep it is.
+    has_asked: Cell<bool>,
     /// How often something new was met.
     news: Cell<u32>,
     /// The calls, and whether only the kinds of things were asked in the loops around them.
@@ -174,6 +176,7 @@ impl<'l, 'a> Look<'l, 'a> {
             is_itself,
             loops: RefCell::default(),
             asks_kinds: Cell::new(true),
+            has_asked: Cell::new(false),
             news: Cell::new(0),
             found: RefCell::default(),
         }
@@ -236,6 +239,7 @@ impl<'l, 'a> Look<'l, 'a> {
                         Way::Same => {}
                         other => return other,
                     }
+                    self.has_asked.set(true);
                     self.asks_kinds.set(self.asks_kinds.get() && self.is_about_kind(cond));
                     ways.push(self.block(block));
                 }
@@ -276,6 +280,7 @@ impl<'l, 'a> Look<'l, 'a> {
     /// thing that is.
     fn repeated(&self, body: &'l Block, goes_through_given: bool) -> Way {
         let (news, count) = (self.news.get(), self.found.borrow().len());
+        self.has_asked.set(true);
         self.block(body);
         if self.news.get() == news {
             return Way::Same;
@@ -306,6 +311,7 @@ impl<'l, 'a> Look<'l, 'a> {
             way = match part {
                 Part::Expr(inner) => self.value(inner),
                 Part::Maybe(inner) => {
+                    self.has_asked.set(true);
                     let asked = self.asks_kinds.replace(false);
                     let way = self.value(inner);
                     self.asks_kinds.set(asked);
@@ -324,7 +330,8 @@ impl<'l, 'a> Look<'l, 'a> {
 
     fn call(&self, call: &'l Call, span: Span) -> Way {
         if (self.is_itself)(call) {
-            if !self.comes_again(call) {
+            // Whatever it gets, every call comes here.
+            if self.has_asked.get() && !self.comes_again(call) {
                 return self.new_way();
             }
             let first = self.func.body.stats.first();
@@ -341,8 +348,12 @@ impl<'l, 'a> Look<'l, 'a> {
             (None, ExprKind::Global(name)) if self.lint.assigned.contains(name) => false,
             (None, ExprKind::Global(name)) => match &**name {
                 "error" => return Way::Over,
-                "assert" | "type" | "typeof" | "tostring" | "tonumber" | "rawequal" | "rawget" | "rawlen"
-                | "select" | "next" | "pairs" | "ipairs" | "unpack" => true,
+                "assert" => {
+                    self.has_asked.set(true);
+                    true
+                }
+                "type" | "typeof" | "tostring" | "tonumber" | "rawequal" | "rawget" | "rawlen" | "select" | "next"
+                | "pairs" | "ipairs" | "unpack" => true,
                 _ => false,
             },
             (None, ExprKind::Field(library, name, _)) => {
