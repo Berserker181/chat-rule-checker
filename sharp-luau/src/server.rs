@@ -554,10 +554,20 @@ fn check_game(
     check.findings.clear();
     check.known.clear();
     check.is_checked = false;
-    let done = check.session.check(scripts.items.clone(), numbers, budget.clone()).or_else(stopped)?;
+    let mut done = check.session.check(scripts.items.clone(), numbers, budget.clone()).or_else(stopped)?;
     if let (Some(outline), Some(uses)) = (outline, &budget.uses) {
         let uses = std::mem::take(&mut *uses.lock().unwrap_or_else(PoisonError::into_inner));
-        items.extend(outline.find(uses, |number| scripts.source(number)).iter().filter_map(item));
+        let absent = outline.find(uses, |number| scripts.source(number));
+        // Who knows what is in the project has better words for the same mistake.
+        let number = |one: &Json, name| one.get(name).and_then(Json::index);
+        let fails = |one: &&Json| one.get("rule").and_then(Json::text) == Some("failing-line");
+        let told: HashSet<_> =
+            absent.iter().filter(fails).map(|one| (number(one, "script"), number(one, "line"))).collect();
+        done.findings.retain(|one| {
+            let at = (Some(one.place.script), Some(one.place.line as usize));
+            one.rule.name != "failing-line" || !told.contains(&at)
+        });
+        items.extend(absent.iter().filter_map(item));
     }
     if timings::is_on() {
         tell(&timings::take());

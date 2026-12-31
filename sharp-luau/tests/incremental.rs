@@ -765,7 +765,8 @@ fn each_kind_of_fact_is_noticed() {
 fn an_object_is_known_by_the_name_of_its_module() {
     let show = "local Pet = {}\nfunction Pet:rename(words)\n\tworkspace.Sign.Label.Text = words\nend\nreturn Pet";
     let print = "local Dog = {}\nfunction Dog:rename(words)\n\tprint(words)\nend\nreturn Dog";
-    let first = "script.Say.OnServerEvent:Connect(function(player, words)\n\tlocal pet = workspace.Pet\n\tpet:rename(words)\nend)";
+    let first =
+        "script.Say.OnServerEvent:Connect(function(player, words)\n\tlocal pet = _G.pet\n\tpet:rename(words)\nend)";
     let mut game = Followed::new(&[("First", first), ("Cat", show), ("Dog", print), ("Bird", print), ("Other", OTHER)]);
     assert_eq!(rules(&game.compare("called Cat")), []);
     for (name, wanted) in [("Pet", 1), ("Cat", 0), ("PET", 1)] {

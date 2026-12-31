@@ -267,6 +267,11 @@ fn a_module_that_was_never_required() {
     assert_eq!(required("value", &format!("{SHARED}print(Shared.Shop.open)"), &[]), [wanted]);
     let named = "local Shop = game.ReplicatedStorage.Shared.Shop\nShop.open(1)";
     assert_eq!(required("named", named, &[]), [wanted]);
+    // Whoever looks at the script alone knows as well that this fails, but not why. It is said once.
+    let project = PROJECT.replace(r#""Shared": {"#, r#""Till": {"$path": "shared/Shop.luau"}, "Shared": {"#);
+    let there = [("default.project.json", &*project)];
+    let till = "failing-line Main:1 \"open\" is in what the module ReplicatedStorage.Till gives, not in the module itself. First load it with \"require\".";
+    assert_eq!(required("alone", "game.ReplicatedStorage.Till:open(1)", &there), [till]);
     // It can be a thing in the module that this program can't read, or that git leaves out.
     let model = [("shared/Bag/init.luau", SHOP), ("shared/Bag/open.rbxm", "")];
     let script = format!("{SHARED}print(Shared.Bag.open.Value)");
