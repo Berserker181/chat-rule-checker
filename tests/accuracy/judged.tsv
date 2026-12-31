@@ -755,6 +755,7 @@ vesteria	failing-line	src.StarterPlayer.StarterPlayerScripts.contents.coreRender
 vesteria	failing-line	src.StarterPlayer.StarterPlayerScripts.contents.coreRenderServices.staff_manager:63
 vesteria	failing-line	src.StarterPlayer.StarterPlayerScripts.contents.coreRenderServices.staff_manager:64
 vesteria	failing-line	src.StarterPlayer.StarterPlayerScripts.contents.entityRenderer:955
+vesteria	failing-line	src.StarterGui.party:384
 vesteria	hidden-code	src.ReplicatedStorage.modules.configuration:69
 vesteria	invoke-client	src.ReplicatedStorage.modules.network:51
 vesteria	invoke-client	src.ReplicatedStorage.modules.network:61
