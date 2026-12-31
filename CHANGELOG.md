@@ -93,6 +93,8 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Fewer wrong "February 2027" warnings:** the checker follows where a body comes from. The figures of the game itself, copies of things in its storage, and what has a tag of its own are no longer taken for avatars, and neither is the part for R6 behind `else`. Scripts that do something else if there is no Motor6D, or that set the `Transform` of either kind of joint, are left alone too.
 - **Fewer wrong "Uses an old chat feature" warnings:** a call that only runs in games with the old chat, also after an early `return` for the new one, or only if the new chat couldn't show the message.
 - **Fewer wrong warnings about saving:** a failed load wipes nothing if the script only saves with `UpdateAsync` and goes on from what is there, and progress that is saved with every change needs no `BindToClose`.
+- **Better advice:** a name whose declaration comes later in the same block is told so, even if another function has one with that name. The checker no longer proposes the script itself as the thing that it looks for, or a function such as `vector.angle` for `angle:map()`, and says "needs a module" where it said "needs a number".
+- **Corrected:** `service.threadTask(function() remote:InvokeClient(player) end)` runs in a thread of its own, so nothing waits for the player.
 
 ## 2.3.0 (December 2026)
 

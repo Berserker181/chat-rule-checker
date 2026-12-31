@@ -553,7 +553,11 @@ impl Finder<'_> {
         let beside: Vec<_> = place.children.iter().copied().filter(fits).collect();
         let is_slip = |near: &&str| is_slip(name, near, || nodes.named(at, near).any(|one| loaded.contains(&one)));
         let names = || beside.iter().map(|number| &*nodes.all[*number].thing.name);
-        let meant = |near: &str| Some(format!("{begin} Did you mean \"{near}\"?"));
+        // A module that is called almost like the script itself isn't there, but nobody means the script by that.
+        let is_itself = |near: &str| at == nodes.all[own].parent.unwrap_or(own) && *nodes.all[own].thing.name == *near;
+        let meant = |near: &str| {
+            Some(if is_itself(near) { begin.clone() } else { format!("{begin} Did you mean \"{near}\"?") })
+        };
         if let Some(near) = closest(name, names()).filter(is_slip) {
             return meant(near);
         }
@@ -578,7 +582,7 @@ impl Finder<'_> {
             return None;
         }
         let Some(first) = others.first() else {
-            let likely = names().filter(is_slip).filter(|other| is_part(name, other));
+            let likely = names().filter(is_slip).filter(|other| is_part(name, other) && !is_itself(other));
             return meant(likely.min_by_key(|other| other.len().abs_diff(name.len()))?);
         };
         let home = nodes.shown(nodes.all[*first].parent?);
@@ -687,7 +691,8 @@ impl Finder<'_> {
         let place = &nodes.all[at];
         let (name, rest) = (&*path.steps[step].name, &path.steps[step + 1..]);
         let begin = format!("{} has no \"{name}\".", nodes.shown(at));
-        let beside = place.children.iter().filter(|number| nodes.leads_on(**number, rest));
+        // Nobody means the script itself.
+        let beside = place.children.iter().filter(|number| **number != own && nodes.leads_on(**number, rest));
         let beside = beside.map(|number| &*nodes.all[*number].thing.name);
         let beside: Vec<&str> = beside.chain(place.thing.unread.iter().map(|name| &**name)).collect();
         let is_used = |near: &str| found.paths.iter().any(|path| path.steps.iter().any(|step| &*step.name == near));

@@ -550,6 +550,19 @@ impl Block {
         self.walk(&mut |_| {}, visit);
     }
 
+    /// This block and those in it around a place in the text, from the outer one to the inner one.
+    pub fn around(&self, place: u32) -> Vec<&Block> {
+        let mut found = vec![self];
+        let mut next = Some(self);
+        while let Some(block) = next.take() {
+            if let Some(stat) = block.stats.iter().find(|stat| stat.span.start <= place && place < stat.span.end) {
+                stat.parts(&mut |part| next = next.or_else(|| part.block_at(place)));
+            }
+            found.extend(next);
+        }
+        found
+    }
+
     /// Visits every statement and every expression, each one before what is inside it.
     pub fn walk<'t>(&'t self, on_stat: &mut dyn FnMut(&'t Stat), on_expr: &mut dyn FnMut(&'t Expr)) {
         for stat in &self.stats {
@@ -560,6 +573,24 @@ impl Block {
 }
 
 impl<'t> Part<'t> {
+    /// The outermost block in it around a place in the text.
+    fn block_at(self, place: u32) -> Option<&'t Block> {
+        let mut found = None;
+        match self {
+            Part::Expr(expr) | Part::Maybe(expr) | Part::Target(expr)
+                if expr.span.start <= place && place < expr.span.end =>
+            {
+                expr.parts(&mut |part| found = found.or_else(|| part.block_at(place)));
+            }
+            Part::Block(block) | Part::Function(Function { body: block, .. }) => {
+                let is_in = |stat: &&Stat| stat.span.start <= place && place < stat.span.end;
+                found = block.stats.iter().find(is_in).map(|_| block);
+            }
+            _ => {}
+        }
+        found
+    }
+
     fn each_stat(self, visit: &mut dyn FnMut(&'t Stat)) {
         match self {
             Part::Expr(expr) | Part::Maybe(expr) => expr.parts(&mut |part| part.each_stat(visit)),

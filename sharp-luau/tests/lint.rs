@@ -554,3 +554,32 @@ fn every_library_with_the_name_is_proposed() {
     );
     assert_eq!(told("print(lshift(1, 2))"), "'lshift' does not exist here: did you mean 'bit32.lshift'?");
 }
+
+/// Which declaration the message names, and what may be meant.
+#[test]
+fn a_name_that_is_declared_elsewhere() {
+    let told = |source: &str| check(source.as_bytes())[0].message.clone();
+    let later = "local function first()\n\tlocal render = 1\n\tprint(render)\nend\nreturn function()\n\
+        \tlocal clear = function()\n\t\trender()\n\tend\n\tlocal function render()\n\t\tprint(first)\n\tend\n\
+        \tclear()\n\trender()\nend";
+    assert_eq!(
+        told(later),
+        "'render' does not exist here: its declaration on line 9 comes later; move that above this line"
+    );
+    // The later one is in another part of the same "if".
+    let beside = "return function(is)\n\tif is == 1 then\n\t\tlocal size = 1\n\t\tprint(size)\n\
+        \telseif is == 2 then\n\t\tprint(size + 1)\n\telse\n\t\tlocal size = 2\n\t\tprint(size)\n\tend\nend";
+    assert_eq!(told(beside), "'size' does not exist here: the one declared on line 3 only exists inside its own block");
+    // vector.angle is a function, and this is something with a method.
+    assert_eq!(told("print(angle:map(print))"), "'angle' does not exist here: nothing in this script sets it");
+    assert_eq!(told("print(angle(1, 2))"), "'angle' does not exist here: did you mean 'vector.angle'?");
+}
+
+#[test]
+fn a_function_that_loads_a_module_needs_one() {
+    let source = "local Loader = {}\nfunction Loader:wrap(module)\n\treturn { require(module) }\nend\n\
+        function Loader:open(module)\n\tif type(module) == \"table\" then\n\t\treturn Loader:wrap(module)\n\tend\n\
+        \treturn nil\nend\nreturn Loader";
+    let told: Vec<String> = check(source.as_bytes()).into_iter().map(|one| one.message).collect();
+    assert_eq!(told, ["'wrap' needs a module as its 'module' because of line 3, but gets a table"]);
+}

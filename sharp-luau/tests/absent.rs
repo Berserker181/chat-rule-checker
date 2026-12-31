@@ -95,6 +95,17 @@ fn a_module_that_is_called_almost_the_same() {
 }
 
 #[test]
+fn nobody_means_the_script_itself() {
+    let own = [("shared/Avatar.luau", "local fixture = require(script.Parent.avatar)\n\nreturn { fixture }\n")];
+    let found = required("itself", &format!("{SHARED}require(Shared.Shop).open(1)"), &own);
+    assert_eq!(found, ["failing-line Avatar:1 ReplicatedStorage.Shared has no \"avatar\"."]);
+    // Its name only has the word in it, so nothing says what this is.
+    let own =
+        [("shared/GateVisuals.luau", "local visuals = script.Parent.Visuals\n\nreturn { visuals:GetChildren() }\n")];
+    assert_eq!(required("word-itself", &format!("{SHARED}require(Shared.Shop).open(1)"), &own), [""; 0]);
+}
+
+#[test]
 fn a_module_that_is_somewhere_else() {
     let moved = "failing-line Main:2 ReplicatedStorage.Shared has no \"Sword\". There is one in ReplicatedStorage.Shared.Items.";
     assert_eq!(required("moved", &format!("{SHARED}require(Shared.Sword).open(1)"), &[]), [moved]);

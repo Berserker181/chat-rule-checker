@@ -160,6 +160,7 @@ pub(crate) fn wanted(kinds: Kinds) -> &'static str {
         COUNTED => "a value that isn't nil",
         FIELDS => "something with members",
         some if some == TABLE | OTHER => "a table or an object",
+        some if some == OTHER | TEXT | NUMBER => "a module",
         some if some & NUMBER != 0 => "a number",
         TABLE => "a table",
         FUNCTION | CALLED => "a function",

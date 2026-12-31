@@ -1577,6 +1577,28 @@ impl<'a> Linter<'a> {
             let above = locals.partition_point(|local| local.span.start <= global.span.start);
             locals[above.saturating_sub(1)]
         });
+        // One in the same block that only comes later says more than one that ended before.
+        let later = || {
+            let blocks = self.ast.main.body.around(global.span.start);
+            blocks.into_iter().rev().find_map(|block| {
+                block.stats.iter().filter(|stat| stat.span.start > global.span.start).find_map(|stat| {
+                    match &stat.kind {
+                        StatKind::Local { vars, .. } => {
+                            vars.iter().map(|var| &self.ast.locals[*var]).find(|local| *local.name == *name)
+                        }
+                        StatKind::LocalFunction { var, .. } => {
+                            Some(&self.ast.locals[*var]).filter(|local| *local.name == *name)
+                        }
+                        _ => None,
+                    }
+                })
+            })
+        };
+        let is_other = |local: &&'a Local| {
+            local.span.start < global.span.start
+                && seen.makes.get(&local.span.start).is_none_or(|stat| global.span.end > stat.end)
+        };
+        let local = if local.is_some_and(|local| is_other(&local)) { later().or(local) } else { local };
         match local {
             Some(local) => {
                 let line = self.lines.line(local.span.start);
@@ -1597,7 +1619,7 @@ impl<'a> Linter<'a> {
             None => match seen.explanations.get(name) {
                 Some(explanation) => explanation.clone(),
                 None => {
-                    let explanation = self.explain(name, seen.locals.keys().copied());
+                    let explanation = self.explain(global, seen.locals.keys().copied());
                     seen.explanations.insert(name.to_owned(), explanation.clone());
                     explanation
                 }
@@ -1606,7 +1628,10 @@ impl<'a> Linter<'a> {
     }
 
     /// What somebody who wrote a name that nothing declares may have meant.
-    fn explain<'n>(&'n self, name: &str, locals: impl Iterator<Item = &'n str>) -> String {
+    fn explain<'n>(&'n self, global: &GlobalUse, locals: impl Iterator<Item = &'n str>) -> String {
+        let name = &*global.name;
+        // The functions of the libraries have no methods: angle:map(turn)
+        let has_method = self.source[global.span.end as usize..].trim_ascii_start().starts_with(b":");
         let known = self.api.globals.iter().filter(|(_, old)| old.is_none()).map(|(name, _)| *name);
         match closest(name, locals.chain(known).chain(self.assigned.iter().map(|name| &**name))) {
             Some(hint) => format!("did you mean '{hint}'?"),
@@ -1616,7 +1641,10 @@ impl<'a> Linter<'a> {
             }
             None => {
                 let libraries = self.api.libraries.iter().filter(|(library, members)| {
-                    !self.api.types.contains_key(*library) && members.contains_key(name) && name.len() > 2
+                    !self.api.types.contains_key(*library)
+                        && members.contains_key(name)
+                        && name.len() > 2
+                        && !has_method
                 });
                 // Several can have the name, and they are in no order.
                 let mut fitting: Vec<_> = libraries.map(|(library, _)| format!("'{library}.{name}'")).collect();
