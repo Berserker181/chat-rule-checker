@@ -170,6 +170,73 @@ fn looks_past_a_loop_that_never_ends() {
     assert!(found.iter().all(|one| one.severity == Warning), "{found:#?}");
 }
 
+/// Fields of a class that nothing sets, while the class has one with nearly the same name.
+#[test]
+fn a_field_under_a_wrong_name() {
+    let told = |source: &str| -> Vec<String> {
+        let found = check(source.as_bytes()).into_iter().filter(|one| one.rule == "MisspelledField");
+        found.map(|one| one.message).collect()
+    };
+    let start = "local Door = {}\nDoor.__index = Door\n";
+    let new =
+        "function Door.new(part)\n\tlocal self = setmetatable({}, Door)\n\tself.part = part\n\tself._routes = {}\n\t\
+               self.config = part.Name\n\treturn self\nend\n";
+    let says = |code: &str, name: &str, meant: &str| {
+        let source = format!("{start}{new}{code}\nreturn Door");
+        let found = told(&source);
+        let words = [format!("'{name}'"), format!("did you mean '{meant}'?")];
+        assert!(found.len() == 1 && words.iter().all(|word| found[0].contains(word)), "{source}: {found:#?}");
+    };
+    // Another underscore, another capital, two swapped letters, one too many.
+    says("function Door:add(route)\n\ttable.insert(self.__routes, route)\nend", "__routes", "_routes");
+    says("function Door:add(route)\n\ttable.insert(self.routes, route)\nend", "routes", "_routes");
+    says("function Door:name()\n\treturn self.Part.Name\nend", "Part", "part");
+    says("function Door:name()\n\treturn self.confgi .. 'x'\nend", "confgi", "config");
+    says("function Door:name()\n\treturn self.configg\nend", "configg", "config");
+    // The function of an object, of the class, and one that is handed over.
+    says("function Door:open()\nend\nfunction Door:use()\n\tself:Open()\nend", "Open", "open");
+    says("function Door.parseText()\nend\nDoor.all = { Door.new(Door.praseText()) }", "praseText", "parseText");
+    says(
+        "function Door:register(x)\n\tprint(self, x)\nend\nfunction Door:use()\n\tpcall(self.regsiter, self, 1)\nend",
+        "regsiter",
+        "register",
+    );
+    // The object comes from a table of its own, and gets its functions there.
+    let own = "function Door.new(part)\n\tlocal self = { _types = part }\n\tsetmetatable(self, Door)\n\t\
+               function self:get()\n\t\treturn self.types\n\tend\n\treturn self\nend\nreturn Door";
+    assert_eq!(told(&format!("{start}{own}")).len(), 1);
+    // Another object of the script has a field of this name.
+    says("function Door:name()\n\treturn self.Part.Name .. workspace.Part.Name\nend", "Part", "part");
+
+    let silent = |source: &str| assert_eq!(told(source), Vec::<String>::new(), "{source}");
+    let clean = |code: &str| silent(&format!("{start}{new}{code}\nreturn Door"));
+    // Another word, not another letter.
+    clean("function Door:sum()\n\tself.tileW = 1\n\tself.d_open = 1\n\treturn self.tileX + self.o_open\nend");
+    clean("function Door:setState(x)\n\tprint(self, x)\nend\nfunction Door:use()\n\treturn self:getState()\nend");
+    // A function is no value, and the other way round.
+    clean("function Door:Debug()\n\tif self.debug then print(1) end\nend");
+    clean("function Door:action(x)\n\tprint(self, x)\nend\nfunction Door:use()\n\treturn #self.actions\nend");
+    // Something else can set it.
+    clean("function Door:fill(all)\n\tfor name, one in all do self[name] = one end\n\treturn self.Part\nend");
+    clean("function Door:name()\n\treturn self.Part\nend\nfunction Door.__index(self, name)\n\treturn name\nend");
+    clean("function Door:name()\n\treturn self.Part\nend\nprint('Part')");
+    clean("function Door:name()\n\treturn self.Part\nend\nreturn function(door) door.Part = 1 end");
+    // The class or its object is built on something that this script doesn't say.
+    let rest = "Door.__index = Door\nfunction Door.new()\n\tlocal self = setmetatable({}, Door)\n\t\
+                self._shown = 1\n\treturn self\nend\nfunction Door:get()\n\treturn self.shown\nend\nreturn Door";
+    for made in ["Base:Extend('Door')", "setmetatable({}, Base)", "setmetatable({}, { __index = Base })", "Base"] {
+        silent(&format!("local Base = require(script.Base)\nlocal Door = {made}\n{rest}"));
+    }
+    assert_eq!(told(&format!("local Door = setmetatable({{}}, {{ __call = print }})\n{rest}")).len(), 1);
+    silent(&format!("local Base = require(script.Base)\nlocal Door = {{}}\nsetmetatable(Door, Base)\n{rest}"));
+    let of_base = rest.replace("setmetatable({}", "setmetatable(Base.new()");
+    silent(&format!("local Base = require(script.Base)\nlocal Door = {{}}\n{of_base}"));
+    // What is built on it can set it as well.
+    silent(&format!("local Door = {{}}\nlocal Gate = setmetatable({{}}, {{ __index = Door }})\nprint(Gate)\n{rest}"));
+    let child = "local Gate = {}\nGate.__index = Door\nprint(Gate)\nreturn Door";
+    silent(&format!("local Door = {{}}\n{}", rest.replace("return Door", child)));
+}
+
 /// Names that a script asks for, although it only has them in another place.
 #[test]
 fn a_name_that_is_asked_for_in_vain() {
