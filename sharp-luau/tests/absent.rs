@@ -365,6 +365,15 @@ fn only_modules_can_be_required() {
     );
     let gone = [("default.project.json", &*project)];
     assert_eq!(required("no-path", "require(game.ReplicatedStorage.Lib).open(1)", &gone), [""; 0]);
+    // Argon begins the names of such files with a dot, and once wrote ".source".
+    for (name, file) in [("dot-src", "shared/Lib/.src.luau"), ("dot-source", "shared/Lib/.source.lua")] {
+        assert_eq!(required(name, &script, &[lib, (file, SHOP)]), [""; 0], "{file}");
+        let called = format!("{SHARED}Shared.Lib.open(1)");
+        assert_eq!(required(name, &called, &[lib, (file, SHOP)]).len(), 1, "{file}");
+    }
+    let class = ("shared/Lib/.data.json", r#"{"className": "Configuration"}"#);
+    let told = "failing-line Main:2 ReplicatedStorage.Shared.Lib is a Configuration. Only a ModuleScript can be required.";
+    assert_eq!(required("dot-data", &script, &[lib, class]), [told]);
     // Some programs write a module with something in it like this.
     let double = [("shared/Sword/Sword.luau", SHOP), ("shared/Sword/Main.luau", "require(script.Parent.Shop).open(1)")];
     assert_eq!(required("double", &format!("{SHARED}require(Shared.Sword).open(1)"), &double), [""; 0]);
