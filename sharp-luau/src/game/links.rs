@@ -1062,6 +1062,10 @@ impl<'a> Checking<'_, 'a> {
             let near = roblox::closest(called, methods.clone()).filter(|meant| is_misspelled(called, meant));
             near.or_else(|| methods.clone().filter(|meant| leaves_out_words(called, meant)).min())
         };
+        // Most are functions of the game itself, and asking for that is much quicker than looking for a near name.
+        if game.is_given(called) {
+            return;
+        }
         let Some(meant) = meant_by(called) else { return };
         // "t:setAttribute(path, true)" next to "t:respawn()" is a function of a library that isn't in the game.
         let mut others = (1..=p.size())
@@ -1071,7 +1075,7 @@ impl<'a> Checking<'_, 'a> {
         let is_near =
             |name: &str| is_of_roblox(name) || roblox::closest(name, names_of_roblox().iter().copied()).is_some();
         let is_of_library = |name: &str| !game.is_given(name) && !is_near(name) && meant_by(name).is_none();
-        if !game.is_given(called) && !others.any(is_of_library) {
+        if !others.any(is_of_library) {
             let why =
                 format!("Nothing has a function called \"{called}\", so this line stops the script with an error.");
             let todo = format!("Did you mean \"{meant}\"?");
@@ -1273,6 +1277,14 @@ impl<'a> Checking<'_, 'a> {
     fn check_own_absent(&mut self, index: At) {
         let (p, game) = (self.p, self.game.expect("only called with a game"));
         let name = p.code(index);
+        let of_class = p.functions.iter().filter(|func| func.owner.is_some() && func.holds(index));
+        let class = of_class.min_by_key(|func| func.last - func.first).and_then(|func| func.owner);
+        let Some(class) = class else { return };
+        let (is_service, makes_object) = self.kind_of_class(class);
+        // Whoever makes the objects decides what is in them.
+        if !is_service && !makes_object || is_service && matches!(name, "Client" | "KnitComm") {
+            return;
+        }
         let is_there = |at: At| {
             if p.value(at) != name || p.kind(at) == Some(Kind::Symbol) {
                 return false;
@@ -1283,29 +1295,17 @@ impl<'a> Checking<'_, 'a> {
         if (1..=p.size()).any(is_there) || game.is_put(name) {
             return;
         }
-        let of_class = p.functions.iter().filter(|func| func.owner.is_some() && func.holds(index));
-        let class = of_class.min_by_key(|func| func.last - func.first).and_then(|func| func.owner);
-        let is_given = p.return_at.is_some_and(|at| class == Some(p.code(at + 1)));
+        let is_given = p.return_at.is_some_and(|at| class == p.code(at + 1));
         // Somebody can build another class on one that a library gives, and call its functions on that.
         let is_closed = || match p.itself().filter(|_| is_given) {
             Some(own) => {
                 // The framework finds its services by itself.
-                (game.is_required(own) || class.is_some_and(|class| is_service(p, class)))
+                (game.is_required(own) || is_service)
                     && game.children(own).next().is_none()
                     && !game.is_patched(own, WHOLE)
             }
             None => true,
         };
-        // Whoever makes the objects decides what is in them.
-        let is_service = class.is_some_and(|class| is_service(p, class));
-        let makes_object = |at: At| {
-            p.code(at) == "setmetatable"
-                && p.arguments(at + 1).get(1).is_some_and(|given| Some(p.single(*given)) == class)
-        };
-        let is_of_framework = is_service && matches!(name, "Client" | "KnitComm");
-        if !is_service && !(1..=p.size()).any(makes_object) || is_of_framework {
-            return;
-        }
         if !self.is_own_object(index) || !is_closed() || !self.is_of_own_class(index) {
             return;
         }
@@ -1315,12 +1315,23 @@ impl<'a> Checking<'_, 'a> {
         }
         let is_call = p.code(index + 1) == "(";
         let (what, rule) = if is_call { ("function ", "missing-function") } else { ("", "failing-line") };
-        let word = class.unwrap_or("this class");
         let why = format!(
-            "This script never gives an object of {word} a {what}\"{name}\", so this line stops the script with an error."
+            "This script never gives an object of {class} a {what}\"{name}\", so this line stops the script with an error."
         );
         let todo = self.near_field(index).map(|meant| format!("Did you mean \"{meant}\"?"));
         self.report(Problem { why: Some(why), todo, ..Problem::new(rule, line) });
+    }
+
+    /// Whether a class of this script is a service of a framework, and whether the script makes objects of it.
+    fn kind_of_class(&self, class: &'a str) -> (bool, bool) {
+        let p = self.p;
+        *self.classes.borrow_mut().entry(class).or_insert_with(|| {
+            let makes_object = |at: At| {
+                p.code(at) == "setmetatable"
+                    && p.arguments(at + 1).get(1).is_some_and(|given| p.single(*given) == class)
+            };
+            (is_service(p, class), (1..=p.size()).any(makes_object))
+        })
     }
 
     /// Does this object come from a call that also says whether there is one, and does somebody ask for that before
@@ -1781,18 +1792,17 @@ impl<'a> Checking<'_, 'a> {
         if p.assigned.get(owner).is_some_and(goes_on) {
             return;
         }
-        let is_changed = (1..=p.size()).any(|at| {
-            p.code(at) == "setmetatable" && p.name(at + 2) == owner
-                || p.code(at) == "function" && p.name(at + 1) == owner && p.is_part(at + 3)
-                || p.code(at) == called && p.is_part(at) && p.code(at + 1) == "="
-        });
-        if is_changed {
-            return;
-        }
+        let is_changed = || {
+            (1..=p.size()).any(|at| {
+                p.code(at) == "setmetatable" && p.name(at + 2) == owner
+                    || p.code(at) == "function" && p.name(at + 1) == owner && p.is_part(at + 3)
+                    || p.code(at) == called && p.is_part(at) && p.code(at + 1) == "="
+            })
+        };
         let word = reached.module.name;
         match class.def(called) {
             None => {
-                if !class.has_field(called) && !class.is_patched(game, called) {
+                if !class.has_field(called) && !class.is_patched(game, called) && !is_changed() {
                     let todo = class
                         .meant(called)
                         .map(|meant| format!("Did you mean \"{meant}\"? If not, add \"{called}\" to {word}."));
@@ -1806,7 +1816,8 @@ impl<'a> Checking<'_, 'a> {
             Some(Def { method: true, params: Some(params) }) if separator == "." => {
                 let given = p.arguments(index + 3);
                 let passes_object = given.first().is_some_and(|first| p.name(first.first) == owner);
-                if !class.has_field(called) && given.len() <= params.len() && !passes_object && !is_rest(p, &given) {
+                let is_wrong = !class.has_field(called) && given.len() <= params.len() && !passes_object;
+                if is_wrong && !is_rest(p, &given) && !is_changed() {
                     self.report(self.wrong_dot(index));
                 }
             }

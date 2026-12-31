@@ -120,6 +120,8 @@ pub struct Checking<'t, 'a> {
     seen: Set<(&'static str, u32)>,
     /// What a call of each function does, for those that a loop asked about.
     pub(super) acts: RefCell<Map<usize, Option<Act>>>,
+    /// What was found out about the classes of this script: see `kind_of_class`.
+    pub(super) classes: RefCell<Map<&'a str, (bool, bool)>>,
     handled: Set<usize>,
     /// What each handler gets: see [`super::typed`]. Those of other scripts go by the place that names them.
     pub(super) rows: Map<(bool, At), Option<Rows>>,
@@ -162,6 +164,7 @@ impl<'w, 'a> Checking<'w, 'a> {
             file,
             game,
             acts: RefCell::default(),
+            classes: RefCell::default(),
             seen: Set::default(),
             handled: Set::default(),
             rows: Map::default(),

@@ -2,8 +2,10 @@
 
 use std::path::PathBuf;
 
+use sharp_luau::project::between::between;
 use sharp_luau::project::check::{check, Wishes};
 use sharp_luau::project::read;
+use sharp_luau::room::Mode;
 
 struct Folder(PathBuf);
 
@@ -97,7 +99,7 @@ fn a_module_that_is_somewhere_else() {
     let moved = "failing-line Main:2 ReplicatedStorage.Shared has no \"Sword\". There is one in ReplicatedStorage.Shared.Items.";
     assert_eq!(required("moved", &format!("{SHARED}require(Shared.Sword).open(1)"), &[]), [moved]);
     // The whole folder has another place now.
-    let folder = "failing-line Main:2 ReplicatedStorage.Shared has no \"Weapons\". There is a \"Sword\" in ReplicatedStorage.Shared.Items.";
+    let folder = "failing-line Main:2 ReplicatedStorage.Shared has no \"Weapons\". \"Sword\" is in ReplicatedStorage.Shared.Items.";
     assert_eq!(required("around", &format!("{SHARED}require(Shared.Weapons.Sword).open(1)"), &[]), [folder]);
     let beside =
         "failing-line Main:1 ServerScriptService.Server has no \"Prices\". There is one in ReplicatedStorage.Shared.";
@@ -166,6 +168,20 @@ fn what_can_be_there_without_being_in_the_files() {
     );
     let all = "for _, tool in script.Parent.Tools:GetChildren() do\n\ttool.Parent = game.ReplicatedStorage.Shared\nend";
     quiet("all", &[("server/All.server.luau", all), ("server/Tools/Sword.luau", SHOP)]);
+}
+
+#[test]
+fn no_script_can_write_a_module() {
+    let script = format!("{SHARED}require(Shared.Sword).open(1)");
+    let with = |name: &str, text: &str| required(name, &script, &[("server/Other.server.luau", text)]);
+    let wanted = "failing-line Main:2 ReplicatedStorage.Shared has no \"Sword\". There is one in \
+                  ReplicatedStorage.Shared.Items.";
+    assert_eq!(with("text", "print('Sword')"), [wanted]);
+    assert_eq!(with("list", "local tools = { 'Sword', Sword = 1 }\nprint(tools)"), [wanted]);
+    // But it can give a copy that name, or find out first whether there is one.
+    let copy = "local copy = script.Parent.Main:Clone()\ncopy.Name = 'Sword'\ncopy.Parent = game.ReplicatedStorage";
+    assert_eq!(with("copy", copy), [""; 0]);
+    assert_eq!(with("asks", "print(script:FindFirstChild('Sword'))"), [""; 0]);
 }
 
 #[test]
@@ -281,4 +297,176 @@ fn a_module_that_was_never_required() {
     // What every object has.
     let own = format!("{SHARED}Shared.Shop:Clone()\nprint(Shared.Shop.Name)\nShared.Shop:SetAttribute('open', 1)");
     assert_eq!(required("own", &own, &[]), [""; 0]);
+}
+
+/// Things that aren't modules, in a folder of which everything is on the disk.
+const ASSETS: [(&str, &str); 5] = [
+    ("shared/Assets/ItemSounds/Fired/Scout.model.json", r#"{"ClassName": "Sound"}"#),
+    ("shared/Assets/ItemSounds/Burn.model.json", r#"{"ClassName": "Sound"}"#),
+    ("shared/Assets/Models/Scout.model.json", r#"{"ClassName": "Model"}"#),
+    ("shared/Assets/Models/Barrel.rbxm", ""),
+    (
+        "shared/Assets/Cooldown.model.json",
+        r#"{"ClassName": "ScreenGui", "Children": [{"Name": "Frame", "ClassName": "Frame"}]}"#,
+    ),
+];
+
+/// A script that wants something from the folder with the assets.
+fn wanted(name: &str, script: &str, more: &[(&str, &str)]) -> Vec<String> {
+    let script = format!("local Assets = game:GetService('ReplicatedStorage').Shared.Assets\n{script}");
+    let all: Vec<_> = ASSETS.iter().chain(more).copied().collect();
+    required(name, &script, &all)
+}
+
+#[test]
+fn a_thing_that_has_another_name() {
+    let begin = "failing-line Main:2 ReplicatedStorage.Shared.Assets has no";
+    for (name, script, told) in [
+        ("thing-near", "print(Assets.Coldown:Clone())", "\"Coldown\". Did you mean \"Cooldown\"?"),
+        ("thing-case", "print(Assets['cooldown'].Frame)", "\"cooldown\". Did you mean \"Cooldown\"?"),
+        ("thing-word", "print(Assets.RoundCooldown:Clone())", "\"RoundCooldown\". Did you mean \"Cooldown\"?"),
+        ("thing-folder", "print(Assets.itemSounds.Burn:Clone())", "\"itemSounds\". Did you mean \"ItemSounds\"?"),
+    ] {
+        assert_eq!(wanted(name, script, &[]), [format!("{begin} {told}")], "{script}");
+    }
+    let model = "failing-line Main:2 ReplicatedStorage.Shared.Assets.Models has no \"Barel\". Did you mean \"Barrel\"?";
+    assert_eq!(wanted("thing-model", "print(Assets.Models.Barel:Clone())", &[]), [model]);
+    let waits = "missing-thing Main:2 ReplicatedStorage.Shared.Assets has no \"Coldown\". Did you mean \"Cooldown\"?";
+    assert_eq!(wanted("thing-waits", "print(Assets:WaitForChild('Coldown'))", &[]), [waits]);
+    // Nothing in it is like that, or the script knows both names.
+    for (name, script) in [
+        ("thing-none", "print(Assets.Banner:Clone())"),
+        ("thing-both", "print(Assets.Coldown, Assets.Cooldown)"),
+        ("thing-inside", "print(Assets.itemSounds.Reload:Clone())"),
+        ("thing-asked", "if Assets:FindFirstChild('Coldown') then print(Assets.Coldown) end"),
+        ("thing-caught", "pcall(function() print(Assets.Coldown.Frame) end)"),
+        ("thing-property", "print(Assets.Cooldown.DisplayOrder, Assets.Name)"),
+    ] {
+        assert_eq!(wanted(name, script, &[]), [""; 0], "{script}");
+    }
+}
+
+#[test]
+fn a_thing_that_is_somewhere_else() {
+    let begin = "failing-line Main:2 ReplicatedStorage.Shared.Assets has no";
+    let sounds = "is in ReplicatedStorage.Shared.Assets.ItemSounds";
+    for (name, script, told) in [
+        ("else-folder", "print(Assets.WeaponNoises.Burn:Clone())", format!("\"WeaponNoises\". \"Burn\" {sounds}.")),
+        // There are two called "Scout", but only one in a "Fired".
+        ("else-deep", "print(Assets.Noises.Fired.Scout:Clone())", format!("\"Noises\". \"Scout\" {sounds}.Fired.")),
+        ("else-value", "print(Assets.WeaponNoises.Burn.Volume)", format!("\"WeaponNoises\". \"Burn\" {sounds}.")),
+        (
+            "else-inside",
+            "print(Assets.Burn:Clone())",
+            "\"Burn\". There is one in ReplicatedStorage.Shared.Assets.ItemSounds.".into(),
+        ),
+        (
+            "else-model",
+            "print(Assets.Barrel:Clone())",
+            "\"Barrel\". There is one in ReplicatedStorage.Shared.Assets.Models.".into(),
+        ),
+    ] {
+        assert_eq!(wanted(name, script, &[]), [format!("{begin} {told}")], "{script}");
+    }
+    // The thing with that name has no such part.
+    assert_eq!(wanted("else-part", "print(Assets.Burn.Visible)", &[]), [""; 0]);
+    // Which of both could be meant?
+    let two = [("client/Kit/Scout.model.json", r#"{"ClassName": "Tool"}"#)];
+    assert_eq!(wanted("else-two", "print(game.ReplicatedStorage.Shared.Scout:Clone())", &two), [""; 0]);
+    // Some script moves it, or puts things there.
+    let mover =
+        [("server/Mover.server.luau", "game.ReplicatedStorage.Shared.Assets.ItemSounds.Burn.Parent = shared.home")];
+    assert_eq!(wanted("else-moved", "print(Assets.Burn:Clone())", &mover), [""; 0]);
+    let filler = [("server/Filler.server.luau", "shared.thing.Parent = game.ReplicatedStorage.Shared.Assets")];
+    assert_eq!(wanted("else-filled", "print(Assets.Burn:Clone())", &filler), [""; 0]);
+    // Another script can still put it where this one waits.
+    let open = [("server/Open.server.luau", "return function(thing, home)\n\tthing.Parent = home\nend")];
+    assert_eq!(wanted("else-waits", "print(Assets:WaitForChild('Burn'))", &open), [""; 0]);
+    assert_eq!(wanted("else-stops", "print(Assets.Burn)", &open).len(), 1);
+}
+
+#[test]
+fn one_parent_too_many_or_too_few() {
+    let bag = |script: &str| {
+        [("shared/Bag/init.luau", script.to_owned().leak() as &str), ("shared/Bag/Parts/Handle.luau", SHOP)]
+    };
+    let hello = "print('hello')";
+    let told =
+        "failing-line Bag:1 ReplicatedStorage.Shared has no \"Parts\". There is one in ReplicatedStorage.Shared.Bag.";
+    assert_eq!(required("up", hello, &bag("return script.Parent.Parts:GetChildren()")), [told]);
+    // Two folders with the same name say nothing about each other. Git doesn't have those that are empty.
+    let shared = format!("{SHARED}print(Shared.Services:GetChildren())");
+    assert_eq!(required("empty-folder", &shared, &[("client/Services/Shop.luau", SHOP)]), [""; 0]);
+}
+
+/// "HatPets.server.luau" is a sample that another script copies to a player's hat.
+#[test]
+fn a_sample_runs_in_another_place() {
+    let sample = "print(script.Parent.Burn.Volume)";
+    let place =
+        "ReplicatedStorage.Shared.Assets has no \"Burn\". There is one in ReplicatedStorage.Shared.Assets.ItemSounds.";
+    let as_module = [("shared/Assets/Hat.luau", &*format!("{sample}\nreturn 1").leak())];
+    assert_eq!(wanted("sample-module", "print('hello')", &as_module), [format!("failing-line Hat:1 {place}")]);
+    assert_eq!(wanted("sample-script", "print('hello')", &[("shared/Assets/Hat.server.luau", sample)]), [""; 0]);
+    let off = [
+        ("server/Hat.server.luau", "print(script.Parent.Sward)"),
+        ("server/Sword.model.json", r#"{"ClassName": "Tool"}"#),
+    ];
+    assert_eq!(wanted("sample-runs", "print('hello')", &off).len(), 1);
+    let project = PROJECT.replace(r#""Map": {"$className": "Folder"}"#, r#""Map": {"$path": "map"}"#);
+    let map = [
+        ("map/Hat.server.luau", "print(script.Parent.Sward)"),
+        ("map/Sword.model.json", r#"{"ClassName": "Tool"}"#),
+        ("default.project.json", &project),
+    ];
+    assert_eq!(wanted("sample-map", "print('hello')", &map).len(), 1);
+    let meta = [off[0], off[1], ("server/Hat.meta.json", r#"{"properties": {"Disabled": true}}"#)];
+    assert_eq!(wanted("sample-off", "print('hello')", &meta), [""; 0]);
+}
+
+/// "Shop.local.luau" is a script for another program, which leaves alone what it doesn't know.
+#[test]
+fn another_program_keeps_what_is_not_in_the_files() {
+    let script = "print(Assets.Coldown:Clone())";
+    assert_eq!(wanted("program", script, &[]).len(), 1);
+    assert_eq!(wanted("other-program", script, &[("client/Shop.local.luau", "print('hello')")]), [""; 0]);
+    let door = ("shared/Door/init.model.json", r#"{ "ClassName": "Part" }"#);
+    assert_eq!(wanted("other-door", script, &[door]), [""; 0]);
+}
+
+/// What `check FOLDER` says about ways if there is no project file, as "file:line message".
+fn in_folder(name: &str, script: &str, more: &[(&str, &str)]) -> Vec<String> {
+    let all = format!("return {{ {} }}", "require(script.Parent.Shop), ".repeat(10));
+    let mut files = vec![("game/Shop.luau", SHOP), ("game/Items/Sword.luau", SHOP), ("game/Items/Bag.luau", script)];
+    files.push(("game/All.luau", &all));
+    files.extend(more);
+    let folder = Folder::new(name, &files);
+    let all = between(&folder.0.join("game"), Mode::default());
+    let is_way = |message: &str| message.contains(" has no \"") || message.contains("ModuleScript");
+    let all = all.into_iter().filter(|one| is_way(&one.message));
+    all.map(|one| format!("{}:{} {}", one.file.rsplit(['/', '\\']).next().unwrap_or(""), one.line, one.message))
+        .collect()
+}
+
+#[test]
+fn a_folder_without_a_project_file() {
+    let near = "Bag.luau:1 Items has no \"Swrod\". Did you mean \"Sword\"?";
+    assert_eq!(in_folder("part-near", "return require(script.Parent.Swrod)", &[]), [near]);
+    let other = "Bag.luau:1 Items has no \"Shop\". There is one in game.";
+    assert_eq!(in_folder("part-other", "return require(script.Parent.Shop)", &[]), [other]);
+    // Nobody knows where the folder is in the game, or what other programs do with an "init.luau".
+    for way in ["game.ReplicatedStorage.Shpo", "script.Parent.Parent.Parent.Shop", "script.Parent.Parent.Items"] {
+        assert_eq!(in_folder("part-open", &format!("return require({way})"), &[]), [""; 0], "{way}");
+    }
+    // Somebody keeps single scripts in the folder, or gives the files other names.
+    let single = [("game/Items/Coat.luau", "return require(script.Parent.sword)")];
+    assert_eq!(in_folder("part-single", "return require(script.Parent.Swrod)", &single), [""; 0]);
+    // An example that is meant for a place with more things in it.
+    let example = "return require(script.Parent.Set.Shop)";
+    assert_eq!(in_folder("part-example", example, &[]), [""; 0]);
+    let init = [("game/Tools/init.luau", "return require(script.Parent.Hammer)"), ("game/Tools/Hammer.luau", SHOP)];
+    assert_eq!(in_folder("part-init", "return 1", &init), [""; 0]);
+    let wrong = [("game/Tools/init.luau", "return require(script.Hamer)"), ("game/Tools/Hammer.luau", SHOP)];
+    let wanted = "init.luau:1 Tools has no \"Hamer\". Did you mean \"Hammer\"?";
+    assert_eq!(in_folder("part-init-near", "return 1", &wrong), [wanted]);
 }

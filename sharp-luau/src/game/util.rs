@@ -202,7 +202,8 @@ fn in_small<R>(name: &str, work: impl FnOnce(&str) -> R) -> R {
 
 pub fn words_of(name: &str) -> Words {
     in_small(name, |lower| {
-        let is_in = |words: &[&str]| words.iter().any(|word| has_word(lower, word));
+        let pairs = pairs_of(lower);
+        let is_in = |words: &[&str]| words.iter().any(|word| has_word(lower, pairs, word));
         LISTS.iter().filter(|(_, words)| is_in(words)).fold(0, |found, (bit, _)| found | bit)
     })
 }
@@ -212,11 +213,29 @@ pub fn has(name: &str, list: Words) -> bool {
 }
 
 pub fn has_any(name: &str, words: &[&str]) -> bool {
-    in_small(name, |lower| words.iter().any(|word| has_word(lower, word)))
+    in_small(name, |lower| {
+        let pairs = pairs_of(lower);
+        words.iter().any(|word| has_word(lower, pairs, word))
+    })
+}
+
+/// A bit for each two signs that stand side by side in a name. Two pairs can have the same bit.
+fn pairs_of(name: &str) -> u64 {
+    name.as_bytes().windows(2).fold(0, |all, two| all | pair(two[0], two[1]))
+}
+fn pair(a: u8, b: u8) -> u64 {
+    1 << (a.wrapping_mul(11).wrapping_add(b) & 63)
 }
 
 /// "words" is what somebody says, but "swords" and "passwords" are something else.
-fn has_word(name: &str, word: &str) -> bool {
+fn has_word(name: &str, pairs: u64, word: &str) -> bool {
+    // Nearly every word can be left out without a search for it: its first or its last two letters aren't in the name.
+    if let ([a, b, ..], [.., y, z]) = (word.as_bytes(), word.as_bytes()) {
+        let both = pair(*a, *b) | pair(*y, *z);
+        if pairs & both != both {
+            return false;
+        }
+    }
     match word {
         "words" => name.match_indices(word).any(|(at, _)| !name[..at].ends_with('s')),
         _ => name.contains(word),
@@ -247,4 +266,21 @@ pub fn is_player_name(name: &str) -> bool {
 /// The number that a token stands for, as `tonumber` sees it.
 pub fn number(text: &str) -> Option<f64> {
     crate::number::parse_runtime(text.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{in_small, words_of, LISTS};
+
+    #[test]
+    fn the_quick_look_leaves_out_no_word() {
+        let words = || LISTS.iter().flat_map(|(_, words)| words.iter());
+        for name in words().flat_map(|word| [word.to_string(), format!("my{word}2"), format!("X_{word}")]) {
+            let slow = |word: &&&str| in_small(&name, |lower| lower.contains(**word)) && **word != "words";
+            for (list, words) in LISTS.iter().filter(|(_, words)| words.iter().any(|word| slow(&word))) {
+                assert_ne!(words_of(&name) & list, 0, "{name} {words:?}");
+            }
+        }
+        assert_eq!(words_of("q"), 0);
+    }
 }

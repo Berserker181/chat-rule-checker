@@ -46,12 +46,17 @@ impl LineMap {
     pub fn new(source: &[u8]) -> Self {
         let mut starts = vec![0];
         // Most pieces have no end of a line in them, and a whole piece is compared at once.
-        for (at, piece) in source.chunks(16).enumerate() {
-            if piece.iter().fold(false, |found, byte| found | (*byte == b'\n')) {
-                let ends = piece.iter().enumerate().filter(|(_, byte)| **byte == b'\n');
-                starts.extend(ends.map(|(i, _)| (at * 16 + i) as u32 + 1));
+        let (pieces, rest) = source.as_chunks::<16>();
+        let mut look = |from: usize, piece: &[u8]| {
+            let ends = piece.iter().enumerate().filter(|(_, byte)| **byte == b'\n');
+            starts.extend(ends.map(|(i, _)| (from + i) as u32 + 1));
+        };
+        for (at, piece) in pieces.iter().enumerate() {
+            if piece.iter().fold(0, |found, byte| found | u8::from(*byte == b'\n')) != 0 {
+                look(at * 16, piece);
             }
         }
+        look(source.len() - rest.len(), rest);
         Self { starts }
     }
 
