@@ -14,6 +14,7 @@ use super::token;
 use super::trace::own;
 use super::util::{has_any, is_money, Set};
 use super::whole::Ask;
+use super::whose::has_word;
 use crate::effects;
 use crate::lint::roblox::api;
 use crate::loops::{self, Act, Kind};
@@ -839,6 +840,8 @@ impl<'a> Checking<'_, 'a> {
                 (_, "spawn" | "defer" | "Spawn" | "Defer") | ("coroutine", "create") => return true,
                 // A promise runs its function on its own, too: Promise.new(function(resolve) ... end)
                 ("Promise", "new" | "try" | "Try") => return true,
+                // service.threadTask(function() ... end)
+                (_, name) if p.is_name(start - 2) && has_word(name, "thread spawn defer") => return true,
                 (_, "pcall") => {}
                 _ => return false,
             }

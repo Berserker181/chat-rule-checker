@@ -19,9 +19,9 @@ const MOST: usize = 100;
 const FIGURES: &str = "npc npcs boss bosses enemies zombie zombies monster monsters mob mobs dummy dummies pet pets \
                        creature creatures pedestrian pedestrians mannequin mannequins statue statues villager villagers";
 
-/// Whether one of the words that a name consists of is among these: "BossController" has "Boss" and "Controller", and
+/// Whether one of the words that a name consists of is in this list: "BossController" has "Boss" and "Controller", and
 /// "NPCModel" has "NPC" and "Model".
-fn has_word(name: &str, list: &str) -> bool {
+pub fn has_word(name: &str, list: &str) -> bool {
     let signs = name.as_bytes();
     let is_start = |at: usize| {
         let (here, next) = (signs[at], signs.get(at + 1));

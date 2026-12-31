@@ -256,6 +256,8 @@ regressions/only-your-own	client-hit	ServerScriptService.Deaths:25	target.Humano
 regressions/other-files	failing-line	ReplicatedStorage.Controls:3	player.Move(Vector3.new(0, 0, -1), true)
 regressions/other-files	hidden-code	ReplicatedStorage.Profiles.spec:7	loadstring(script.Code.Value)()
 regressions/other-files	unprotected-save	ServerScriptService.Vars:3	return store:GetAsync(key) or ""
+regressions/own-threads	invoke-client	ServerScriptService.Camera:8	remote:InvokeClient(player, "Enable")
+regressions/own-threads	invoke-client	ServerScriptService.Camera:10	remote:InvokeClient(player, "Disable")
 regressions/packages-and-paths	load-loop	ReplicatedStorage.Selfish:1	local again = require(script)
 regressions/packages-and-paths	missing-function	StarterGui.ChatBar:6	Whisper.Stop()
 regressions/remotes-handed-on	unheard-remote	StarterPlayer.StarterPlayerScripts.Input:3	ReplicatedStorage:WaitForChild("ParryRemote"):FireServer("parry")
