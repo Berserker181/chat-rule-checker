@@ -112,11 +112,30 @@ local function track(model)
 	gnomes[model] = gnome
 	read(gnome)
 	gnome.joints.RightShoulder.Transform = CFrame.identity
+	model.DescendantAdded:Connect(function(part)
+		if part:IsA("Motor6D") then --! feb-2027: fine | a part that this gnome gets later
+			read(gnome)
+		end
+	end)
 end
 CollectionService:GetInstanceAddedSignal("Gnome"):Connect(track)
 for _, model in CollectionService:GetTagged("Gnome") do
 	track(model)
 end
+--@@ StarterPlayer.StarterPlayerScripts.Newcomers (LocalScript)
+print(game:GetService("Players").LocalPlayer.Character)
+workspace.DescendantAdded:Connect(function(part)
+	if part:IsA("Motor6D") then --! feb-2027: confirmed | the avatars of players come to the workspace too
+		part.Enabled = false
+	end
+end)
+workspace.Alive.ChildAdded:Connect(function(body)
+	for _, joint in body:GetDescendants() do
+		if joint:IsA("Motor6D") then --! feb-2027: confirmed | players can come into such a folder
+			joint.Enabled = false
+		end
+	end
+end)
 --@@ StarterPlayer.StarterPlayerScripts.Stunned (LocalScript)
 local CollectionService = game:GetService("CollectionService")
 for _, model in CollectionService:GetTagged("Stunned") do

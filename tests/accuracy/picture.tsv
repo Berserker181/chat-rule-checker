@@ -20,6 +20,9 @@ regressions/checks-with-names	client-amount	ServerScriptService.Market:18	player
 regressions/checks-with-names	client-delete	ServerScriptService.Market:32	item:Destroy()
 regressions/checks-with-names	client-delete	ServerScriptService.Market:37	item:Destroy()
 regressions/choices	unfiltered-text	ServerScriptService.Shop:12	remotes.Renamed:FireAllClients(player, petName)
+regressions/classes-on-both-sides	client-stats	ReplicatedStorage.Classes.Wallet:10	self.player.leaderstats.Coins.Value += coins
+regressions/classes-on-both-sides	client-stats	ReplicatedStorage.Classes.Purse:5	me.leaderstats.Coins.Value += coins
+regressions/classes-on-both-sides	client-stats	ReplicatedStorage.Classes.Shop:6	player.leaderstats.Coins.Value += price
 regressions/classes	failing-line	ReplicatedStorage.Child:13	self:sel("all")
 regressions/classes	missing-function	ReplicatedStorage.Wagon:13	self:pul()
 regressions/classes	missing-function	ServerScriptService.Uses:9	child:sll("apple")
@@ -330,6 +333,8 @@ regressions/values	failing-line	ServerScriptService.Shop.Packs:3	print(packs[pla
 regressions/whose-joints	feb-2027	StarterPlayer.StarterPlayerScripts.Falling:3	if joint:IsA("Motor6D") then
 regressions/whose-joints	feb-2027	ServerScriptService.Everybody:4	if joint:IsA("Motor6D") then
 regressions/whose-joints	feb-2027	ServerScriptService.Corpses:6	if joint:IsA("Motor6D") then
+regressions/whose-joints	feb-2027	StarterPlayer.StarterPlayerScripts.Newcomers:3	if part:IsA("Motor6D") then
+regressions/whose-joints	feb-2027	StarterPlayer.StarterPlayerScripts.Newcomers:9	if joint:IsA("Motor6D") then
 regressions/whose-joints	feb-2027	StarterPlayer.StarterPlayerScripts.Stunned:4	if joint:IsA("Motor6D") and joint.Name ~= "Waist" then
 regressions/whose-joints	feb-2027	ServerScriptService.BossAttack:3	if joint:IsA("Motor6D") then
 regressions/whose-joints	feb-2027	StarterPlayer.StarterCharacterScripts.Ragdoll:6	if list[at]:IsA("Motor6D") then

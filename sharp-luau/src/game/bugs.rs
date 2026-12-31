@@ -62,6 +62,23 @@ fn waits_in_roblox(name: &str) -> bool {
     ) || name.ends_with("Async")
 }
 
+/// What runs on a player's device in a module that both sides can use, going by the `LocalPlayer`: the outermost
+/// function that asks for it, or the whole module if it is asked for outside of functions or handed on from there.
+fn parts_on_device(p: &Parsed) -> Vec<Range> {
+    let is_used_here = |at: At| matches!(p.code(at + 1), "." | ":" | "[" | "==" | "~=");
+    let is_new = |name: At| p.code(name - 1) == "local" && p.code(name + 1) == "=";
+    let part = |at: At| {
+        let func = p.around(at).last().map(|func| &p.functions[func])?;
+        let name = p.path_start(at) - 2;
+        let is_kept =
+            || is_new(name) && (name + 2..=func.last).all(|at| p.name(at) != p.name(name) || is_used_here(at));
+        (is_used_here(at) || is_kept()).then_some(Range { first: func.first, last: func.last })
+    };
+    let asks = (1..=p.size()).filter(|at| p.mentions.contains("LocalPlayer") && p.code(*at) == "LocalPlayer");
+    let parts: Option<Vec<Range>> = asks.map(part).collect();
+    parts.unwrap_or_else(|| vec![Range { first: 1, last: p.size() }])
+}
+
 /// Each "while" and "repeat" of a script, by its line, and which kind of loop it is.
 pub fn loops<'a>(p: &Parsed<'a>, mut file: File<'a>, game: Option<Ask<'_, 'a>>) -> Vec<(u32, Kind)> {
     let checking = Checking::new(p, &mut file, game);
@@ -859,14 +876,15 @@ impl<'a> Checking<'_, 'a> {
         let side = self.file.side;
         // On a player's device it doesn't matter how the script found the player.
         let is_client = side == Side::Client;
-        let is_local = is_client || side == Side::Unknown && p.mentions.contains("LocalPlayer");
+        let on_device = if side == Side::Unknown { parts_on_device(p) } else { Vec::new() };
+        let is_local = |at: At| is_client || on_device.iter().any(|part| (part.first..=part.last).contains(&at));
         let any =
             |first: At, last: At, names: &Set<&str>| is_client || (first..=last).any(|at| names.contains(p.code(at)));
         let is_stats = |first: At, last: At| (first..=last).any(|at| p.code(at) == "leaderstats");
         for index in 1..=p.size() {
             let value = p.code(index);
             match value {
-                "=" | "+=" | "-=" if is_local => {
+                "=" | "+=" | "-=" if is_local(index) => {
                     let range = if value == "=" { p.first_value(index + 1, p.size()) } else { None };
                     if let (Some(range), true) = (range, p.is_name(index - 1) && p.code(index - 2) != ".") {
                         let name = p.code(index - 1);
@@ -895,8 +913,8 @@ impl<'a> Checking<'_, 'a> {
                         }
                     }
                 }
-                "(" if is_local
-                    && p.is_name(index - 1)
+                "(" if p.is_name(index - 1)
+                    && is_local(index)
                     && p.code(index - 2) != "function"
                     && p.code(index + 1) != ")" =>
                 {

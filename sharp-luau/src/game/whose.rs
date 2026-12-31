@@ -204,7 +204,21 @@ impl<'a> Bodies<'_, 'a> {
         if let Some(list) = self.looped(at) {
             return self.is_own_list(list, way);
         }
+        if let Some(body) = self.gives_parts(name) {
+            return self.is_own(body, Way { loops: way.loops + 1, ..way });
+        }
         self.is_always_given(name, |given| self.is_own(given, way))
+    }
+
+    /// Where the body ends in `body.DescendantAdded:Connect(function(name) ... end)`.
+    fn gives_parts(&self, name: Name<'a>) -> Option<At> {
+        let p = self.p;
+        let func = p.real_functions().iter().find(|func| func.has_param(name) == Some(1))?;
+        let event = func.start - 4;
+        let is_event =
+            matches!(p.code(event), "DescendantAdded" | "DescendantRemoving" | "ChildAdded" | "ChildRemoved");
+        let is_heard = p.code(func.start - 1) == "(" && matches!(p.code(func.start - 2), "Connect" | "Once");
+        (is_event && is_heard && p.is_part(event)).then_some(event - 2)
     }
 
     /// Where the variable gets a value: `name = value`.
