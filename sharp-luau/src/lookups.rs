@@ -11,7 +11,7 @@ use crate::ast::{Ast, BinOp, Call, Expr, ExprKind, LocalId, Stat, StatKind};
 use crate::budget::{self, Budget, Over};
 use crate::diag::LineMap;
 use crate::game::{on_all_cores, STACK};
-use crate::parser;
+use crate::parser::{self, Parsed};
 use crate::ways::{self, Base};
 
 /// Names for names further than this aren't followed.
@@ -163,8 +163,13 @@ impl Lookups {
                 _ => new.push((*number, source.clone())),
             }
         }
-        let all = on_deep_stacks(new, |(number, source)| (number, budget::within(budget, || read(&source)), source));
-        for (number, found, source) in all {
+        // Deeply nested code needs a deep stack, on this thread too.
+        let work = || on_all_cores(new, |(number, source)| (number, budget::within(budget, || read(&source)), source));
+        let all = std::thread::scope(|scope| {
+            let thread = std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, work);
+            thread.ok().and_then(|thread| thread.join().ok())
+        });
+        for (number, found, source) in all.into_iter().flatten() {
             // One that takes too long asks nothing. If the whole check was stopped, the next one reads it again.
             let source = if matches!(found, Err(Over::Cancelled | Over::Time)) { "".into() } else { source };
             self.known.insert(number, (source, Arc::new(found.unwrap_or_default())));
@@ -172,33 +177,17 @@ impl Lookups {
     }
 }
 
-/// Runs `work` on every item. Deeply nested code needs a deep stack, also if there is only one core.
-fn on_deep_stacks<T: Send, R: Send>(items: Vec<T>, work: impl Fn(T) -> R + Sync + Send) -> Vec<R> {
-    let all = std::thread::scope(|scope| {
-        let thread = std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, || on_all_cores(items, work));
-        thread.ok().and_then(|thread| thread.join().ok())
-    });
-    all.unwrap_or_default()
-}
-
-/// The same as [`uses`] for each of these scripts, which have numbers.
-pub fn all_uses(scripts: Vec<(usize, &str)>) -> Vec<(usize, Found)> {
-    let budget = Arc::default();
-    on_deep_stacks(scripts, |(number, source)| (number, budget::within(&budget, || uses(source)).unwrap_or_default()))
-}
-
 /// Reads the ways in a script. One with a mistake has none.
 pub fn read(source: &str) -> Found {
-    look(source, false)
+    look(source, &parser::parse(source.as_bytes()), false)
 }
 
-/// The same, with what the script does with the things.
-pub fn uses(source: &str) -> Found {
-    look(source, true)
+/// The same for one that was read already, with what the script does with the things.
+pub fn uses(source: &str, parsed: &Parsed) -> Found {
+    look(source, parsed, true)
 }
 
-fn look(source: &str, wants_uses: bool) -> Found {
-    let parsed = parser::parse(source.as_bytes());
+fn look(source: &str, parsed: &Parsed, wants_uses: bool) -> Found {
     if !parsed.errors.is_empty() {
         return Found::default();
     }

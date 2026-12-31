@@ -17,7 +17,7 @@
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::facts::{Call, End, Pass, Record, Store};
@@ -40,6 +40,7 @@ use super::{
 };
 use crate::budget::{self, within, Budget, Over};
 use crate::gives::Offer;
+use crate::lookups;
 use crate::own::facts::About;
 use crate::picture::Picture;
 use crate::room::Mode;
@@ -164,6 +165,9 @@ pub enum Told {
     Written(bool),
     Tidy(uses::Tidy),
 }
+
+/// Bytes of a script that isn't written by hand.
+const LARGE: usize = 1 << 20;
 
 /// One game that is checked again and again.
 #[derive(Default)]
@@ -605,6 +609,11 @@ impl<'a> Index<'a> {
                 budget::between();
                 let offer = within(budget, || offer(script.source, &tree, item.number)).unwrap_or_default();
                 budget::between();
+                // Such a large one was made by a program, and goes to no things by hand.
+                if let Some(uses) = budget.uses.as_ref().filter(|_| script.source.len() < LARGE) {
+                    let found = lookups::uses(script.source, &tree);
+                    uses.lock().unwrap_or_else(PoisonError::into_inner).push((item.number, found));
+                }
                 (mistakes, offer, picture(&tree, Reading::ByMeaning), tree.errors.is_empty())
             })
         });

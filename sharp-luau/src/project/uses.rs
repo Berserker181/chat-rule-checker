@@ -65,7 +65,7 @@ fn line(sent: &Sent, one: &Json) -> String {
 /// # Errors
 /// If there is no such thing, or it can't be changed like this. The text says why.
 pub fn answer(tree: Tree, what: &str, wish: &Wish) -> Result<String, String> {
-    let (game, sent) = Asked::new(tree)?;
+    let (game, sent) = Asked::new(tree, None)?;
     game.ask("/check", vec![("numbers", Json::List(Vec::new())), ("items", Json::List(Vec::new()))])?;
     let about = about(what, &sent)?;
     let kind = text(&about, "kind").to_owned();
@@ -133,7 +133,7 @@ pub fn answer(tree: Tree, what: &str, wish: &Wish) -> Result<String, String> {
 /// # Errors
 /// If the project has no scripts.
 pub fn tidy(tree: Tree) -> Result<String, String> {
-    let (game, sent) = Asked::new(tree)?;
+    let (game, sent) = Asked::new(tree, None)?;
     game.ask("/check", vec![("numbers", Json::List(Vec::new())), ("items", Json::List(Vec::new()))])?;
     let answer = game.ask("/tidy", Vec::new())?;
     let mut out = String::new();

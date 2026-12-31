@@ -12,7 +12,7 @@ use crate::diag::LineMap;
 use crate::game;
 use crate::json::Json;
 use crate::lint::roblox::{api, closest};
-use crate::lookups::{self, Found, Named, Path};
+use crate::lookups::{Found, Named, Path};
 use crate::ways::Base;
 
 /// Roblox makes these itself when the game starts, if they aren't there.
@@ -21,8 +21,9 @@ const OF_ROBLOX: [&str; 4] = ["PlayerModule", "ClientChatModules", "ChatServiceR
 const FAILS: &str = "failing-line";
 const WAITS: &str = "missing-thing";
 
-struct Node<'t> {
-    thing: &'t Thing,
+struct Node {
+    /// Without its text, and without what is in it.
+    thing: Thing,
     parent: Option<usize>,
     children: Vec<usize>,
     /// A tool put it there, or it is in something like that.
@@ -33,7 +34,7 @@ struct Node<'t> {
 }
 
 /// All things of a game, each with a number: its place in the order in which they are sent.
-struct Nodes<'t>(Vec<Node<'t>>);
+struct Nodes(Vec<Node>);
 
 /// Where a way ends.
 enum End {
@@ -43,8 +44,8 @@ enum End {
     Unknown,
 }
 
-impl<'t> Nodes<'t> {
-    fn new(tree: &'t Tree) -> Self {
+impl Nodes {
+    fn new(tree: &Tree) -> Self {
         let mut all = Self(Vec::new());
         for thing in &tree.things {
             all.add(thing, None, false);
@@ -52,10 +53,18 @@ impl<'t> Nodes<'t> {
         all
     }
 
-    fn add(&mut self, thing: &'t Thing, parent: Option<usize>, is_split: bool) {
+    fn add(&mut self, thing: &Thing, parent: Option<usize>, is_split: bool) {
         let number = self.0.len();
         let is_package = is_for_packages(&thing.name) || parent.is_some_and(|parent| self.0[parent].is_package);
-        self.0.push(Node { thing, parent, children: Vec::new(), is_package, is_split });
+        let about = Thing {
+            name: thing.name.clone(),
+            class: thing.class.clone(),
+            is_whole: thing.is_whole,
+            folder: thing.folder.clone(),
+            unread: thing.unread.clone(),
+            ..Thing::default()
+        };
+        self.0.push(Node { thing: about, parent, children: Vec::new(), is_package, is_split });
         if let Some(parent) = parent {
             self.0[parent].children.push(number);
         }
@@ -79,7 +88,7 @@ impl<'t> Nodes<'t> {
         names.join(".")
     }
 
-    fn named(&self, inside: usize, name: &str) -> impl Iterator<Item = usize> + Clone + use<'_, 't> {
+    fn named(&self, inside: usize, name: &str) -> impl Iterator<Item = usize> + Clone + use<'_> {
         let name = name.to_owned();
         self.0[inside].children.iter().copied().filter(move |child| self.0[*child].thing.name == name)
     }
@@ -153,15 +162,30 @@ impl<'t> Nodes<'t> {
     }
 }
 
-/// What is wrong, for the server: see "items" in `/check`.
-pub fn find(tree: &Tree) -> Vec<Json> {
-    let nodes = Nodes::new(tree);
-    let scripts: Vec<(usize, &str)> =
-        nodes.0.iter().enumerate().filter_map(|(number, node)| Some((number, node.thing.source.as_deref()?))).collect();
-    let found = lookups::all_uses(scripts);
+/// What is in a game, and what the disk says about more.
+pub struct Outline(Nodes);
+
+impl Outline {
+    pub fn new(tree: &Tree) -> Self {
+        Self(Nodes::new(tree))
+    }
+
+    /// What is wrong, as the plugin sends such things: see "items" in `/check`. `found` has what each script does,
+    /// by the number that it was sent with, and `source` gives its text.
+    pub fn find<'s>(&self, mut found: Vec<(usize, Found)>, source: impl Fn(usize) -> &'s str) -> Vec<Json> {
+        found.sort_unstable_by_key(|(number, _)| *number);
+        for (number, _) in &mut found {
+            // The first thing is sent as number 1.
+            *number -= 1;
+        }
+        find(&self.0, &found, &|number| source(number + 1))
+    }
+}
+
+fn find<'s>(nodes: &'s Nodes, found: &'s [(usize, Found)], source: &'s dyn Fn(usize) -> &'s str) -> Vec<Json> {
     let nothing = HashSet::new();
     let (mut moved, mut filled) = (HashSet::new(), HashSet::new());
-    for (own, found) in &found {
+    for (own, found) in found {
         for (what, home) in &found.uses.moved {
             let place = |path: &Option<Path>| match nodes.follow(*own, path.as_ref()?, &nothing) {
                 End::At(number) => Some(number),
@@ -179,7 +203,8 @@ pub fn find(tree: &Tree) -> Vec<Json> {
     }
     let mut finder = Finder {
         named: Named::new(found.iter().map(|(_, found)| found)),
-        nodes: &nodes,
+        nodes,
+        source,
         moved,
         filled,
         modules,
@@ -187,7 +212,7 @@ pub fn find(tree: &Tree) -> Vec<Json> {
         is_open: found.iter().any(|(_, found)| found.uses.moved.contains(&(None, None))),
     };
     let mut items = Vec::new();
-    for (own, found) in &found {
+    for (own, found) in found {
         let node = &nodes.0[*own];
         // "init.legacy" is a file for another program.
         if !node.is_package && !game::is_test(&node.thing.name) && !node.thing.name.starts_with("init.") {
@@ -198,7 +223,8 @@ pub fn find(tree: &Tree) -> Vec<Json> {
 }
 
 struct Finder<'t> {
-    nodes: &'t Nodes<'t>,
+    nodes: &'t Nodes,
+    source: &'t dyn Fn(usize) -> &'t str,
     named: Named<'t>,
     /// What scripts give another parent, and what they put something into.
     moved: HashSet<usize>,
@@ -211,7 +237,7 @@ struct Finder<'t> {
 
 impl Finder<'_> {
     fn script(&mut self, own: usize, found: &Found, items: &mut Vec<Json>) {
-        let source = self.nodes.0[own].thing.source.as_deref().unwrap_or_default();
+        let source = (self.source)(own);
         let lines = LineMap::new(source.as_bytes());
         let place = self.nodes.place(own);
         let mut told = HashSet::new();
@@ -361,13 +387,15 @@ impl Finder<'_> {
     }
 
     /// `script.Shop.open()`, where nobody loaded the module.
-    fn not_loaded(&self, own: usize, number: usize, name: &str) -> Option<String> {
+    fn not_loaded(&mut self, own: usize, number: usize, name: &str) -> Option<String> {
         let node = &self.nodes.0[number];
         let is_it = number != own
             && node.thing.class == "ModuleScript"
             && api().member("ModuleScript", name).is_none()
             && self.nodes.named(number, name).next().is_none()
-            && gives(node.thing.source.as_deref()?, name);
+            && !node.thing.unread.iter().any(|other| other.eq_ignore_ascii_case(name))
+            && !node.thing.folder.as_deref().is_some_and(|folder| self.around.may_have(folder, name, false))
+            && gives((self.source)(number), name);
         let place = self.nodes.place(number);
         is_it.then(|| format!("\"{name}\" is in what the module {place} gives, not in the module itself. First load it with \"require\"."))
     }

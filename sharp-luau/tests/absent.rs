@@ -255,6 +255,12 @@ fn a_module_that_was_never_required() {
     assert_eq!(required("value", &format!("{SHARED}print(Shared.Shop.open)"), &[]), [wanted]);
     let named = "local Shop = game.ReplicatedStorage.Shared.Shop\nShop.open(1)";
     assert_eq!(required("named", named, &[]), [wanted]);
+    // It can be a thing in the module that this program can't read, or that git leaves out.
+    let model = [("shared/Bag/init.luau", SHOP), ("shared/Bag/open.rbxm", "")];
+    let script = format!("{SHARED}print(Shared.Bag.open.Value)");
+    assert_eq!(required("in-model", &script, &model), [""; 0]);
+    let ignored = [("shared/Bag/init.luau", SHOP), (".gitignore", "/shared/Bag/open*\n")];
+    assert_eq!(required("in-ignored", &script, &ignored), [""; 0]);
     // What every object has.
     let own = format!("{SHARED}Shared.Shop:Clone()\nprint(Shared.Shop.Name)\nShared.Shop:SetAttribute('open', 1)");
     assert_eq!(required("own", &own, &[]), [""; 0]);

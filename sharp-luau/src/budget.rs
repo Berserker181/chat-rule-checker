@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+use crate::lookups::Found;
 use crate::room::{Counts, Mode};
 
 /// The limits of one check. Without any, it takes as long as it takes.
@@ -25,6 +26,9 @@ pub struct Budget {
     pub mode: Mode,
     /// What it did.
     counts: Mutex<Counts>,
+    /// What each script does with the things of the game, by its number, for whoever asks. Only scripts that are read
+    /// with this budget are in it.
+    pub uses: Option<Mutex<Vec<(usize, Found)>>>,
 }
 
 impl Default for Budget {
@@ -36,6 +40,7 @@ impl Default for Budget {
             memory: usize::MAX,
             mode: Mode::default(),
             counts: Mutex::default(),
+            uses: None,
         }
     }
 }

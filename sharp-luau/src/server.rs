@@ -93,6 +93,7 @@ use crate::json::{map, Json};
 use crate::lookups::{Asked, Lookups};
 use crate::own::{self, apply::Own};
 use crate::playtest::fits::fits;
+use crate::project::absent::Outline;
 use crate::room::Mode;
 use crate::ways::Base;
 use playtests::{Playtests, Process};
@@ -182,6 +183,8 @@ pub struct Server {
     steps: u64,
     connections: AtomicUsize,
     stopped: AtomicBool,
+    /// What is in the one game of this server, if it comes from a disk.
+    outline: Option<Outline>,
 }
 
 impl Default for Server {
@@ -241,7 +244,14 @@ impl Server {
             steps: MOST_STEPS,
             connections: AtomicUsize::new(0),
             stopped: AtomicBool::new(false),
+            outline: None,
         }
+    }
+
+    /// The same for one game that comes from a disk: its checks also say what isn't in it.
+    #[must_use]
+    pub(crate) fn with_outline(self, outline: Option<Outline>) -> Self {
+        Self { outline, ..self }
     }
 
     /// The same with another limit for the work that one script may be.
@@ -384,10 +394,11 @@ impl Server {
             _ => {
                 let mut budget = Budget::with_mode(mode(check, &body)?);
                 (budget.steps, budget.memory) = (self.steps, LARGEST_GAME);
+                budget.uses = self.outline.as_ref().map(|_| Mutex::default());
                 let budget = Arc::new(budget);
                 let _running = Running::new(&self.running, check, &budget);
                 if path == "/check" {
-                    check_game(check, &body, budget, tell)
+                    check_game(check, &body, budget, self.outline.as_ref(), tell)
                 } else if questions::ALL.contains(&path) {
                     questions::answer(check, path, &body, &budget)
                 } else {
@@ -527,17 +538,27 @@ fn work(counts: &Counts, budget: &Budget) -> Json {
     ])
 }
 
-fn check_game(check: &mut Check, body: &Json, budget: Arc<Budget>, tell: impl Fn(&str)) -> Answer {
+fn check_game(
+    check: &mut Check,
+    body: &Json,
+    budget: Arc<Budget>,
+    outline: Option<&Outline>,
+    tell: impl Fn(&str),
+) -> Answer {
     let list = |name| body.get(name).and_then(Json::list);
     let (Some(numbers), Some(items)) = (list("numbers"), list("items")) else { return refuse(400, MISSING) };
     let numbers: Option<Vec<_>> = numbers.iter().map(|name| name.text().map(str::to_owned)).collect();
     let items: Option<Vec<Json>> = items.iter().map(item).collect();
-    let (Some(numbers), Some(items)) = (numbers, items) else { return refuse(400, MISSING) };
+    let (Some(numbers), Some(mut items)) = (numbers, items) else { return refuse(400, MISSING) };
     let scripts = check.snapshot.read(body)?;
     check.findings.clear();
     check.known.clear();
     check.is_checked = false;
     let done = check.session.check(scripts.items.clone(), numbers, budget.clone()).or_else(stopped)?;
+    if let (Some(outline), Some(uses)) = (outline, &budget.uses) {
+        let uses = std::mem::take(&mut *uses.lock().unwrap_or_else(PoisonError::into_inner));
+        items.extend(outline.find(uses, |number| scripts.source(number)).iter().filter_map(item));
+    }
     if timings::is_on() {
         tell(&timings::take());
     }
