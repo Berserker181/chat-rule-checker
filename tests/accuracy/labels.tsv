@@ -93,6 +93,7 @@ raise-your-pets	failing-line	*	unsure		the same as in line 40 of FactEmitter: th
 *	hidden-code	~LoadAsset	right		loads something from outside the game
 *	hidden-code	~setfenv(1	unsure		the names in this script come from somewhere else, here openly
 *	hidden-code	~getfenv(1	unsure		the names in this script come from somewhere else, here openly
+adonis	failing-line	~self:lexerror(	right		the text comes where the state of the reader belongs, and "ls.source" of it is asked for something
 adonis	failing-line	MainModule.Client.UI.Default.Music:*	right		visualiser never gets a value, so asking it for its Sound fails
 adonis	hidden-code	~require(7679952474)	right		loads something from outside the game
 adonis	hidden-code	~require(580330877)	right		loads something from outside the game

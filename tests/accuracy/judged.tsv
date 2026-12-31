@@ -14,6 +14,10 @@ adonis	failing-line	MainModule.Client.UI.Default.Music:213
 adonis	failing-line	MainModule.Client.UI.Modern.Components.Packages.Winro.Theme.Themes.Image.RobloxImages.lua.GetImageSetData:508
 adonis	failing-line	MainModule.Client.UI.Modern.Components.Packages.Winro.Theme.Themes.Image.RobloxImages.lua.GetImageSetData:511
 adonis	failing-line	MainModule.Server.Dependencies.Loadstring.LuaU:109
+adonis	failing-line	MainModule.Server.Dependencies.Loadstring.LuaX:647
+adonis	failing-line	MainModule.Server.Dependencies.Loadstring.LuaX:660
+adonis	failing-line	MainModule.Server.Dependencies.Loadstring.LuaX:665
+adonis	failing-line	MainModule.Server.Dependencies.Loadstring.LuaX:673
 adonis	failing-line	MainModule.Server.Dependencies.Loadstring.LuaZ:78
 adonis	failing-line	MainModule.Server.Dependencies.Loadstring.LuaZ:81
 adonis	feb-2027	MainModule.Server.Core.Functions:1444
