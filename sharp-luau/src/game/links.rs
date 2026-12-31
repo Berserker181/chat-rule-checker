@@ -1720,14 +1720,11 @@ impl<'a> Checking<'_, 'a> {
             let is_heard = |name| game.hears(name, way) || game.is_mentioned(name) || game.is_heard_as_other(name);
             let is_missing = is_known(p, index - 2) && !names().any(is_heard);
             let is_of_chat = || names().any(|name| CHAT_REQUESTS.contains(&name));
-            // What a module does that nobody loads here can belong to another place of the same project.
-            let is_sent = || p.module.is_none() || game.is_loaded(self.file.script as FileId);
             if is_missing
                 && !is_of_chat()
                 && !is_called_otherwise(p, remote)
                 && !asks_for_class(p, index - 2)
                 && !is_only_in_studio(p, index)
-                && is_sent()
             {
                 self.report(Problem::new("unheard-remote", p.line(index)));
             }

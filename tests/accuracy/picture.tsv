@@ -155,6 +155,7 @@ regressions/listeners-in-table-fields	unheard-remote	ReplicatedStorage.Shop:20	a
 regressions/lists-without-entries	failing-line	ServerScriptService.Queue:8	print(1 - ticks[one])
 regressions/lists-without-entries	failing-line	ServerScriptService.Filled:6	print(1 - ticks[one.rate])
 regressions/lists-without-entries	failing-line	ServerScriptService.Places:4	print(CFrame.new().PointToObjectSpace(point))
+regressions/loaded-by-a-loop	unheard-remote	StarterPlayer.StarterPlayerScripts.Client.parts.Scenes:4	storage.Remotes.SceneDone:FireServer()
 regressions/loops-that-end	freezing-loop	ServerScriptService.Stuck:2	while always do
 regressions/loops-that-end	freezing-loop	ServerScriptService.Same:1	while 1 == 1 do
 regressions/loops-that-end	freezing-loop	ServerScriptService.NotFalse:1	while not false do

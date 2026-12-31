@@ -1,5 +1,5 @@
 --@ family: what belongs to the game itself
---@ about: Joints of the game's own models, messages of modules that nobody loads, and things that only answer like a script.
+--@ about: Joints of the game's own models, a message for a plugin of Studio, and things that only answer like a script.
 --@@ StarterPlayer.StarterPlayerScripts.Drones (LocalScript)
 local Players = game:GetService("Players")
 local function count(model, character)
@@ -53,18 +53,11 @@ for _, part in ipairs(character:GetDescendants()) do
 	end
 end
 print(best)
---@@ ReplicatedStorage.Rows (ModuleScript)
-local remotes = game:GetService("ReplicatedStorage").Remotes
-local Rows = {}
-function Rows.join(id)
-	return remotes.JoinRoom:InvokeServer(id) --! unheard-remote: fine | nobody loads this module here, so nothing is sent
-end
-return Rows
 --@@ ReplicatedStorage.Doors (ModuleScript)
 local remotes = game:GetService("ReplicatedStorage").Remotes
 local Doors = {}
 function Doors.open(id)
-	remotes.OpenDoor:FireServer(id) --! unheard-remote: confirmed | this one is loaded
+	remotes.OpenDoor:FireServer(id) --! unheard-remote: confirmed | nobody in the game listens
 end
 return Doors
 --@@ StarterPlayer.StarterPlayerScripts.Main (LocalScript)

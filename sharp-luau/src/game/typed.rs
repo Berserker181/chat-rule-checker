@@ -300,9 +300,18 @@ impl<'a> Checking<'_, 'a> {
                 let called = called(std::iter::once(func.param(param)), false);
                 given.reduce(Given::or).is_none_or(|given| {
                     let is_unclear = given.writer == Writer::Unknown && (given.names.is_empty() || given.is_table);
-                    is_unclear || self.is_text_for(Some(&given), called, &[])
+                    is_unclear && self.takes_text(func, param) || self.is_text_for(Some(&given), called, &[])
                 })
             })
+    }
+
+    /// Whether a function calls this parameter a text, or something that it takes out of it: data.message
+    fn takes_text(&self, func: &Func<'a>, param: At) -> bool {
+        let (p, name) = (self.p, func.param(param));
+        let is_text = |field: &str| calls_it_text(field) || is_of_things(field);
+        calls_it_text(name)
+            || (func.first..=func.last)
+                .any(|at| p.code(at) == name && !p.is_part(at) && p.code(at + 1) == "." && is_text(p.code(at + 2)))
     }
 
     /// The way of a text to others through the function of another script at `index`, which handles a message.
