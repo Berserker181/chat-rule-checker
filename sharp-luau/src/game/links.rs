@@ -75,6 +75,8 @@ pub struct Module<'a> {
     pub holds: Map<&'a str, Target<'a>>,
     /// What each function of it gives, if that is an object of a class, or a module.
     pub makes: Map<&'a str, Target<'a>>,
+    /// A function of the script puts something into "self" under a name that is only known when it runs.
+    pub fills_itself: bool,
     /// The classes that it is built on.
     pub extends: Vec<Target<'a>>,
     /// The types that it exports.
@@ -171,6 +173,9 @@ fn describe<'a>(p: &Parsed<'a>, file: &File<'a>) -> Module<'a> {
     p.find_made(&mut info.makes);
     info.things.clone_from(&p.sources.gives);
     info.types = p.exports.iter().map(|(name, sort)| (name.clone(), p.typed(*sort))).collect();
+    info.fills_itself = (1..size).any(|at| {
+        p.code(at) == "self" && p.code(at + 1) == "[" && p.text(at + 2).is_none() && p.code(p.end_of(at + 1) + 1) == "="
+    });
     let Some(at) = p.return_at else { return info };
     // "if IsServer() then return require(script.Server) end return require(script.Client)"
     if (1..at).any(|index| p.code(index) == "return" && !p.in_function(index)) {
@@ -682,7 +687,7 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
     all.folders = p.aims.folders().to_vec();
     all.path = p.aims.path().into();
     all.starts = file.is_started || p.return_at.is_none();
-    all.needs_more = (1..=p.size()).any(|index| loads_unknown(p, index));
+    all.needs_more = file.is_part || (1..=p.size()).any(|index| loads_unknown(p, index));
     all.loads_unknown = (1..=p.size()).any(|index| loads_unknown(p, index) && !answers_all(p, index));
     all.answers_all = (1..=p.size()).any(|index| answers_all(p, index));
     all.wants = wanted(p);
@@ -891,6 +896,14 @@ impl<'a> Checking<'_, 'a> {
         let is_class = |at: &At| p.code(*at) == "__index" && p.code(at - 1) == "." && p.code(at + 1) == "=";
         let classes: Map<&str, ()> = (3..p.size()).filter(is_class).map(|at| (p.code(at - 2), ())).collect();
         let defined: Map<&str, ()> = p.functions.iter().filter_map(|func| Some((func.name?, ()))).collect();
+        // What is taken from everything with the same name: "Character" and "Name" from "player".
+        let taken: LazyCell<Map<&str, Vec<&str>>, _> = LazyCell::new(|| {
+            let mut all: Map<&str, Vec<&str>> = Map::default();
+            for at in (3..=p.size()).filter(|at| p.is_part(*at) && p.is_name(*at) && p.is_name(at - 2)) {
+                all.entry(p.code(at - 2)).or_default().push(p.code(at));
+            }
+            all
+        });
         for index in 1..=p.size() {
             if matches!(p.code(index + 1), "." | ":") && p.is_name(index + 2) && p.code(index + 3) == "(" {
                 let is_in_table = p.code(index) == "]";
@@ -909,7 +922,10 @@ impl<'a> Checking<'_, 'a> {
                 self.check_own_object(index, &classes);
             }
             if p.is_part(index) && p.is_name(index) {
+                self.check_module_field(index);
+                self.check_made_field(index, |name| changes.get(&name) == Some(&1));
                 self.check_absent(index);
+                self.check_typo(index, || taken.get(p.code(index - 2)).map_or(&[][..], Vec::as_slice));
             }
             if p.code(index) == "self" && p.code(index + 1) == "." && p.code(index + 3) == "(" && !p.is_part(index) {
                 self.check_own_dot(index);
@@ -1177,6 +1193,41 @@ impl<'a> Checking<'_, 'a> {
         let why = format!("Nothing in the game has a {what}\"{name}\", so this line stops the script with an error.");
         let todo = meant.map(|meant| format!("Did you mean \"{meant}\"?"));
         self.report(Problem { why: Some(why), todo, ..Problem::new(rule, p.line(index)) });
+    }
+
+    /// "player.Characer:FindFirstChild(...)" next to "player.Character", if nothing in the game has the first name.
+    /// `taken` are all names that the script takes from something with this name, as often as it does.
+    fn check_typo<'t>(&mut self, index: At, taken: impl FnOnce() -> &'t [&'a str])
+    where
+        'a: 't,
+    {
+        let (p, game) = (self.p, self.game.expect("only called with a game"));
+        let (name, line) = (p.code(index), p.line(index));
+        if name.len() < 7 || mention_at(p, index) & (mention::NEEDED | mention::PART) == 0 || is_of_roblox(name) {
+            return;
+        }
+        let taken = taken();
+        let Some(meant) = taken.iter().copied().find(|other| is_typo(name, other)) else { return };
+        // "Sounds.Divegent:Clone()" is about an object, and its name can have the same mistake.
+        let is_object = p.code(index + 1) == ":" && api().member("Instance", p.code(index + 2)).is_some();
+        if is_object && !is_of_roblox(meant) {
+            return;
+        }
+        let count = |name: &str| taken.iter().filter(|other| **other == name).count();
+        let is_there = game.may_be_there(name, self.file.script as FileId)
+            || game.is_typed(name)
+            || game.is_mentioned_twice(name)
+            || is_put_together(game, name);
+        let is_meant = || is_of_roblox(meant) || game.may_be_there(meant, self.file.script as FileId);
+        if is_there || count(name) > count(meant) || !is_meant() {
+            return;
+        }
+        if self.has_seen("failing-line", line) || self.has_seen("missing-function", line) {
+            return;
+        }
+        let why = format!("Nothing in the game has a \"{name}\", so this line stops the script with an error.");
+        let todo = format!("Did you mean \"{meant}\"?");
+        self.report(Problem { why: Some(why), todo: Some(todo), ..Problem::new("failing-line", line) });
     }
 
     /// The same if other things in the game have that name, but this class certainly doesn't: its script says everything
@@ -1507,6 +1558,10 @@ impl<'a> Checking<'_, 'a> {
     }
 
     fn check_module_call(&mut self, index: At, module: Target<'a>) {
+        // In a folder that isn't a whole game, a module with the right name can be another one.
+        if self.file.is_part && module.which == Which::ByName {
+            return;
+        }
         let (p, game) = (self.p, self.game.expect("only called with a game"));
         let (name, separator, called) = (p.code(index), p.code(index + 1), p.code(index + 2));
         let reached = game.reach(module);
@@ -1565,6 +1620,50 @@ impl<'a> Checking<'_, 'a> {
             let todo = format!("Write {name}{right}{called}(...) instead of {name}{separator}{called}(...).");
             self.report(self.swap(index, right, todo));
         }
+    }
+
+    /// "Prices.food[name]" and "Prices.food * 2" after "local Prices = require(...)", if the module has nothing called "food".
+    fn check_module_field(&mut self, index: At) {
+        let p = self.p;
+        if p.code(index - 1) != "." || p.is_part(index - 2) || mention_at(p, index) != mention::NEEDED {
+            return;
+        }
+        let object = p.name(index - 2);
+        let Some(module) = p.aliases.get(object).copied().filter(Target::is_whole) else { return };
+        // "local prices = require(Prices).get()" is something else, and so is what gets another value later.
+        let is_module = |value: &Range| p.code(value.first) == "require" && p.end_of(value.first + 1) == value.last;
+        let is_set =
+            |at: &At| p.code(*at) == "=" && p.name(at - 1) == object && !p.is_part(at - 1) && !p.in_table(at - 1);
+        if !p.assigned.get(object).is_some_and(is_module) || (2..p.size()).filter(is_set).count() != 1 {
+            return;
+        }
+        let game = self.game.expect("only called with a game");
+        // One that is only known by its name can be another one with the same name.
+        let reached =
+            Some(game.reach(module)).filter(|reached| reached.part.is_none() && module.which != Which::ByName);
+        let Some(module) = reached.map(|reached| game.real(reached.module)) else { return };
+        let (Some(info), Some(file)) = (game.only_module(module), game.file_of(module)) else { return };
+        let (name, line) = (p.code(index), p.line(index));
+        // Nobody keeps an eye on shorter names.
+        if name.len() < 3 || info.open || info.defs.contains_key(name) || !info.extends.is_empty() {
+            return;
+        }
+        // Its functions can put it into the module, by whatever name that has there.
+        if info.defs.is_empty() || info.fills_itself || game.is_said_in(file, name) || game.is_patched(module, name) {
+            return;
+        }
+        // Who gets the whole module can put more into it, if anybody puts something with this name anywhere.
+        if game.is_patched(module, WHOLE) && game.is_put(name) || self.asks_for(index - 2) {
+            return;
+        }
+        if self.has_seen("failing-line", line) || self.has_seen("missing-function", line) {
+            return;
+        }
+        let word = module.name;
+        let why = format!("{word} has nothing called \"{name}\", so this line stops the script with an error.");
+        let todo = closest(name, &info.defs)
+            .map(|meant| format!("Did you mean \"{meant}\"? If not, add \"{name}\" to {word}."));
+        self.report(Problem { why: Some(why), todo, ..Problem::new("failing-line", line) });
     }
 
     /// A module that is a simple class, together with the one that it is built on, if that is a simple one as well.
@@ -1668,6 +1767,62 @@ impl<'a> Checking<'_, 'a> {
             }
             Some(_) => {}
         }
+    }
+
+    /// "zone.partEntred:Connect(...)" and "self.zone:Remove()" if "zone" is an object of a simple class of another script,
+    /// and nobody ever gives such an object that. `is_set_once` tells it for a variable.
+    fn check_made_field(&mut self, index: At, is_set_once: impl Fn(Name<'a>) -> bool) {
+        let p = self.p;
+        if !matches!(p.code(index - 1), "." | ":") {
+            return;
+        }
+        let said = mention_at(p, index);
+        if said & (mention::NEEDED | mention::PART) == 0 {
+            return;
+        }
+        let object = index - 2;
+        let is_variable = p.is_name(object) && !p.is_part(object);
+        let made = if is_variable || p.code(object) == "]" {
+            // Another check knows about calls of these.
+            let is_one = said == mention::NEEDED && (!is_variable || is_set_once(p.name(object)));
+            p.object_at(index).filter(|_| is_one)
+        } else {
+            p.source_at(object).and_then(|source| p.made_at(source))
+        };
+        let Some(made) = made.filter(Target::is_made) else { return };
+        let is_new =
+            |(way, makes): (&str, bool)| makes && matches!(way.to_ascii_lowercase().as_str(), "new" | "create");
+        if !made.steps().last().is_some_and(is_new) {
+            return;
+        }
+        let game = self.game.expect("only called with a game");
+        let reached = game.reach(made);
+        let None = reached.part else { return };
+        let Some(class) = self.class_of(reached.module) else { return };
+        let (name, line) = (p.code(index), p.line(index));
+        if class.def(name).is_some() || class.has_field(name) || class.is_patched(game, name) || game.is_put(name) {
+            return;
+        }
+        // "if zone.partEntered then", and "setmetatable(zone, Part)" in this script.
+        let is_given = |at: At| p.code(at) == name && p.is_part(at) && mention_at(p, at) == mention::GIVEN;
+        let is_changed = |at: At| {
+            p.code(at) == "setmetatable"
+                && p.arguments(at + 1).first().is_some_and(|first| p.code(first.last) == p.code(object))
+        };
+        if (1..=p.size()).any(|at| is_given(at) || is_changed(at)) {
+            return;
+        }
+        if self.has_seen("failing-line", line) || self.has_seen("missing-function", line) {
+            return;
+        }
+        let word = reached.module.name;
+        let is_call = said & mention::PART != 0;
+        let (what, rule) = if is_call { ("no function", "missing-function") } else { ("nothing", "failing-line") };
+        let why =
+            format!("An object of {word} has {what} called \"{name}\", so this line stops the script with an error.");
+        let todo =
+            class.meant(name).map(|meant| format!("Did you mean \"{meant}\"? If not, add \"{name}\" to {word}."));
+        self.report(Problem { why: Some(why), todo, ..Problem::new(rule, line) });
     }
 
     /// "profile.Release()" where the only functions called Release belong to objects: function Profile:Release()
@@ -1794,6 +1949,28 @@ fn lacks_object(p: &Parsed, called: &str, open: At) -> bool {
             is_value(first) || is_one(first) && !is_list && needs_two.iter().any(|part| called.contains(part))
         }
     }
+}
+
+/// Is there one letter too many, too few or a wrong one in the middle of a longer word? Two things can well be called
+/// "Slot" and "Slots", "LeftDoor" and "RightDoor", or "Beam" and "Beam2".
+fn is_typo(called: &str, meant: &str) -> bool {
+    if called.len().abs_diff(meant.len()) > 1 || called.eq_ignore_ascii_case(meant) {
+        return false;
+    }
+    let is_plain = |name: &str| name.bytes().all(|letter| letter.is_ascii_alphabetic() || letter == b'_');
+    if !is_plain(called) || !is_plain(meant) {
+        return false;
+    }
+    let (called, meant) = (words(called), words(meant));
+    let mut others = called.iter().zip(&meant).filter(|(one, other)| one != other);
+    let (Some((one, other)), None) = (others.next(), others.next()) else { return false };
+    let is_long = called.len() == meant.len() && one.len().min(other.len()) >= 5;
+    is_long
+        && one.as_bytes()[..2] == other.as_bytes()[..2]
+        && one.as_bytes().last() == other.as_bytes().last()
+        && !one.starts_with(other)
+        && !other.starts_with(one)
+        && roblox::distance(one, other, 1).is_some()
 }
 
 /// Is this name so near to the one of a function of every object that no library has it by chance?

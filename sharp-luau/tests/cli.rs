@@ -69,6 +69,36 @@ fn check_reports_problems_and_sets_the_status() {
 }
 
 #[test]
+fn check_connects_the_scripts_of_a_folder_without_a_project() {
+    let shop = "local Shop = {}\nfunction Shop.open() end\nreturn Shop\n";
+    let user = "local Shop = require(script.Parent.Shop)\nShop.open()\n\tShop.opne()\n";
+    let bag =
+        "local Bag = {}\nBag.__index = Bag\nfunction Bag.new()\n\treturn setmetatable({ items = {} }, Bag)\nend\n\
+        function Bag:count()\n\treturn #self._items\nend\nreturn Bag\n";
+    let quiet = format!("--!nolint UnknownMember\n{user}");
+    let files = [
+        ("src/Shop.luau", shop),
+        ("src/user.server.luau", user),
+        ("src/quiet.server.luau", &quiet),
+        ("src/Bag.lua", bag),
+        ("src/one.luau", "return require(script.Parent.two)\n"),
+        ("src/two.luau", "return require(script.Parent.one)\n"),
+    ];
+    let folder = Folder::new("between", &files);
+    let (status, out, err) = folder.run(&["check", "--errors", "src"]);
+    assert_eq!(status, 1, "{out}{err}");
+    let line = "src/user.server.luau:3:2: error: Shop has no function called \"opne\"";
+    assert!(out.contains(line) && out.contains("Did you mean \"open\"?"), "{out}");
+    assert!(out.contains("src/Bag.lua:7:2: error: Nothing in the game has a \"_items\""), "{out}");
+    assert!(out.contains("one.luau:1:1: error: These modules wait for each other"), "{out}");
+    assert!(err.contains("3 errors"), "{out}{err}");
+    // One script by itself says nothing about the others, and "game" is for a folder with a project.
+    assert_eq!(folder.run(&["check", "--errors", "src/user.server.luau"]).0, 0);
+    std::fs::write(folder.0.join("default.project.json"), "{\"tree\": {\"$path\": \"src\"}}").expect("write a file");
+    assert_eq!(folder.run(&["check", "--errors", "src"]).0, 0);
+}
+
+#[test]
 fn check_shows_simpler_ways_only_when_asked() {
     let folder = Folder::new("tidy", &[("a.luau", "local a, b = ...\nif not (a == b) then print(a) end\n")]);
     let (status, out, _) = folder.run(&["check", "a.luau"]);

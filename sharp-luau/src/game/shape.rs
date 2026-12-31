@@ -179,6 +179,7 @@ pub fn head(file: &File) -> u64 {
         side: _,
         is_started: _,
         has_unseen: _,
+        is_part: _,
         is_in_place: _,
     } = file;
     print(&(module, requires, reduces, watches, limited))
@@ -213,13 +214,15 @@ pub fn by_name<'m, 'a, V>(all: &'m Map<&'a str, V>) -> Vec<(&'m &'a str, &'m V)>
 
 /// The functions that a module gives to others.
 pub fn module(module: &Module) -> u64 {
-    let Module { open, defs, loads: _, is, holds, makes, extends, types, objects, things, of_objects } = module;
+    let Module { open, defs, loads: _, is, holds, makes, fills_itself, extends, types, objects, things, of_objects } =
+        module;
     print(&(
         open,
         by_name(defs),
         is,
         by_name(holds),
         by_name(makes),
+        fills_itself,
         extends,
         types,
         objects,

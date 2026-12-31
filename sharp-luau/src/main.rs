@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use sharp_luau::budget::{self, Budget};
-use sharp_luau::diag::{render, Diagnostic, LineMap, Severity};
+use sharp_luau::diag::{render, Diagnostic, LineMap, Severity, Span};
 use sharp_luau::game::timings;
 use sharp_luau::json::{map, Json};
 use sharp_luau::lint;
@@ -16,8 +16,10 @@ use sharp_luau::own::apply::labels;
 use sharp_luau::own::library;
 use sharp_luau::parser::parse;
 use sharp_luau::project;
+use sharp_luau::project::between::{between, Between};
 use sharp_luau::project::check::{Finding, Wishes};
 use sharp_luau::project::report::{self, Form};
+use sharp_luau::project::rojo::shown;
 use sharp_luau::project::uses::Wish;
 use sharp_luau::room::Mode;
 use sharp_luau::server::{self, Server};
@@ -54,7 +56,9 @@ serve   Checks games for the Studio plugin, until it is closed.
           --port     another port, for tests. The plugin uses 34910
           --timings  after each check, show where its time and memory went
 check   Looks for mistakes without running anything. PATH is a script, a folder
-        (searched for .luau and .lua files), or - for standard input.
+        (searched for .luau and .lua files), or - for standard input. In a folder
+        without a Rojo project file, it also finds what fails between its scripts:
+        \"game\" does that for a project
           --json     print one JSON object per problem and line
           --strict   exit with 1 for warnings too
           --errors   leave out warnings
@@ -238,6 +242,8 @@ fn check(args: &[String]) -> Outcome {
     if paths.is_empty() {
         return Err("check needs a script or a folder".into());
     }
+    let folders = paths.iter().filter(|path| path.is_dir());
+    let mut between: Vec<Between> = folders.flat_map(|path| between(path, mode.unwrap_or_default())).collect();
     let files = all_scripts(paths)?;
     let budget = Arc::new(Budget::with_mode(mode.unwrap_or_default()));
     let (mut errors, mut warnings) = (0, 0);
@@ -253,8 +259,17 @@ fn check(args: &[String]) -> Outcome {
             found
         });
         let mut found = found.map_err(|over| format!("{name}: {over:?}"))?;
-        found.retain(|d| !errors_only || d.severity == Severity::Error);
         let lines = LineMap::new(&source);
+        let place = shown(file);
+        for one in between.extract_if(.., |one| one.file == place) {
+            let has_line =
+                |other: &Diagnostic| other.severity == Severity::Error && lines.line(other.span.start) == one.line;
+            if !found.iter().any(has_line) && !lint::is_off(&source, one.rule) {
+                found.push(as_error(&one, &source, &lines));
+            }
+        }
+        found.sort_by_key(|one| one.span.start);
+        found.retain(|d| !errors_only || d.severity == Severity::Error);
         let mut out = String::new();
         for diagnostic in &found {
             match diagnostic.severity {
@@ -408,6 +423,18 @@ fn describe(args: &[String]) -> Outcome {
 fn as_warning(one: Simpler) -> Diagnostic {
     let (severity, rule) = (Severity::Warning, "SimplerCode");
     Diagnostic { severity, rule, message: one.message, span: one.span, because: Vec::new() }
+}
+
+/// What is wrong between two scripts is about a whole line.
+fn as_error(one: &Between, source: &[u8], lines: &LineMap) -> Diagnostic {
+    let line = one.line as usize;
+    let start: usize = source.split_inclusive(|byte| *byte == b'\n').take(line - 1).map(<[u8]>::len).sum();
+    let text = source[start..].split(|byte| *byte == b'\n').next().unwrap_or_default();
+    let first = text.iter().take_while(|byte| byte.is_ascii_whitespace()).count();
+    let last = text.trim_ascii_end().len().max(first);
+    let span = Span { start: (start + first) as u32, end: (start + last) as u32 };
+    debug_assert_eq!(lines.line(span.start), one.line);
+    Diagnostic { severity: Severity::Error, rule: one.rule, message: one.message.clone(), span, because: Vec::new() }
 }
 
 /// At most this many functions are shown.

@@ -28,30 +28,43 @@ const PROJECT: [&str; 2] = [".project.json", ".project.jsonc"];
 /// If there is no project file, or it can't be read.
 pub fn read(path: &Path) -> Result<Tree, String> {
     let file = if path.is_dir() { find(path)? } else { path.to_owned() };
-    let mut reader = Reader {
-        tree: Tree { file: shown(&file), ..Tree::default() },
-        around: Vec::new(),
-        ignored: Vec::new(),
-        size: 0,
-        things: 0,
-    };
+    let mut reader = Reader::new(&file);
     let name = file.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_owned();
     let name = PROJECT.iter().find_map(|ending| name.strip_suffix(ending)).unwrap_or(&name).to_owned();
     let project = reader.project_file(&file)?;
-    let root = reader.project(&file, &project, &name, &Manner { is_legacy: true });
-    let Some(root) = root else { return Err(format!("{}: there is nothing in this project", file.display())) };
-    if root.class == "DataModel" {
-        reader.tree.things = root.children;
-    } else {
-        // A library, or a plugin. Its scripts have to be somewhere.
-        reader.tree.note(format!(
-            "This project isn't a game but one {}, so it is checked as if it were in ReplicatedStorage",
-            root.class
-        ));
-        let class = "ReplicatedStorage".to_owned();
-        reader.tree.things = vec![Thing { name: class.clone(), class, children: vec![root], ..Thing::default() }];
+    reader.game(&file, &project, &name)
+}
+
+/// Reads a folder without a project file as Rojo would do it if somebody put it into ReplicatedStorage.
+///
+/// # Errors
+/// If there is nothing in it.
+pub fn read_folder(folder: &Path) -> Result<Tree, String> {
+    let project = Json::parse(r#"{"tree": {"$path": "."}}"#).expect("it is written right here");
+    let name = folder.file_name().and_then(|name| name.to_str()).unwrap_or("Folder").to_owned();
+    // The file isn't there. Its place says which folder the "." means.
+    let tree = Reader::new(folder).game(&folder.join(USUAL[0]), &project, &name)?;
+    Ok(Tree { is_part: true, ..tree })
+}
+
+/// Whether a project file says where the things of a folder go: one in it, in a folder inside, or in one around it.
+pub fn has_project(folder: &Path) -> bool {
+    fn is_inside(folder: &Path, depth: usize) -> bool {
+        let Ok(entries) = std::fs::read_dir(folder) else { return false };
+        entries.flatten().any(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => {
+                    depth < DEEPEST && !name.starts_with('.') && is_inside(&entry.path(), depth + 1)
+                }
+                Ok(_) => PROJECT.iter().any(|ending| name.ends_with(ending)),
+                Err(_) => false,
+            }
+        })
     }
-    Ok(reader.tree)
+    let real = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
+    let mut around = real.ancestors().skip(1);
+    is_inside(folder, 0) || around.any(|folder| USUAL.iter().any(|name| folder.join(name).is_file()))
 }
 
 /// The project file of a folder.
@@ -69,7 +82,7 @@ fn find(folder: &Path) -> Result<PathBuf, String> {
     match &all[..] {
         [one] => Ok(one.clone()),
         [] => Err(format!(
-            "{} has no Rojo project file, such as default.project.json. \"sharp-luau check\" looks at single scripts.",
+            "{} has no Rojo project file, such as default.project.json. \"sharp-luau check\" can look at a folder without one.",
             folder.display()
         )),
         _ => {
@@ -97,6 +110,29 @@ struct Reader {
 }
 
 impl Reader {
+    fn new(file: &Path) -> Self {
+        let tree = Tree { file: shown(file), ..Tree::default() };
+        Self { tree, around: Vec::new(), ignored: Vec::new(), size: 0, things: 0 }
+    }
+
+    /// Everything that a project file says, as a game.
+    fn game(mut self, file: &Path, project: &Json, name: &str) -> Result<Tree, String> {
+        let root = self.project(file, project, name, &Manner { is_legacy: true });
+        let Some(root) = root else { return Err(format!("{}: there is nothing in this project", file.display())) };
+        if root.class == "DataModel" {
+            self.tree.things = root.children;
+        } else {
+            // A library, or a plugin. Its scripts have to be somewhere.
+            self.tree.note(format!(
+                "This project isn't a game but one {}, so it is checked as if it were in ReplicatedStorage",
+                root.class
+            ));
+            let class = "ReplicatedStorage".to_owned();
+            self.tree.things = vec![Thing { name: class.clone(), class, children: vec![root], ..Thing::default() }];
+        }
+        Ok(self.tree)
+    }
+
     /// The text of a file. Says why, if there is none.
     fn text(&mut self, path: &Path) -> Option<String> {
         let named = shown(path);

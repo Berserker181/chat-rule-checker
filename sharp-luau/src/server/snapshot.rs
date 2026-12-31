@@ -173,6 +173,9 @@ impl Snapshot {
         if let Some(Json::Bool(true)) = body.get("unseen") {
             all.items.iter_mut().for_each(|item| item.runs.has_unseen = true);
         }
+        if let Some(Json::Bool(true)) = body.get("part") {
+            all.items.iter_mut().for_each(|item| item.runs.is_part = true);
+        }
         Ok(all)
     }
 

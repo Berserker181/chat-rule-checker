@@ -480,6 +480,8 @@ pub struct File<'a> {
     pub is_started: bool,
     /// Scripts of the game can be missing here.
     pub has_unseen: bool,
+    /// Nobody said that these scripts are the whole game.
+    pub is_part: bool,
     /// It starts right where it is, so nothing brings it to another side first.
     pub is_in_place: bool,
 }

@@ -208,6 +208,10 @@ impl<'t> Reader<'t> {
                 (None, ExprKind::Local(id)) => self.calls.entry(*id).or_default().push(call),
                 (Some((name, _)), _) => {
                     self.used.push(&call.func);
+                    // "self.zone.entered:Connect(...)" is also about what "self.zone" is.
+                    if let ExprKind::Field(object, ..) = &call.func.kind {
+                        self.used.extend(Some(&**object).filter(|object| matches!(object.kind, ExprKind::Field(..))));
+                    }
                     if matches!(&**name, "FireServer" | "InvokeServer") {
                         self.used.extend(call.args.first());
                     }

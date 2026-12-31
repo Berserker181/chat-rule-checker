@@ -1052,6 +1052,11 @@ impl<'w, 'a> Ask<'w, 'a> {
         }
         self.stands(name, |all| all & (mention::GIVEN | mention::RUN) != 0)
     }
+    /// Whether this name stands anywhere in a script.
+    pub fn is_said_in(self, file: FileId, name: &str) -> bool {
+        self.asker.note(MENTIONED, name);
+        self.game.scripts[file as usize].links.mentioned.contains_key(name)
+    }
     /// Whether a script that changes which names a function knows can give it this one.
     pub fn is_lent(self, name: &str) -> bool {
         self.asker.note(MENTIONED, name);
@@ -1331,6 +1336,7 @@ pub fn has_same_names(old: &Learned, new: &Learned) -> bool {
             objects: _,
             things: _,
             of_objects: _,
+            fills_itself: _,
         } = &script.links.module;
         print(&(is, shape::by_name(holds), shape::by_name(makes), extends))
     };

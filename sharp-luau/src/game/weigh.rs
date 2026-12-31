@@ -150,7 +150,7 @@ weigh!(Back<'_> { stored, parts } text, amount, done);
 weigh!(Record<'_> { params, calls, once, ends, passes, stores, registers, weak_close, weak_paid, back, accepts, typed }
     name, owner, line, method, rest, own, leak_line, stack_line, raw_line, save_line, slice, gives, returns, makes);
 weigh!(File<'_> { records, siblings, twins, requires, extends, cleans, listeners, readers }
-    module, number, script, reduces, watches, whole, hears_players, limited, side, is_started, has_unseen, is_in_place);
+    module, number, script, reduces, watches, whole, hears_players, limited, side, is_started, has_unseen, is_part, is_in_place);
 weigh!(Given<'_> { to, what });
 weigh!(Dispatch<'_> { names, folders } any, limited, checked, field);
 impl Weigh for Typed<'_> {
@@ -162,7 +162,7 @@ impl Weigh for Typed<'_> {
         }
     }
 }
-weigh!(Module<'_> { defs, loads, holds, makes, extends, types, objects, things, of_objects } open, is);
+weigh!(Module<'_> { defs, loads, holds, makes, extends, types, objects, things, of_objects } open, is, fills_itself);
 impl Weigh for crate::sources::Given {
     fn inside(&self, _: &mut Seen) -> usize {
         COUNTERS + self.name.len()

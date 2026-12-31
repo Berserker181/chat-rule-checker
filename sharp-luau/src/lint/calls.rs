@@ -641,15 +641,18 @@ impl Linter<'_> {
         if !is_child || !is_no_method() {
             return false;
         }
-        let hint = closest(name, self.api.member_names(ty));
-        // Roblox still knows some old names that start with a small letter, and doesn't list them all.
-        if hint.is_some_and(|hint| hint.eq_ignore_ascii_case(name)) {
+        if self.is_old_name(name) {
             return false;
         }
-        let hint = did_you_mean(hint);
+        let hint = did_you_mean(closest(name, self.api.member_names(ty)));
         let message = format!("{ty} has no '{name}', and a child has no function '{method}'{hint}");
         self.error("UnknownMember", *span, message);
         true
+    }
+
+    /// Roblox still knows some old names that start with a small letter, and doesn't list them all.
+    fn is_old_name(&self, name: &str) -> bool {
+        self.api.types.values().any(|ty| ty.members.keys().any(|member| member.eq_ignore_ascii_case(name)))
     }
 
     /// Checks the name that "GetPropertyChangedSignal" gets.
@@ -659,10 +662,8 @@ impl Linter<'_> {
         let is_there = self.api.member(ty, name).is_some()
             || !exact && self.api.descendant_has(ty, name)
             || self.api.hidden.contains_key(name);
-        let hint = closest(name, self.api.member_names(ty));
-        let is_old = hint.is_some_and(|hint| hint.eq_ignore_ascii_case(name));
-        if self.api.inherits(ty, "Instance") && !is_there && !is_old {
-            let hint = did_you_mean(hint);
+        if self.api.inherits(ty, "Instance") && !is_there && !self.is_old_name(name) {
+            let hint = did_you_mean(closest(name, self.api.member_names(ty)));
             let message = format!("{ty} has no property '{name}', so asking for its signal fails{hint}");
             self.error("UnknownMember", expr.span, message);
         }

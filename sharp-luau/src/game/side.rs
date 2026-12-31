@@ -25,6 +25,8 @@ pub struct Runs {
     pub is_in_place: bool,
     /// Some of the game can't be read, such as a model in an ".rbxm" file, and there can be scripts in it.
     pub has_unseen: bool,
+    /// Nobody said that these scripts are the whole game. What none of them has can still be there.
+    pub is_part: bool,
 }
 
 /// Modules in these places never reach a player, so only the server can use them.
@@ -65,6 +67,7 @@ impl Runs {
                 Side::Unknown => false,
             }),
             has_unseen: false,
+            is_part: false,
         }
     }
 }

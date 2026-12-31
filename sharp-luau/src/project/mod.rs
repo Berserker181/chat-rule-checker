@@ -4,6 +4,7 @@
 //! a file that Studio saved. Both make a [`Tree`]: the same things that the plugin sends. [`check`] hands them to the same
 //! server that the plugin talks to, so there is only one kind of check. [`report`] writes down what was found.
 
+pub mod between;
 pub mod check;
 pub mod glob;
 #[cfg(feature = "place-files")]
@@ -47,6 +48,8 @@ pub struct Tree {
     pub things: Vec<Thing>,
     /// What wasn't understood, and how often.
     pub notes: BTreeMap<String, usize>,
+    /// It's a folder of which nobody said that the whole game is in it.
+    pub is_part: bool,
 }
 
 impl Tree {

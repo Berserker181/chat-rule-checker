@@ -257,6 +257,11 @@ pub fn described<'a>(source: &'a [u8], parsed: &'a Parsed, books: HashMap<u32, &
     found
 }
 
+/// Whether a script turns a rule off for itself.
+pub fn is_off(source: &[u8], rule: &str) -> bool {
+    directives(source).0.contains(rule)
+}
+
 /// Reads `--!nolint` comments, with or without the name of a rule.
 fn directives(source: &[u8]) -> (HashSet<&'static str>, Vec<Diagnostic>) {
     let mut ignored = HashSet::new();

@@ -290,6 +290,7 @@ fn parse<'a>(script: &Script<'a>, picture: &Picture, aims: Aims<'a>) -> Read<'a>
             side: script.runs.side,
             is_started: script.runs.is_started,
             has_unseen: script.runs.has_unseen,
+            is_part: script.runs.is_part,
             is_in_place: script.runs.is_in_place,
             ..file
         },
