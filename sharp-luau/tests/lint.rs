@@ -29,6 +29,7 @@ const FINDS: &[(&str, Severity, &str)] = &[
     ("UnknownGlobal", Error, "pritn('hi')"),
     ("UnknownGlobal", Error, "helper() local function helper() end helper()"),
     ("UnknownGlobal", Warning, "print(speed)"),
+    ("AskedInVain", Warning, "local function go(door) print(door) end if door then go(door) end"),
     ("UnknownMember", Error, "print(math.flor(1.5))"),
     ("UnknownMember", Error, "print(Enum.Material.Wod)"),
     ("UnknownMember", Error, "local States = Enum.PlaybackState return function(x) return x == States.Canceled end"),
@@ -169,6 +170,62 @@ fn looks_past_a_loop_that_never_ends() {
     assert!(found.iter().all(|one| one.severity == Warning), "{found:#?}");
 }
 
+/// Names that a script asks for, although it only has them in another place.
+#[test]
+fn a_name_that_is_asked_for_in_vain() {
+    let told = |source: &str| -> Vec<(Severity, u32, String)> {
+        let lines = sharp_luau::diag::LineMap::new(source.as_bytes());
+        let found = check(source.as_bytes()).into_iter().filter(|one| one.rule == "AskedInVain");
+        found.map(|one| (one.severity, lines.line(one.span.start), one.message)).collect()
+    };
+    let says = |source: &str, line: u32, words: &str| {
+        let found = told(source);
+        assert!(
+            matches!(&found[..], [(Warning, at, message)] if *at == line && message.contains(words)),
+            "{source}: {found:#?}"
+        );
+    };
+    let use_it = "local function heal(human)\n\thuman.Health = 100\nend\nworkspace.ChildAdded:Connect(heal)\n";
+    says(&format!("{use_it}if human then\n\theal(human)\nend"), 5, "a parameter of the function on line 1");
+    says(
+        &format!("{use_it}for _, one in workspace:GetChildren() do\n\tif one == human then break end\nend"),
+        6,
+        "human",
+    );
+    says(
+        "local function get(level)\n\treturn level\nend\nlocal use = { level = level or 6 }\nreturn { get, use }",
+        4,
+        "level",
+    );
+    // Its declaration comes later.
+    says(
+        "local function stop()\n\tif not isOn then return end\n\tprint(1)\nend\nlocal isOn = true\nprint(isOn, stop)",
+        2,
+        "comes later",
+    );
+    // The function can't see the variable that its own line makes.
+    says(
+        "local touched = workspace.ChildAdded:Connect(function()\n\tif touched then print(1) end\nend)\nprint(touched)",
+        2,
+        "only exists after that statement",
+    );
+    // A wrong letter.
+    says(
+        "return function(unsafe, size)\n\tif not unasfe and size > 5 then return unsafe end\n\treturn size\nend",
+        2,
+        "did you mean 'unsafe'?",
+    );
+    says("return function()\n\tlocal freeMouse = workspace:GetAttribute('Free')\n\tprint(freeMouse)\n\treturn freemouse or 1\nend", 4, "did you mean 'freeMouse'?");
+    says(
+        "return function(level, last)\n\tif not levels or last > 5 then return level end\n\treturn 1\nend",
+        2,
+        "did you mean 'level'?",
+    );
+    // Each place that asks is wrong, and what only runs with the name isn't told again.
+    let twice = "local function show(frame) print(frame) end\nreturn function()\n\tif frame and frame.Parent then show(frame) end\n\tif frame and frame.Visible then show(frame) end\nend";
+    assert_eq!(told(twice).iter().map(|one| one.1).collect::<Vec<_>>(), [3, 4], "{:#?}", told(twice));
+}
+
 /// Correct code that looks a little like the mistakes above.
 const CLEAN: &[&str] = &[
     "",
@@ -246,6 +303,14 @@ const CLEAN: &[&str] = &[
     "local States = Enum.PlaybackState\nif game.Name == 'x' then States = { Canceled = 1 } :: any end\nprint(States.Canceled)",
     "local list = {}\ntable.insert(list, (string.gsub(game.Name, 'a', '')))\ntable.insert(list, 1, (game.Name:gsub('a', '')))\nprint(list)",
     "local const = 1\nif const then print(const) end\nwhile const == 2 do task.wait() end",
+    // These look for what another program has.
+    "local cloneref = cloneref or function(object) return object end\nprint(cloneref(workspace))",
+    "local ProtectGui = protectgui or function() end\nProtectGui(script.Parent)",
+    "local frequest, copy = request or print, setclipboard or print\nprint(frequest, copy)",
+    "local function makeFolder(name)\n\tif type(makefolder) == 'function' then makefolder(name) end\nend\nmakeFolder('a')",
+    "if saveinstance then saveinstance() end\nlocal function save(instance) print(instance) end\nsave(1)",
+    "if lib and lib.get then print(lib.get()) end\nlocal function find(lab) return lab end\nprint(find(1))",
+    "return function(Player) if Players then print(Players.LocalPlayer == Player) end end",
 ];
 
 #[test]

@@ -14,6 +14,7 @@ fn each_kind_of_hint_is_found() {
     assert_eq!(hints("local function a() end\nlocal S = require(script.S)"), "unused-code@1 unused-code@2");
     assert_eq!(hints("local function f()\n\treturn 1\nend\nprint(f())\nwait(1)"), "old-function@5");
     assert_eq!(hints("local t = { a = 1, a = 2 }\nprint(t)"), "odd-code@1");
+    assert_eq!(hints("local function go(door)\n\tprint(door)\nend\nif door then go(door) end"), "odd-code@4");
     assert_eq!(hints("while true do\n\ttask.wait()\nend\nprint(1)"), "unreachable-code@4");
 }
 

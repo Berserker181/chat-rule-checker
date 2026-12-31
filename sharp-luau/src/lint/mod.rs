@@ -38,6 +38,10 @@ pub const RULES: &[(&str, &str)] = &[
     ("Syntax", "the script does not follow the grammar, and cannot start"),
     ("TypeMismatch", "a value is used in a way that its type does not allow"),
     ("UnknownGlobal", "a name that is neither built in nor assigned in the script"),
+    (
+        "AskedInVain",
+        "a condition about a name that only exists in another place of the script, or is spelled in another way there",
+    ),
     ("UnknownMember", "a function, property or enum item that does not exist"),
     ("UnknownType", "a class or service name that does not exist"),
     ("ReadOnlyMember", "an assignment to something that cannot be changed"),
@@ -346,6 +350,15 @@ enum Use {
     Read,
     /// Called or indexed, which fails if there is no value.
     Needed,
+}
+
+/// Whether two names are the same, or differ by one letter or by big and small letters. One and many are different
+/// things, and short names look alike anyway.
+fn is_nearly(name: &str, other: &str) -> bool {
+    let is_same_word = other.trim_end_matches('s') == name.trim_end_matches('s');
+    name == other
+        || name.len() > 4
+            && (other.eq_ignore_ascii_case(name) || !is_same_word && roblox::distance(name, other, 1) == Some(1))
 }
 
 struct GlobalUse {
@@ -1360,6 +1373,7 @@ impl<'a> Linter<'a> {
             .filter(|global| self.asks_if_there(global.span, global.function != 0))
             .map(|global| &*global.name)
             .collect();
+        let in_vain = self.asked_in_vain(&asked);
         let mut unknown = Unknown::default();
         for global in &uses {
             self.steps.tick();
@@ -1383,6 +1397,8 @@ impl<'a> Linter<'a> {
                 && !self.tried.contains(name)
             {
                 self.unknown_global(global, &mut unknown);
+            } else if in_vain.contains(name) && self.asks_if_there(global.span, false) {
+                self.never_there(global, &mut unknown);
             }
         }
         for (name, start) in first {
@@ -1393,6 +1409,56 @@ impl<'a> Linter<'a> {
             }
         }
         self.forget_other_programs();
+    }
+
+    /// The names that a script only asks for, although it has a variable with that name, or nearly that name, in another
+    /// place: "if humanoid then" outside of the function that gets the humanoid. Who looks for something of another
+    /// program has no such variable, or makes it from there: "local request = request or http_request".
+    fn asked_in_vain<'n>(&self, asked: &HashSet<&'n str>) -> HashSet<&'n str> {
+        if self.only_errors || self.is_second {
+            return HashSet::default();
+        }
+        let is_known = |name: &str| {
+            self.api.globals.contains_key(name)
+                || self.assigned.contains(name)
+                || self.tried.contains(name)
+                || [&TEST_GLOBALS[..], &FOREIGN_GLOBALS, &ONLY_ELSEWHERE].iter().any(|names| names.contains(&name))
+        };
+        let is_service = |name: &str| self.api.types.get(name).is_some_and(|ty| ty.service);
+        // "if not levels then" next to a "level" is a mistake too, but not "if Players then" next to a "Player".
+        let is_plural = |name: &str, other: &str| {
+            name.len() > 4 && name.trim_end_matches('s') == other.trim_end_matches('s') && !is_service(name)
+        };
+        let is_near = |name: &str, other: &str| is_nearly(name, other) || is_plural(name, other);
+        let has = |name: &str| self.ast.locals.iter().any(|local| is_near(name, &local.name));
+        let found: HashSet<&str> = asked.iter().copied().filter(|name| !is_known(name) && has(name)).collect();
+        if found.is_empty() {
+            return found;
+        }
+        let mut taken: HashSet<Rc<str>> = HashSet::default();
+        let mut take = |vars: &[LocalId], value: Part| {
+            // "local connection = event:Connect(function() connection:Disconnect() end)" makes nothing from it: the
+            // function can't see the variable yet.
+            let (mut functions, mut names) = (Vec::new(), Vec::new());
+            value.walk(&mut |_| {}, &mut |expr| match &expr.kind {
+                ExprKind::Function(_) => functions.push(expr.span),
+                ExprKind::Global(name) if found.contains(&**name) => names.push((name, expr.span)),
+                _ => {}
+            });
+            for (name, at) in names {
+                let is_inside = functions.iter().any(|func| func.start <= at.start && at.end <= func.end);
+                let mut vars = vars.iter().map(|var| &*self.ast.locals[*var].name);
+                if vars.any(|var| is_near(name, var) && !(is_inside && var == &**name)) {
+                    taken.insert(name.clone());
+                }
+            }
+        };
+        self.ast.main.body.each_stat(&mut |stat| match &stat.kind {
+            StatKind::Local { vars, values } => values.iter().for_each(|value| take(vars, Part::Expr(value))),
+            StatKind::LocalFunction { var, func } => take(&[*var], Part::Function(func)),
+            _ => {}
+        });
+        found.into_iter().filter(|name| !taken.contains(*name)).collect()
     }
 
     /// The same for a script that gets names from somewhere else. One that it only has as a variable in another place was
@@ -1453,11 +1519,7 @@ impl<'a> Linter<'a> {
 
     /// Does a variable that can be used right here have nearly the same name, such as "service" for "sevrice"?
     fn is_nearly_here(&self, name: &str) -> bool {
-        let is_near = |(id, _): &(LocalId, usize)| {
-            let here = &*self.ast.locals[*id].name;
-            let is_same_word = here.trim_end_matches('s') == name.trim_end_matches('s');
-            here.eq_ignore_ascii_case(name) || !is_same_word && roblox::distance(name, here, 1) == Some(1)
-        };
+        let is_near = |(id, _): &(LocalId, usize)| is_nearly(name, &self.ast.locals[*id].name);
         name.len() > 4 && !self.api.globals.contains_key(name) && self.scope.iter().any(is_near)
     }
 
@@ -1483,19 +1545,39 @@ impl<'a> Linter<'a> {
         if self.only_errors && severity == Severity::Warning {
             return;
         }
+        let message = format!("'{}' does not exist here: {}", global.name, self.why_unknown(global, seen));
+        self.report(severity, "UnknownGlobal", global.span, message);
+    }
+
+    /// The same for a place that asks whether there is such a thing. It doesn't stop there.
+    fn never_there(&mut self, global: &GlobalUse, seen: &mut Unknown<'a>) {
+        let why = self.why_unknown(global, seen);
+        self.warn(
+            "AskedInVain",
+            global.span,
+            format!("'{}' does not exist here, so it is always nil: {why}", global.name),
+        );
+    }
+
+    fn why_unknown(&self, global: &GlobalUse, seen: &mut Unknown<'a>) -> String {
         let name = &*global.name;
         if seen.locals.is_empty() {
             for local in &self.ast.locals {
                 seen.locals.entry(&local.name).or_default().push(local);
             }
             seen.locals.values_mut().for_each(|locals| locals.sort_by_key(|local| local.span.start));
+            self.ast.main.body.each_stat(&mut |stat| {
+                if let (StatKind::Local { vars, .. }, true) = (&stat.kind, stat.has_functions) {
+                    seen.makes.extend(vars.iter().map(|var| (self.ast.locals[*var].span.start, stat.span)));
+                }
+            });
         }
         // The closest declaration, one above if possible.
         let local = seen.locals.get(name).map(|locals| {
             let above = locals.partition_point(|local| local.span.start <= global.span.start);
             locals[above.saturating_sub(1)]
         });
-        let explanation = match local {
+        match local {
             Some(local) => {
                 let line = self.lines.line(local.span.start);
                 match local.kind {
@@ -1504,6 +1586,10 @@ impl<'a> Linter<'a> {
                     }
                     _ if local.span.start > global.span.start => {
                         format!("its declaration on line {line} comes later; move that above this line")
+                    }
+                    // "local touched = part.Touched:Connect(function() touched:Disconnect() end)"
+                    _ if seen.makes.get(&local.span.start).is_some_and(|stat| global.span.end <= stat.end) => {
+                        format!("the one from line {line} only exists after that statement; declare it in a line above")
                     }
                     _ => format!("the one declared on line {line} only exists inside its own block"),
                 }
@@ -1516,9 +1602,7 @@ impl<'a> Linter<'a> {
                     explanation
                 }
             },
-        };
-        let message = format!("'{name}' does not exist here: {explanation}");
-        self.report(severity, "UnknownGlobal", global.span, message);
+        }
     }
 
     /// What somebody who wrote a name that nothing declares may have meant.
@@ -1552,6 +1636,8 @@ impl<'a> Linter<'a> {
 struct Unknown<'a> {
     /// Every local by its name, from top to bottom.
     locals: HashMap<&'a str, Vec<&'a Local>>,
+    /// The statements that make locals, by the place of the local, if a function is written in them.
+    makes: HashMap<u32, Span>,
     explanations: HashMap<String, String>,
 }
 

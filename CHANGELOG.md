@@ -23,6 +23,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Corrected:** listeners of remotes that a script keeps in a table are heard.
 - The program is about 1 MB larger, because the checker knows more.
 - **Finds more:** fields that a class certainly doesn't have, if its own script makes all of its objects, names that a script itself sets as a global, and values that Luau's own functions can't take.
+- **New hint:** a condition about a name that only exists in another place of the script, or that is spelled in another way there, as in `if humanoid then` outside of the function that gets the `humanoid`, or `if freemouse then` where the variable is called `freeMouse`. Such a name is always nil. The message about a name that a function uses inside of its own `local ... =` now says so.
 - **New hints under "This line may not do what you meant":** `self._inital` where the script only sets `self._initial`, and conditions with Enum items that are always true, as in `kind ~= Enum.KeyCode.A or kind ~= Enum.KeyCode.B`.
 - **Fewer wrong errors:** functions that a script only uses after asking whether they are there, and scripts for other programs that run Luau.
 - **Corrected:** a function that saves isn't taken for a save where it is only made, and a save that keeps the higher number is no longer reported as one that can wipe data.

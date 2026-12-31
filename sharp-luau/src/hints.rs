@@ -22,6 +22,7 @@ const RULES: [(&str, &[&str]); 4] = [
             "UninitializedLocal",
             "AlwaysTrue",
             "MisspelledField",
+            "AskedInVain",
             "ComparisonPrecedence",
             "MisleadingAndOr",
             "DuplicateCondition",

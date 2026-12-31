@@ -570,7 +570,8 @@ impl<'t> Part<'t> {
         }
     }
 
-    fn walk(self, on_stat: &mut dyn FnMut(&'t Stat), on_expr: &mut dyn FnMut(&'t Expr)) {
+    /// Visits every statement and every expression in it, each one before what is inside it.
+    pub fn walk(self, on_stat: &mut dyn FnMut(&'t Stat), on_expr: &mut dyn FnMut(&'t Expr)) {
         match self {
             Part::Expr(expr) | Part::Maybe(expr) => expr.go_through(on_stat, on_expr),
             Part::Target(expr) => {

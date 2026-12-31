@@ -65,6 +65,7 @@
 	"lint rules": [
 		"AlwaysTrue",
 		"ArgumentCount",
+		"AskedInVain",
 		"BuiltinGlobalWrite",
 		"CallbackResult",
 		"CommentDirective",
