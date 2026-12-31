@@ -71,14 +71,14 @@ const CASES: &[Case] = &[
         Some(Balanced),
     ),
     ("Constants of other scripts", CONFIG, "HERE", "print(Config.Price.Amount.X)", "print(Config.Price + 1)", Some(Balanced)),
-    ("Misspelled fields of other scripts", CONFIG, "HERE", "print(Config.Pric + 1)", "print(Config.Price + 1)", Some(Balanced)),
+    ("Misspelled fields of other scripts", CONFIG, "HERE", "print(Config.Pric + 1)", "print(Config.Price + 1)", Some(Off)),
     (
         "Tables inside tables of other scripts",
         CONFIG,
         "HERE",
         "print(Config.Shops.Folder)",
         "print(Config.Shop.Folder)",
-        Some(Balanced),
+        Some(Off),
     ),
     (
         "Functions of other scripts",

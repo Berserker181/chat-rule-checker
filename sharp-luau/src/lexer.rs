@@ -177,7 +177,8 @@ impl<'a> Lexer<'a> {
         let c = self.peek(0);
         if c.is_ascii_alphabetic() || c == b'_' {
             let name = self.name();
-            return match KEYWORDS.iter().find(|k| **k == name) {
+            // Looking at the first letter alone rules out most of them, and is much faster.
+            return match KEYWORDS.iter().find(|k| k.as_bytes()[0] == c && **k == name) {
                 Some(keyword) => Tok::Sym(keyword),
                 None => Tok::Name(self.names.entry(name).or_insert_with(|| name.into()).clone()),
             };
@@ -220,7 +221,7 @@ impl<'a> Lexer<'a> {
             _ => {}
         }
         for symbol in PUNCTUATION {
-            if self.src[start..].starts_with(symbol.as_bytes()) {
+            if symbol.as_bytes()[0] == c && self.src[start..].starts_with(symbol.as_bytes()) {
                 self.pos += symbol.len();
                 return Tok::Sym(symbol);
             }

@@ -43,6 +43,7 @@ fn a_field_that_the_module_does_not_have() {
 fn nothing_fails_if_nobody_needs_the_field() {
     assert_eq!(with_prices("print(Prices.drinks)"), []);
     assert_eq!(with_prices("if Prices.drinks then\n\tprint(Prices.drinks.water)\nend"), []);
+    assert_eq!(with_prices("while Prices.drinks do\n\tprint(Prices.drinks.water)\n\ttask.wait()\nend"), []);
     assert_eq!(with_prices("local water = Prices.drinks and Prices.drinks.water\nprint(water)"), []);
 }
 

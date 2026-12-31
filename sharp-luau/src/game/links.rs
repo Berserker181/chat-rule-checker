@@ -174,7 +174,7 @@ fn describe<'a>(p: &Parsed<'a>, file: &File<'a>) -> Module<'a> {
     info.things.clone_from(&p.sources.gives);
     info.types = p.exports.iter().map(|(name, sort)| (name.clone(), p.typed(*sort))).collect();
     info.fills_itself = (1..size).any(|at| {
-        p.code(at) == "self" && p.code(at + 1) == "[" && p.text(at + 2).is_none() && p.code(p.end_of(at + 1) + 1) == "="
+        p.code(at + 1) == "[" && p.code(at) == "self" && p.text(at + 2).is_none() && p.code(p.end_of(at + 1) + 1) == "="
     });
     let Some(at) = p.return_at else { return info };
     // "if IsServer() then return require(script.Server) end return require(script.Client)"
@@ -687,9 +687,11 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
     all.folders = p.aims.folders().to_vec();
     all.path = p.aims.path().into();
     all.starts = file.is_started || p.return_at.is_none();
-    all.needs_more = file.is_part || (1..=p.size()).any(|index| loads_unknown(p, index));
-    all.loads_unknown = (1..=p.size()).any(|index| loads_unknown(p, index) && !answers_all(p, index));
-    all.answers_all = (1..=p.size()).any(|index| answers_all(p, index));
+    let unknown: Vec<At> = (1..=p.size()).filter(|index| loads_unknown(p, *index)).collect();
+    all.needs_more = file.is_part || !unknown.is_empty();
+    // Whatever answers for all names is among them.
+    all.answers_all = unknown.iter().any(|index| answers_all(p, *index));
+    all.loads_unknown = unknown.iter().any(|index| !answers_all(p, *index));
     all.wants = wanted(p);
     for name in p.type_fields.iter().filter(|name| name.len() > 2) {
         *all.mentioned.entry(name).or_default() |= mention::TYPED;
@@ -1544,13 +1546,14 @@ impl<'a> Checking<'_, 'a> {
     }
 
     /// Does the script look whether "Module.name" is there, as in: if Module.name then Module.name() end
+    /// Loops do that as well: while Module.name do Module.name() end
     fn asks_for(&self, call: At) -> bool {
         let p = self.p;
         (1..=p.size()).any(|index| {
             p.code(index) == p.code(call)
                 && p.code(index + 1) == "."
                 && p.code(index + 2) == p.code(call + 2)
-                && (matches!(p.code(index - 1), "if" | "elseif" | "not" | "and" | "or")
+                && (matches!(p.code(index - 1), "if" | "elseif" | "not" | "and" | "or" | "while" | "until")
                     || p.code(index - 1) == "(" && matches!(p.code(index - 2), "type" | "typeof")
                     || matches!(p.code(index + 3), "then" | "and" | "or" | "==" | "~="))
                 && p.code(index + 3) != "("

@@ -99,8 +99,8 @@ fn is_class(p: &Parsed, name: At) -> bool {
 
 /// The methods that need what only objects have, for the class that a module gives at `name`.
 pub fn given_as_class<'a>(p: &Parsed<'a>, name: At) -> Map<&'a str, &'a str> {
-    let is_there = || (1..=p.size()).any(|at| p.name(at) == p.name(name) && is_class(p, at));
-    if is_there() && keeps_to_itself(p, p.code(name), |_| false) {
+    let is_there = || (1..=p.size()).any(|at| is_class(p, at) && p.name(at) == p.name(name));
+    if p.mentions.contains("__index") && is_there() && keeps_to_itself(p, p.code(name), |_| false) {
         learn(p, p.code(name)).methods
     } else {
         Map::default()
@@ -110,6 +110,9 @@ pub fn given_as_class<'a>(p: &Parsed<'a>, name: At) -> Map<&'a str, &'a str> {
 impl<'a> Checking<'_, 'a> {
     pub(super) fn check_class_itself(&mut self) {
         let (Some(game), p) = (self.game, self.p) else { return };
+        if !p.mentions.contains("__index") {
+            return;
+        }
         for made in (1..=p.size()).filter(|at| is_class(p, *at)) {
             let class = p.code(made);
             let is_it = |at: &At| p.name(*at) == p.name(made) && !p.is_part(*at) && p.is_name(at + 2);
