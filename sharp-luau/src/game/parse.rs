@@ -1273,6 +1273,12 @@ impl<'a> Parsed<'a> {
         is_deeper.then(|| module.field(self.code(range.first + 2))?.made_by(self.code(range.first + 4))).flatten()
     }
 
+    /// The same, if nothing is done with what the function makes: not for "Pet.new():named("Rex")".
+    pub fn made_only_at(&self, range: Range) -> Option<Target<'a>> {
+        let is_whole = |at: At| self.code(at) == "(" && self.end_of(at) == range.last;
+        self.made_at(range).filter(|_| is_whole(range.first + 3) || is_whole(range.first + 5))
+    }
+
     /// The module that a value stands for, or what it takes out of one: "require(Shop)", "Shop" and "Shop.buy".
     pub fn taken_at(&self, range: Range) -> Option<Target<'a>> {
         if self.is_of_roblox(range.first) {

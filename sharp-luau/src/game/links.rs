@@ -333,6 +333,10 @@ fn objects_of<'a>(p: &Parsed<'a>, class: &str, bases: &[Target]) -> Option<Vec<&
                 is_made = true;
             }
             "rawset" => return None,
+            // function self:sell()
+            "function" if p.is_name(index + 1) && p.is_part(index + 3) && p.code(index + 1) != class => {
+                fields.push(p.code(index + 3));
+            }
             "=" if p.code(index - 1) == "]" => {
                 let open = p.open_of(index - 1)?;
                 // "self[key] = nil" only takes things away.
@@ -922,10 +926,15 @@ impl<'a> Checking<'_, 'a> {
         for index in 1..=p.size() {
             if matches!(p.code(index + 1), "." | ":") && p.is_name(index + 2) && p.code(index + 3) == "(" {
                 let is_in_table = p.code(index) == "]";
+                let source = || p.source_at(index).and_then(|source| p.made_only_at(source)).filter(Target::is_made);
                 if let Some(object) = p.object_at(index + 2) {
                     if is_in_table || changes.get(&p.name(index)) == Some(&1) {
                         self.check_made_call(index, object);
                     }
+                } else if let Some(object) = source().filter(|object| self.is_simple(*object)) {
+                    let before = self.problems.len();
+                    self.check_made_call(index, object);
+                    self.problems[before..].iter_mut().for_each(|problem| problem.yields = true);
                 }
             }
             if matches!(p.code(index - 1), "." | ":") && p.is_name(index) && p.code(index + 1) == "(" {
@@ -1698,6 +1707,12 @@ impl<'a> Checking<'_, 'a> {
         Some(Class { parts: std::iter::once(own).chain(base).collect() })
     }
 
+    /// Whether everything is known that an object like this has.
+    fn is_simple(&self, object: Target<'a>) -> bool {
+        let reached = self.game.expect("only called with a game").reach(object);
+        reached.part.is_none() && self.class_of(reached.module).is_some()
+    }
+
     /// "self:sel()" in a function of a class that has "sell". Only if the names are nearly the same: "self:update()" is
     /// often there for a class that somebody builds on this one.
     fn check_own_call(&mut self, index: At) {
@@ -1803,7 +1818,7 @@ impl<'a> Checking<'_, 'a> {
             let is_one = said == mention::NEEDED && (!is_variable || is_set_once(p.name(object)));
             p.object_at(index).filter(|_| is_one)
         } else {
-            p.source_at(object).and_then(|source| p.made_at(source))
+            p.source_at(object).and_then(|source| p.made_only_at(source))
         };
         let Some(made) = made.filter(Target::is_made) else { return };
         let is_new =
