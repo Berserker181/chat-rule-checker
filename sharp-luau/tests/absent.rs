@@ -318,6 +318,7 @@ fn a_package_beside_others() {
     assert_eq!(wrong("several-inside", "return require(script.Parent.src.Till).open(1)"), 1);
 }
 
+/// Each folder in "shared" is a package of its own, and a tool puts what they need beside them.
 #[test]
 fn a_folder_of_packages_is_filled_by_a_tool() {
     let script = format!("{SHARED}require(Shared.Dev.Sword)");
