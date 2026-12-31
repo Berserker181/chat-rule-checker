@@ -750,6 +750,12 @@ impl Linter<'_> {
             Type::Number
         } else if is(TEXT) {
             Type::Str
+        } else if is(TABLE) {
+            Type::Table
+        } else if is(FUNCTION) {
+            Type::Function
+        } else if is(TRUE | FALSE) {
+            Type::Bool
         } else {
             Type::Unknown
         }

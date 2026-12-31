@@ -2,7 +2,7 @@
 //! happens. [`crate::flow`] goes along this list to know what is in a table, and what a function gets.
 
 use crate::quick::{Map as HashMap, Set as HashSet};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::ast::*;
@@ -224,6 +224,13 @@ pub struct Acts<'t> {
     loose_end: Option<u32>,
     /// The tables that can stand behind others.
     pub bases: HashMap<LocalId, Base<'t>>,
+    /// The table that each "self" is an object of: "function Door:open()", also "function Door.open(self)" if that is a
+    /// class.
+    objects: HashMap<LocalId, LocalId>,
+    /// Every name that something other than "function Door:open()" gives a value to.
+    given: HashSet<&'t str>,
+    /// The functions of tables that do nothing yet: a class that is built on this one has the real one.
+    stubs: HashSet<FunctionId>,
     /// For each variable that inner functions use too, the first place where one of these can run. Before that, nobody
     /// else can do anything with its table. There is none for the other variables.
     pub late: HashMap<LocalId, u32>,
@@ -290,6 +297,9 @@ impl<'t> Acts<'t> {
             loose_end: None,
             mentions: Vec::new(),
             bases: HashMap::default(),
+            objects: HashMap::default(),
+            given: HashSet::default(),
+            stubs: HashSet::default(),
             late: HashMap::default(),
             first_late: HashMap::default(),
         };
@@ -383,6 +393,7 @@ impl<'t> Acts<'t> {
         let ast = self.ast;
         let mut bases: HashMap<LocalId, Base<'t>> = HashMap::default();
         let mut strange: HashSet<LocalId> = HashSet::default();
+        let mut objects: Vec<(LocalId, LocalId, bool)> = Vec::new();
         ast.main.body.each_stat(&mut |stat| match &stat.kind {
             StatKind::Local { vars, values } => {
                 for (id, value) in vars.iter().zip(values) {
@@ -414,7 +425,15 @@ impl<'t> Acts<'t> {
             }
             StatKind::Function { target, func } => {
                 if let Some((id, name)) = field_of(target) {
-                    bases.get_mut(&id).into_iter().for_each(|base| base.put(name, Put::Function(func.id)));
+                    bases.get_mut(&id).into_iter().for_each(|base| {
+                        base.put(name, Put::Function(func.id));
+                    });
+                    if is_stub(func) {
+                        self.stubs.insert(func.id);
+                    }
+                    if let Some(first) = func.params.first().filter(|first| !ast.locals[**first].assigned()) {
+                        objects.push((*first, id, func.is_method));
+                    }
                 }
             }
             StatKind::Assign { targets, values } => {
@@ -452,7 +471,64 @@ impl<'t> Acts<'t> {
             }
         });
         bases.retain(|id, _| !strange.contains(id));
+        objects.retain(|(object, class, is_method)| {
+            let is_class = || {
+                let index = bases.get(class).and_then(|base| base.get("__index"));
+                matches!(index, Some([Put::Value(value)]) if matches!(value.kind, ExprKind::Local(id) if id == *class))
+            };
+            bases.contains_key(class) && (*is_method || &*ast.locals[*object].name == "self" && is_class())
+        });
+        if !objects.is_empty() {
+            self.find_given();
+        }
+        self.objects = objects.into_iter().map(|(object, class, _)| (object, class)).collect();
         self.bases = bases;
+    }
+
+    fn find_given(&mut self) {
+        let ast = self.ast;
+        let mut given: Vec<&'t Expr> = Vec::new();
+        let names = Cell::new(HashSet::default());
+        let add = |name: &'t str| {
+            let mut all = names.take();
+            all.insert(name);
+            names.set(all);
+        };
+        ast.main.body.walk(
+            &mut |stat| match &stat.kind {
+                StatKind::Assign { targets, .. } => given.extend(targets),
+                StatKind::Compound { target, .. } => given.push(target),
+                StatKind::Function { target, .. } if field_of(target).is_none() => given.push(target),
+                _ => {}
+            },
+            &mut |expr| {
+                let ExprKind::Table(items) = &expr.kind else { return };
+                for item in items {
+                    match item {
+                        TableItem::Named(name, ..) => add(name),
+                        TableItem::Keyed(key, _) => literal_name(key).into_iter().for_each(add),
+                        TableItem::Positional(_) => {}
+                    }
+                }
+            },
+        );
+        for target in given {
+            match &target.kind {
+                ExprKind::Field(_, name, _) => add(name),
+                ExprKind::Index(_, key) => literal_name(key).into_iter().for_each(add),
+                _ => {}
+            }
+        }
+        self.given = names.into_inner();
+    }
+
+    /// The function that `self:open()` calls: the one of the class of which "self" is an object, if every object of it
+    /// has that one.
+    pub fn method_of(&self, object: &Expr, name: &str) -> Option<FunctionId> {
+        let ExprKind::Local(id) = object.ungrouped().kind else { return None };
+        let class = self.objects.get(&id).copied().unwrap_or(id);
+        let [Put::Function(function)] = self.bases.get(&class)?.get(name)? else { return None };
+        (!self.given.contains(name) && !self.stubs.contains(function)).then_some(*function)
     }
 
     /// See [`Self::late`].
@@ -1321,6 +1397,28 @@ fn field_of(target: &Expr) -> Option<(LocalId, &Rc<str>)> {
         ExprKind::Local(id) => Some((id, name)),
         _ => None,
     }
+}
+
+fn literal_name(expr: &Expr) -> Option<&str> {
+    match &expr.ungrouped().kind {
+        ExprKind::Str(text) => std::str::from_utf8(text).ok(),
+        _ => None,
+    }
+}
+
+/// Whether a function does nothing by itself yet: it is empty, only calls something ("Log.warn("Monitor has to do this")"),
+/// or gives back something fixed.
+fn is_stub(func: &Function) -> bool {
+    let is_fixed = |value: &Expr| match &value.ungrouped().kind {
+        ExprKind::Nil | ExprKind::Bool(_) | ExprKind::Number(_) | ExprKind::Str(_) => true,
+        ExprKind::Table(items) => items.is_empty(),
+        _ => false,
+    };
+    func.body.stats.iter().all(|stat| match &stat.kind {
+        StatKind::Return(values) => values.iter().all(is_fixed),
+        StatKind::Call(_) => true,
+        _ => false,
+    })
 }
 
 fn is_global(expr: &Expr, wanted: &str) -> bool {
