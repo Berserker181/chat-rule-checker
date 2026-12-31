@@ -1722,6 +1722,10 @@ impl<'t, 'p> Walk<'t, 'p> {
                 if is_later && fact.other().is_some_and(|other| !self.is_lasting(other, said.end, asked)) {
                     return;
                 }
+                if let Some(id) = self.is_wrapped(subject, fact, &state).filter(|_| !is_later) {
+                    set(&mut state, id as u32, Value::kinds(TABLE | OTHER));
+                    return;
+                }
                 let place = match &subject.kind {
                     ExprKind::Local(id) if self.shared.is_tracked(self.ast, *id as u32, function) => {
                         if is_later && self.paths.is_changed(*id as u32, said.end, asked) {
@@ -1895,6 +1899,18 @@ impl<'t, 'p> Walk<'t, 'p> {
         // Texts and objects have fields too, so an answer about the field may not be about this table.
         let site = Some(self.value(object, state, &mut Vec::new())).filter(|value| !value.can(TEXT | OTHER))?.site()?;
         state.table(site).map(|_| (site, key))
+    }
+
+    /// `value:IsA("Model") and typeof(value.unwrap) == "function"`: no model has such a function, so the variable holds
+    /// something of the game's own that answers like one.
+    fn is_wrapped(&self, subject: &Expr, fact: Fact, state: &State) -> Option<LocalId> {
+        let (ExprKind::Field(object, name, _), Fact::Type("function", true)) = (&subject.kind, fact) else {
+            return None;
+        };
+        let ExprKind::Local(id) = object.kind else { return None };
+        let value = self.get(state, id as u32);
+        let What::Object(class, false) = &value.what else { return None };
+        (api().member(class, name).is_none() && !api().descendant_has(class, name)).then_some(id)
     }
 
     /// What it can still be if this is so.

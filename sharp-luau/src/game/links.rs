@@ -1720,7 +1720,15 @@ impl<'a> Checking<'_, 'a> {
             let is_heard = |name| game.hears(name, way) || game.is_mentioned(name) || game.is_heard_as_other(name);
             let is_missing = is_known(p, index - 2) && !names().any(is_heard);
             let is_of_chat = || names().any(|name| CHAT_REQUESTS.contains(&name));
-            if is_missing && !is_of_chat() && !is_called_otherwise(p, remote) && !asks_for_class(p, index - 2) {
+            // What a module does that nobody loads here can belong to another place of the same project.
+            let is_sent = || p.module.is_none() || game.is_loaded(self.file.script as FileId);
+            if is_missing
+                && !is_of_chat()
+                && !is_called_otherwise(p, remote)
+                && !asks_for_class(p, index - 2)
+                && !is_only_in_studio(p, index)
+                && is_sent()
+            {
                 self.report(Problem::new("unheard-remote", p.line(index)));
             }
             return;
@@ -1749,6 +1757,22 @@ impl<'a> Checking<'_, 'a> {
             self.report(Problem { todo: Some(todo), ..Problem::new("player-sent-twice", p.line(index)) });
         }
     }
+}
+
+/// "if RunService:IsStudio() and debugger then debugger:FireServer() end": a plugin of Studio listens.
+fn is_only_in_studio(p: &Parsed, index: At) -> bool {
+    p.conditions(index).into_iter().filter(|(_, is_true)| *is_true).any(|(start, _)| {
+        let then = (start..index).find(|at| p.code(*at) == "then").unwrap_or(start);
+        // local isStudio = RunService:IsStudio()
+        let value = |at: At| p.assigned.get(p.name(at)).filter(|_| p.is_name(at) && !p.is_part(at));
+        let is_it = |at: At| {
+            let is_asked = p.code(at) == "IsStudio" && p.code(at - 1) == ":" && p.code(p.path_start(at) - 1) != "not";
+            let is_kept =
+                || value(at).is_some_and(|value| (value.first..=value.last).any(|at| p.code(at) == "IsStudio"));
+            is_asked || is_kept() && p.code(at - 1) != "not"
+        };
+        !(start..then).any(|at| p.code(at) == "or") && (start..then).any(is_it)
+    })
 }
 
 /// "if step.Event:IsA("RemoteEvent") then step.Event:FireServer()": whoever calls this decides which one it is.

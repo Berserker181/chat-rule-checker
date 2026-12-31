@@ -579,6 +579,10 @@ impl<'a> Checking<'_, 'a> {
         if !is_typed || trust.limited || !world.has(own(number), facts::FILTERS) || self.is_for_chat(func) {
             return;
         }
+        // Their scripts send "Open" and the number of a door.
+        if !self.can_be_text(number, trust.skip) || self.is_given_once(func) {
+            return;
+        }
         if !world.has(own(number), facts::LIMITS) {
             let player = func.param(1);
             let mut edits = Vec::new();
@@ -608,6 +612,58 @@ impl<'a> Checking<'_, 'a> {
             }
         }
     }
+    /// Does this handler stop if there is a text already, so that nobody can change it?
+    /// if profile.studioName then return end ... profile.studioName = result
+    fn is_given_once(&self, func: &Func<'a>) -> bool {
+        let p = self.p;
+        let is_written = |at: &At| p.is_part(*at) && p.code(at - 1) == "." && p.code(at + 1) == "=";
+        // What only says that somebody is busy is taken away again.
+        let is_kept = |at: &At| {
+            let is_number = p.token(at + 2).is_some_and(|value| value.kind == Kind::Number);
+            !is_number && !matches!(p.code(at + 2), "true" | "false" | "nil")
+        };
+        let gone = |field: &str| (1..=p.size()).any(|at| p.code(at) == field && is_written(&at) && !is_kept(&at));
+        let written = (func.first..=func.last).filter(|at| is_written(at) && is_kept(at)).map(|at| p.code(at));
+        let written: Set<&str> = written.filter(|field| !gone(field)).collect();
+        if written.is_empty() {
+            return false;
+        }
+        // "profile.studioName", with nothing or ~= "" behind it
+        let is_there = |first: At, last: At| {
+            let end = (first..=last).step_by(2).take_while(|at| p.is_name(*at)).find(|at| p.code(at + 1) != ".");
+            let end = end.unwrap_or(first);
+            let is_none = p.code(end + 1) == "~=" && end + 2 == last && matches!(p.code(last), "nil" | "\"\"" | "''");
+            p.is_part(end) && written.contains(p.code(end)) && (end == last || is_none)
+        };
+        // local function hasName(profile) return profile.studioName ~= nil end
+        let asks_for_it = |first: At, last: At| {
+            let body = p.function_of(first).filter(|_| p.end_of(first + 1) == last).map(|number| &p.functions[number]);
+            body.is_some_and(|body| {
+                // Longer ones decide more than that.
+                let is_plain = body.last - body.first < 40
+                    && !(body.first..body.last)
+                        .any(|at| matches!(p.code(at), "not" | "if" | "for" | "while" | "repeat"));
+                is_plain && (body.first..=body.last).any(|at| p.is_part(at) && written.contains(p.code(at)))
+            })
+        };
+        (func.first..=func.last).filter(|at| p.code(*at) == "if" && p.starts_statement(*at)).any(|start| {
+            let Some(then) = (start..func.last).find(|at| p.code(*at) == "then") else { return false };
+            if p.code(then + 1) != "return" {
+                return false;
+            }
+            // One of them is enough: if not profile or profile.studioName then
+            let outer = p.outer_open(start);
+            let is_or = |at: &At| p.code(*at) == "or" && p.outer_open(*at) == outer;
+            let mut ends: Vec<At> = (start..then).filter(is_or).collect();
+            ends.push(then);
+            let starts = std::iter::once(start).chain(ends.iter().copied());
+            starts.zip(&ends).any(|(before, after)| {
+                let (first, last) = (before + 1, after - 1);
+                is_there(first, last) || asks_for_it(first, last)
+            })
+        })
+    }
+
     /// Every name a function uses, including the functions it calls in this script.
     fn names_used(&self, number: usize) -> Set<&'a str> {
         let (p, mut used) = (self.p, Set::default());
@@ -1025,15 +1081,17 @@ impl<'a> Checking<'_, 'a> {
     }
 
     /// Is `part` one of the things in a weapon or its handle? for _, part in handle:GetChildren() do
+    /// The handle can be found in a loop itself: for _, handle in weapon:GetDescendants() do
     fn is_in_a_weapon(&self, part: At) -> bool {
         let p = self.p;
         let says_weapon = |holder: &str| {
             let holder = holder.to_ascii_lowercase();
             ["handle", "weapon", "tool", "gun", "sword", "muzzle"].iter().any(|word| holder.ends_with(word))
+                || ["weapon", "sword"].iter().any(|word| holder.starts_with(word))
         };
+        let mut around = std::iter::successors(p.loop_over(part), |get| p.loop_over(get - 2)).take(4);
         // The variable can say it, and so can the name of what is in it.
-        p.loop_over(part)
-            .is_some_and(|get| says_weapon(p.code(get - 2)) || p.name_ending(get - 2).is_some_and(says_weapon))
+        around.any(|get| says_weapon(p.code(get - 2)) || p.name_ending(get - 2).is_some_and(says_weapon))
     }
 
     /// Is the neck at `index` that of an R6 avatar? The function around it also has joints that only those have.

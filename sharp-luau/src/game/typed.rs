@@ -289,6 +289,22 @@ impl<'a> Checking<'_, 'a> {
         }
     }
 
+    /// Whether one of the things that this handler gets can be a text that somebody typed.
+    pub(super) fn can_be_text(&self, number: usize, skip: At) -> bool {
+        let Some(Some(rows)) = self.rows.get(&(true, number as At)) else { return true };
+        let func = &self.p.functions[number];
+        let params = skip + 1..=(func.params.len() as At).max(skip + 1);
+        rows.is_empty()
+            || params.into_iter().any(|param| {
+                let given = rows.iter().filter_map(|row| at(row, param, skip)).map(|given| (**given).clone());
+                let called = called(std::iter::once(func.param(param)), false);
+                given.reduce(Given::or).is_none_or(|given| {
+                    let is_unclear = given.writer == Writer::Unknown && (given.names.is_empty() || given.is_table);
+                    is_unclear || self.is_text_for(Some(&given), called, &[])
+                })
+            })
+    }
+
     /// The way of a text to others through the function of another script at `index`, which handles a message.
     pub(super) fn text_elsewhere(&self, index: At, call: &Call<'a>, argument: At) -> Way {
         let rows = self.rows.get(&(false, index)).and_then(Option::as_ref);
