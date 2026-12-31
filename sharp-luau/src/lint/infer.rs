@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use super::calls::FIXED;
-use super::Linter;
+use super::{roblox, Linter};
 use crate::ast::*;
 use crate::because::Reason;
 use crate::diag::Span;
@@ -286,6 +286,38 @@ impl Linter<'_> {
         }
     }
 
+    /// Whether this can only be something inside of an object of Roblox: "script.Parent.Doors", whose class has no member
+    /// with that name, or a variable that always holds it. Nobody can call it or calculate with it.
+    pub(super) fn is_child(&self, expr: &Expr) -> bool {
+        let ExprKind::Field(object, name, _) = &expr.ungrouped().kind else {
+            return matches!(expr.ungrouped().kind, ExprKind::Local(id) if self.facts[id].is_child);
+        };
+        let is_none = |ty: &str, exact: bool| {
+            self.api.member(ty, name).is_none()
+                && (exact || !self.api.descendant_has(ty, name))
+                && !self.api.hidden.contains_key(&**name)
+                && !roblox::is_old_name(name)
+        };
+        // A type that somebody wrote can be wrong, and "__class" is the field of a table that only acts like an object.
+        if name.starts_with('_') || self.declared(object).is_some() {
+            return false;
+        }
+        match self.infer(object) {
+            Type::Object("DataModel", _) => self.infer(expr) == Type::Unknown && is_none("DataModel", true),
+            Type::Object(ty, exact) => self.api.inherits(ty, "Instance") && is_none(ty, exact),
+            Type::Unknown => self.is_child(object) && is_none("Instance", false),
+            _ => false,
+        }
+    }
+
+    /// The type of a value that is called or calculated with.
+    pub(super) fn infer_used(&self, expr: &Expr) -> Type {
+        match self.infer(expr) {
+            Type::Unknown if self.is_child(expr) => Type::Object("Instance", false),
+            ty => ty,
+        }
+    }
+
     /// What is in a list that a method of Roblox gives back, such as "Players:GetPlayers()".
     fn items(&self, list: &Expr) -> Type {
         let ExprKind::Call(call) = &list.ungrouped().kind else { return Type::Unknown };
@@ -297,6 +329,11 @@ impl Linter<'_> {
             Type::Object(ty, _) => ty,
             Type::Str if &**method == "split" => return Type::Str,
             Type::Unknown if &**method == "GetDescendants" && self.is_only_of_roblox(method) => "Instance",
+            Type::Unknown
+                if &**method == "GetChildren" && (self.is_inside(&call.func) || self.is_child(&call.func)) =>
+            {
+                "Instance"
+            }
             _ => return Type::Unknown,
         };
         let result = self.api.member(ty, method).filter(|member| member.is_method()).and_then(|member| member.result);
@@ -543,7 +580,7 @@ impl Linter<'_> {
     }
 
     fn look_at_operands(&mut self, op: BinOp, a: &Expr, b: &Expr, span: Span) {
-        let types = [self.infer(a), self.infer(b)];
+        let types = [self.infer_used(a), self.infer_used(b)];
         let sides = [(types[0], a), (types[1], b)];
         let can_be_meant = |ty: Type, side: &Expr, other: &Expr| {
             let is_given = matches!(ty, Type::Function | Type::Table)

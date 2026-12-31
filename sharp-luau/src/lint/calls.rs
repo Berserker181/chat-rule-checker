@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use super::infer::{same, with_article, Type};
-use super::roblox::{closest, MemberKind};
+use super::roblox::{self, closest, MemberKind};
 use super::{arguments, deprecation, did_you_mean, Linter, Use};
 use crate::ast::*;
 use crate::diag::{Severity, Span};
@@ -144,14 +144,17 @@ impl Linter<'_> {
                 if *op != UnOp::Not {
                     self.has_to_be_there(inner);
                 }
-                let ty = self.infer(inner);
+                let ty = self.infer_used(inner);
                 let bad = match op {
                     UnOp::Not => false,
                     UnOp::Len => {
                         matches!(ty, Type::Nil | Type::Bool | Type::Number | Type::Function | Type::Object(..))
                     }
                     UnOp::Neg => {
-                        matches!(ty, Type::Nil | Type::Bool | Type::Function | Type::Table) || self.is_no_number(inner)
+                        matches!(
+                            ty,
+                            Type::Nil | Type::Bool | Type::Function | Type::Table | Type::Object("Instance", _)
+                        ) || self.is_no_number(inner)
                     }
                 };
                 if bad {
@@ -459,7 +462,7 @@ impl Linter<'_> {
                 }
                 _ => self.needed(&call.func),
             }
-            let ty = match self.infer(&call.func) {
+            let ty = match self.infer_used(&call.func) {
                 Type::Unknown if self.is_plain_table(&call.func) => Type::Table,
                 ty => ty,
             };
@@ -630,30 +633,43 @@ impl Linter<'_> {
     /// "remote.OnClientEvents:Connect(...)": what the class doesn't have can only be a child, and a child has nothing
     /// but the methods of Roblox's classes.
     fn method_of_child(&mut self, child: &Expr, method: &str) -> bool {
-        let ExprKind::Field(object, name, span) = &child.ungrouped().kind else { return false };
-        let Type::Object(ty, exact) = self.infer(object) else { return false };
+        let is_no_method =
+            || self.api.member("Instance", method).is_none() && !self.api.descendant_has("Instance", method);
+        let owner = match &child.ungrouped().kind {
+            ExprKind::Field(object, name, span) => match self.infer(object) {
+                Type::Object(ty, exact) => Some((ty, exact, name, *span)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some((ty, exact, name, span)) = owner else {
+            if !self.is_child(child) || !is_no_method() {
+                return false;
+            }
+            let (name, at) = match &child.ungrouped().kind {
+                ExprKind::Field(_, name, span) => (name.clone(), *span),
+                ExprKind::Local(id) => (self.name(*id), child.span),
+                _ => return false,
+            };
+            let hint = match method {
+                "Connect" | "Once" | "Wait" => "; only its events have it",
+                _ => "",
+            };
+            let message = format!("'{name}' is an Instance, which has no function '{method}'{hint}");
+            self.error("UnknownMember", at, message);
+            return true;
+        };
         let is_child = self.api.inherits(ty, "Instance")
             && self.api.member(ty, name).is_none()
             && (exact || !self.api.descendant_has(ty, name))
             && !self.api.hidden.contains_key(&**name);
-        let is_no_method =
-            || self.api.member("Instance", method).is_none() && !self.api.descendant_has("Instance", method);
-        if !is_child || !is_no_method() {
-            return false;
-        }
-        if self.is_old_name(name) {
+        if !is_child || !is_no_method() || roblox::is_old_name(name) {
             return false;
         }
         let hint = did_you_mean(closest(name, self.api.member_names(ty)));
         let message = format!("{ty} has no '{name}', and a child has no function '{method}'{hint}");
-        self.error("UnknownMember", *span, message);
+        self.error("UnknownMember", span, message);
         true
-    }
-
-    /// Roblox still knows some old names that start with a small letter, and doesn't list them all.
-    fn is_old_name(&self, name: &str) -> bool {
-        let is_old = |member: &str| member != name && member.eq_ignore_ascii_case(name);
-        self.api.types.values().any(|ty| ty.members.keys().any(|member| is_old(member)))
     }
 
     /// Checks the name that "GetPropertyChangedSignal" gets.
@@ -663,7 +679,7 @@ impl Linter<'_> {
         let is_there = self.api.member(ty, name).is_some()
             || !exact && self.api.descendant_has(ty, name)
             || self.api.hidden.contains_key(name);
-        if self.api.inherits(ty, "Instance") && !is_there && !self.is_old_name(name) {
+        if self.api.inherits(ty, "Instance") && !is_there && !roblox::is_old_name(name) {
             let hint = did_you_mean(closest(name, self.api.member_names(ty)));
             let message = format!("{ty} has no property '{name}', so asking for its signal fails{hint}");
             self.error("UnknownMember", expr.span, message);
@@ -1015,7 +1031,7 @@ impl Linter<'_> {
             "task.delay" | "delay" => self.callback(args.get(1), path, true),
             "pairs" | "ipairs" | "next" => {
                 if let Some(value) = args.first() {
-                    let ty = self.infer(value);
+                    let ty = self.infer_used(value);
                     if !matches!(ty, Type::Unknown | Type::Table) {
                         let children = matches!(ty, Type::Object(name, _) if self.api.types[name].is_class);
                         let hint = if children { "; did you mean to add ':GetChildren()'?" } else { "" };

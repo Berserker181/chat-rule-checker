@@ -381,6 +381,8 @@ struct LocalFacts {
     returns_nothing: bool,
     /// The name of one of Roblox's enums, if it always holds that.
     is_enum: Option<&'static str>,
+    /// Something inside of an object of Roblox. See [`Linter::is_child`].
+    is_child: bool,
 }
 
 impl LocalFacts {
@@ -391,6 +393,7 @@ impl LocalFacts {
             params: (!func.is_vararg).then_some(func.params.len()),
             returns_nothing: !returns_value(&func.body),
             is_enum: None,
+            is_child: false,
         }
     }
 }
@@ -1061,7 +1064,12 @@ impl<'a> Linter<'a> {
                 // A table may get a metatable later on.
                 ExprKind::Table(_) => LocalFacts::default(),
                 ExprKind::Nil => LocalFacts { ty: Type::Nil, ..LocalFacts::default() },
-                _ => LocalFacts { ty: self.infer(value), is_enum: self.enum_of(value), ..LocalFacts::default() },
+                _ => LocalFacts {
+                    ty: self.infer(value),
+                    is_enum: self.enum_of(value),
+                    is_child: self.is_child(value),
+                    ..LocalFacts::default()
+                },
             },
             None if values.last().is_none_or(|last| !last.is_multi()) => {
                 LocalFacts { ty: Type::Nil, empty: values.is_empty(), ..LocalFacts::default() }
@@ -1189,7 +1197,7 @@ impl<'a> Linter<'a> {
 
     /// Checks what a `for ... in` loop goes through.
     fn iterated(&mut self, value: &Expr) {
-        let ty = self.infer(value);
+        let ty = self.infer_used(value);
         let hint = match ty {
             Type::Nil | Type::Bool | Type::Number | Type::Str => "",
             Type::Object(name, _) if self.api.types[name].is_class => "; did you mean to add ':GetChildren()'?",

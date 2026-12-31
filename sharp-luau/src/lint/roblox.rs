@@ -166,6 +166,23 @@ pub fn first_given(event: &str) -> Option<&'static str> {
     first.get(event).copied().flatten()
 }
 
+/// Whether Roblox has a member whose name only differs in big and small letters. Roblox still knows some old names that
+/// start with a small letter, and doesn't list them all.
+pub fn is_old_name(name: &str) -> bool {
+    static NAMES: OnceLock<HashMap<String, Vec<&'static str>>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        let mut all: HashMap<String, Vec<&'static str>> = HashMap::default();
+        for member in api().types.values().flat_map(|ty| ty.members.keys()) {
+            let same = all.entry(member.to_ascii_lowercase()).or_default();
+            if !same.contains(member) {
+                same.push(member);
+            }
+        }
+        all
+    });
+    names.get(&name.to_ascii_lowercase()).is_some_and(|same| same.iter().any(|member| *member != name))
+}
+
 impl Api {
     /// The types that a method takes, with commas between them.
     pub fn takes(&self, ty: &str, method: &str) -> Option<&'static str> {

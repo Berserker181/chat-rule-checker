@@ -104,3 +104,48 @@ fn what_roblox_says_comes_first() {
     assert_eq!(told, [("failing-line", 3)]);
     assert!(found[0].note.as_ref().is_some_and(|note| note.contains("did you mean 'Kick'?")));
 }
+
+#[test]
+fn a_child_is_no_function() {
+    let called = "'start' is an Instance, and calling it fails";
+    is_wrong(
+        "local parts = script.Parts\nfor _, start in pairs(parts:GetChildren()) do\n\tstart(parts)\nend",
+        3,
+        called,
+    );
+    is_wrong("for _, start in script.Parent.Parts:GetChildren() do\n\tstart()\nend", 2, called);
+    is_wrong("local start = script.Parts.StartGame\nstart()", 2, called);
+    is_wrong(
+        "local list = script.Parts\nfor name in list do\n\tprint(name)\nend",
+        2,
+        "This loop goes through an Instance, which is not possible; did you mean to add ':GetChildren()'?",
+    );
+    is_right("for _, module in pairs(script.Parts:GetChildren()) do\n\trequire(module)(script)\nend");
+    is_wrong(
+        "local time = script.Parent.Time\nprint(time * 2)",
+        2,
+        "This is an Instance, and calculating with it fails",
+    );
+    is_wrong(
+        "print(\"Left: \" .. script.Parent.Time)",
+        1,
+        "Joining an Instance to text fails; use tostring() or a `text {value}` string",
+    );
+    is_right("print(script.Parent.Time.Value * 2, script.Parent.Position + Vector3.one, workspace.Gravity * 2)");
+    // Somebody else can have made this list.
+    is_right("return function(parts)\n\tfor _, start in pairs(parts:GetChildren()) do\n\t\tstart(parts)\n\tend\nend");
+    // This only looks like an object of Roblox.
+    is_right("return function(door)\n\tif door:IsA(\"Model\") then\n\t\tdoor.__open()\n\tend\nend");
+    is_right("return function(door: Model)\n\tdoor.Open()\nend");
+}
+
+#[test]
+fn an_event_in_a_variable() {
+    is_wrong(
+        "local remote = script.Parent.Remotes.Buy\nremote:Connect(print)",
+        2,
+        "'remote' is an Instance, which has no function 'Connect'; only its events have it",
+    );
+    is_right("local remote = script.Parent.Remotes.Buy\nremote.OnServerEvent:Connect(print)\nremote:FireAllClients()");
+    is_right("local changed = script.Parent.Changed\nchanged:Connect(print)");
+}
