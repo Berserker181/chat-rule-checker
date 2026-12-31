@@ -4,6 +4,7 @@ use crate::quick::Set as HashSet;
 
 use super::{is_allowed, Operator, Piece};
 use crate::ast::*;
+use crate::environment::{self, is_opener};
 
 /// Functions that call each other further than this are nothing small any more.
 const DEEP: usize = 8;
@@ -59,7 +60,7 @@ impl<'t> Functions<'t> {
                 _ => {}
             },
             &mut |expr| {
-                is_open |= matches!(&expr.kind, ExprKind::Global(name) if matches!(&**name, "getfenv" | "setfenv" | "loadstring"));
+                is_open |= matches!(&expr.kind, ExprKind::Global(name) if is_opener(name));
             },
         );
         for (var, function) in pairs.into_iter().filter(|(var, _)| !ast.locals[*var].assigned()) {
@@ -67,7 +68,7 @@ impl<'t> Functions<'t> {
             found.names[function] = Some(var);
         }
         found.replaced = replaced;
-        found.is_open = is_open;
+        found.is_open = is_open && environment::is_open(ast);
         found
     }
 

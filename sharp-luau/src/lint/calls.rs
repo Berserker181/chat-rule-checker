@@ -296,7 +296,7 @@ impl Linter<'_> {
                     }
                     return;
                 }
-                if let Some(members) = self.api.libraries.get(&**library) {
+                if let Some(members) = self.api.libraries.get(&**library).filter(|_| !self.is_open) {
                     if !members.contains_key(&**name) {
                         let asks = self.asks_if_there(Span { start: object.span.start, end: span.end }, false);
                         self.lacking.push((format!("{library}.{name}"), span, asks));

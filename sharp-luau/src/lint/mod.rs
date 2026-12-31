@@ -22,6 +22,7 @@ use crate::ast::*;
 use crate::because::{Because, Reason};
 use crate::budget::{self, Steps};
 use crate::diag::{Diagnostic, LineMap, Severity, Span};
+use crate::environment::{self, is_opener};
 use crate::flow::Flow;
 use crate::loops::{self, Act, Kind};
 use crate::parser::{parse, Parsed};
@@ -98,6 +99,36 @@ const TEST_GLOBALS: [&str; 19] = [
 
 /// Globals that other programs that run Luau give to their scripts. Who uses one writes for that program.
 const FOREIGN_GLOBALS: [&str; 1] = ["zune"];
+
+/// What means the same in every script, whoever gives it its names. Others can hand out their own "game" or "Instance", and
+/// add to the libraries.
+const STAY: [&str; 9] = ["string", "table", "math", "bit32", "utf8", "tostring", "tonumber", "type", "typeof"];
+
+/// What programs have that run scripts in the games of others, and Lua outside of Roblox. Who uses one has many more of
+/// them.
+const ONLY_ELSEWHERE: [&str; 21] = [
+    "io",
+    "arg",
+    "Drawing",
+    "getgenv",
+    "getrenv",
+    "gethui",
+    "getgc",
+    "getcustomasset",
+    "getrawmetatable",
+    "isfile",
+    "isfolder",
+    "readfile",
+    "writefile",
+    "hookfunction",
+    "hookmetamethod",
+    "newcclosure",
+    "cloneref",
+    "checkcaller",
+    "setclipboard",
+    "identifyexecutor",
+    "syn",
+];
 
 /// Finds the problems in a script, in the order of the source. As long as
 /// there are syntax errors, only those are reported.
@@ -431,8 +462,8 @@ struct Linter<'a> {
     told: HashSet<(u32, String)>,
     /// Facts about the global functions of the script.
     global_functions: HashMap<Rc<str>, LocalFacts>,
-    /// The script changes its environment, so globals cannot be known.
-    dynamic: bool,
+    /// Other names can come into the script than those that it sets.
+    is_open: bool,
     /// How many calls around the current position want an error, as in `expect(function() ... end).to.throw()`.
     meant_to_fail: u32,
     /// The calls there, by where they begin.
@@ -482,7 +513,7 @@ impl<'a> Linter<'a> {
             are_there: HashSet::default(),
             told: HashSet::default(),
             global_functions: HashMap::default(),
-            dynamic: false,
+            is_open: false,
             meant_to_fail: 0,
             excused: HashSet::default(),
         };
@@ -656,9 +687,10 @@ impl<'a> Linter<'a> {
                     }
                 }
             }
-            ExprKind::Global(name) if ["getfenv", "setfenv", "loadstring"].contains(&&**name) => self.dynamic = true,
+            ExprKind::Global(name) if is_opener(name) => self.is_open = true,
             _ => {}
         });
+        self.is_open = self.is_open && environment::is_open(self.ast);
         self.global_functions.retain(|name, _| writes[name] == 1);
         for key in replaced {
             self.methods.remove(&key);
@@ -1181,7 +1213,9 @@ impl<'a> Linter<'a> {
 
     /// Whether a global has its built-in meaning.
     fn is_builtin(&self, name: &str) -> bool {
-        !self.dynamic && self.api.globals.contains_key(name) && !self.assigned.contains(name)
+        self.api.globals.contains_key(name)
+            && !self.assigned.contains(name)
+            && (!self.is_open || STAY.contains(&name))
     }
 
     /// Reports the calls that the interpreter saw stop with an error, unless the place inside is reported already.
@@ -1277,8 +1311,8 @@ impl<'a> Linter<'a> {
     fn finish(&mut self) {
         self.forget_asked_members();
         let uses = std::mem::take(&mut self.globals);
-        if self.dynamic {
-            return;
+        if self.is_open {
+            return self.finish_open(&uses);
         }
         if !self.only_errors && !self.is_second {
             for (span, name, meant) in near::near_fields(self.ast) {
@@ -1334,6 +1368,75 @@ impl<'a> Linter<'a> {
             }
         }
         self.forget_other_programs();
+    }
+
+    /// The same for a script that gets names from somewhere else. One that it only has as a variable in another place was
+    /// hardly meant to come from there, and neither was one with a wrong letter in it.
+    fn finish_open(&mut self, uses: &[GlobalUse]) {
+        if uses.iter().any(|global| ONLY_ELSEWHERE.contains(&&*global.name)) {
+            return;
+        }
+        let taken = self.taken_from_elsewhere();
+        let locals: HashSet<&str> = self.ast.locals.iter().map(|local| &*local.name).collect();
+        let asked: HashSet<&str> =
+            uses.iter().filter(|one| self.asks_if_there(one.span, false)).map(|one| &*one.name).collect();
+        let mut unknown = Unknown::default();
+        for global in uses {
+            self.steps.tick();
+            let name = &*global.name;
+            let is_known = self.api.globals.contains_key(name)
+                || TEST_GLOBALS.contains(&name)
+                || FOREIGN_GLOBALS.contains(&name)
+                || [&self.assigned, &self.tried, &taken].iter().any(|names| names.contains(name))
+                || asked.contains(name);
+            if !is_known && (locals.contains(name) || self.is_called(global) && self.is_misspelled(name)) {
+                self.unknown_global(global, &mut unknown);
+            }
+        }
+    }
+
+    /// The names that the script hands on as they are: "local service = service", "{ service = service }".
+    fn taken_from_elsewhere(&self) -> HashSet<Rc<str>> {
+        let taken = std::cell::RefCell::new(HashSet::default());
+        let take = |value: &Expr| {
+            if let ExprKind::Global(name) = &value.ungrouped().kind {
+                taken.borrow_mut().insert(name.clone());
+            }
+        };
+        self.ast.main.body.walk(
+            &mut |stat| {
+                if let StatKind::Local { values, .. } | StatKind::Assign { values, .. } = &stat.kind {
+                    values.iter().for_each(take);
+                }
+            },
+            &mut |expr| match &expr.kind {
+                ExprKind::Table(items) => items.iter().for_each(|item| match item {
+                    TableItem::Positional(value) | TableItem::Named(_, _, value) | TableItem::Keyed(_, value) => {
+                        take(value);
+                    }
+                }),
+                ExprKind::Binary(BinOp::And | BinOp::Or, a, b) => [a, b].into_iter().for_each(|side| take(side)),
+                _ => {}
+            },
+        );
+        taken.into_inner()
+    }
+
+    fn is_called(&self, global: &GlobalUse) -> bool {
+        global.kind == Use::Needed && self.source[global.span.end as usize..].trim_ascii_start().starts_with(b"(")
+    }
+
+    /// Is this a built-in function with one wrong letter, such as "prit"? A name with a bigger or another letter in front,
+    /// or with a number behind it, is somebody's own version of it.
+    fn is_misspelled(&self, name: &str) -> bool {
+        let is_meant = |meant: &str| {
+            meant.len() > 3
+                && !meant.eq_ignore_ascii_case(name)
+                && name.as_bytes()[0] == meant.as_bytes()[0]
+                && name.bytes().all(|byte| byte.is_ascii_alphabetic())
+                && roblox::distance(name, meant, 1) == Some(1)
+        };
+        name.len() > 3 && crate::flow::GLOBAL_FUNCTIONS.iter().any(|meant| is_meant(meant))
     }
 
     fn unknown_global(&mut self, global: &GlobalUse, seen: &mut Unknown<'a>) {

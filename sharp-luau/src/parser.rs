@@ -8,6 +8,7 @@ use std::rc::Rc;
 use crate::ast::*;
 use crate::budget::Steps;
 use crate::diag::{Diagnostic, LineMap, Severity, Span};
+use crate::environment::{self, is_opener};
 use crate::flow::Flow;
 use crate::gives::Imports;
 use crate::lexer::{lex, Tok, Token};
@@ -102,7 +103,7 @@ fn own_globals(ast: &Ast) -> HashSet<Rc<str>> {
     // What stands above the first value still means the global, and a "local" wouldn't reach it.
     let mut forget_above = |target: &Expr| {
         if let Some((name, start)) = global(target) {
-            is_open |= matches!(&**name, "getfenv" | "setfenv" | "loadstring");
+            is_open |= is_opener(name);
             if own.get(name).is_some_and(|first| start < *first) {
                 own.remove(name);
             }
@@ -114,7 +115,7 @@ fn own_globals(ast: &Ast) -> HashSet<Rc<str>> {
         StatKind::Assign { targets, .. } => targets.iter().for_each(&mut forget_above),
         _ => {}
     });
-    if is_open {
+    if is_open && environment::is_open(ast) {
         return HashSet::default();
     }
     own.into_keys().cloned().collect()

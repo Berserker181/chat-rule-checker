@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use crate::ast::*;
 use crate::diag::Span;
+use crate::environment::{self, is_opener};
 use crate::flow::Flow;
 use crate::possible::{Kinds, Value, What, ANY, FALSE, FUNCTION, NILS, NUMBER, OTHER, TABLE, TEXT, TRUE};
 
@@ -486,11 +487,10 @@ impl<'a> Plain<'a> {
                 _ => {}
             },
             &mut |expr| {
-                is_strange |=
-                    matches!(&expr.kind, ExprKind::Global(name) if matches!(&**name, "getfenv" | "setfenv" | "loadstring"))
+                is_strange |= matches!(&expr.kind, ExprKind::Global(name) if is_opener(name));
             },
         );
-        Self { is_strange, ..one }
+        Self { is_strange: is_strange && environment::is_open(ast), ..one }
     }
 }
 

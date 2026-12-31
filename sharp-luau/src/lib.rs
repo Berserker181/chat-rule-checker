@@ -22,6 +22,7 @@ mod code;
 mod compile;
 pub mod diag;
 pub mod effects;
+mod environment;
 pub mod flow;
 pub mod game;
 pub mod gives;
