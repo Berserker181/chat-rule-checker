@@ -90,6 +90,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Finds more:** a method of Roblox that a script keeps in a variable and calls without its object, calculations with something that is never a number, and calling a table.
 - **Corrected:** a service or class that is newer than the checker's list, such as `ProcessService`, can have any function.
 - **Fewer wrong "February 2027" warnings:** the neck in a part called "Torso", which only the old avatars have, is also known if a variable stands for that part.
+- **Fewer wrong "February 2027" warnings:** the checker follows where a body comes from. The figures of the game itself, copies of things in its storage, and what has a tag of its own are no longer taken for avatars, and neither is the part for R6 behind `else`. Scripts that do something else if there is no Motor6D, or that set the `Transform` of either kind of joint, are left alone too.
 
 ## 2.3.0 (December 2026)
 

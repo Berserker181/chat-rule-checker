@@ -1,6 +1,10 @@
 # What the checks say about the labelled games. Tabs between the fields.
 # The holdout games are not in here on purpose: see README.md.
 regressions/both-chats	may-2027	ServerScriptService.AsksInside:17	player.Chatted:Connect(function(message)
+regressions/both-joints	feb-2027	StarterPlayer.StarterCharacterScripts.Arms:21	hip = root:FindFirstChildOfClass("Motor6D")
+regressions/both-joints	feb-2027	ReplicatedStorage.Rig:16	if arm.driver:IsA("Motor6D") then
+regressions/both-joints	feb-2027	ReplicatedStorage.Aim:13	if joint and joint:IsA("Motor6D") then
+regressions/both-joints	feb-2027	ReplicatedStorage.Body:11	if not neck:IsA("Motor6D") then
 regressions/checks-on-every-path	client-amount	ServerScriptService.OnePath:7	player.leaderstats.Coins.Value += amount
 regressions/checks-on-every-path	client-amount	ServerScriptService.OtherBranch:9	player.leaderstats.Coins.Value += amount
 regressions/checks-on-every-path	client-amount	ServerScriptService.TooLate:2	player.leaderstats.Coins.Value += amount
@@ -316,6 +320,12 @@ regressions/values	failing-line	ServerScriptService.Shop.Prices:7	print("costs "
 regressions/values	failing-line	ServerScriptService.Shop.Buttons:6	one.MouseButton1Click:Connect(whenClicked)
 regressions/values	failing-line	ServerScriptService.Shop.Totals:9	print(best.Name)
 regressions/values	failing-line	ServerScriptService.Shop.Packs:3	print(packs[player].Items)
+regressions/whose-joints	feb-2027	StarterPlayer.StarterPlayerScripts.Falling:3	if joint:IsA("Motor6D") then
+regressions/whose-joints	feb-2027	ServerScriptService.Everybody:4	if joint:IsA("Motor6D") then
+regressions/whose-joints	feb-2027	ServerScriptService.Corpses:6	if joint:IsA("Motor6D") then
+regressions/whose-joints	feb-2027	StarterPlayer.StarterPlayerScripts.Stunned:4	if joint:IsA("Motor6D") and joint.Name ~= "Waist" then
+regressions/whose-joints	feb-2027	ServerScriptService.BossAttack:3	if joint:IsA("Motor6D") then
+regressions/whose-joints	feb-2027	StarterPlayer.StarterCharacterScripts.Ragdoll:6	if list[at]:IsA("Motor6D") then
 unclear/half-checks	client-hit	ServerScriptService.Combat:8	target.Humanoid:TakeDamage(10)
 unclear/half-checks	unfiltered-text	ServerScriptService.Names:4	workspace.Board.Gui.Label.Text = short
 unclear/judgement-calls	client-delete	ServerScriptService.Sandbox:10	block:Destroy()

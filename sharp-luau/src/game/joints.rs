@@ -309,8 +309,12 @@ impl<'p, 'a> Asked<'p, 'a> {
                 (".", "Name", "=") => at + 4,
                 _ => continue,
             };
-            is_made |=
-                p.code(value) == "Instance" && p.code(value + 2) == "new" && p.text(value + 4) == Some("Motor6D");
+            let makes =
+                |at: At| p.code(at) == "Instance" && p.code(at + 2) == "new" && p.text(at + 4) == Some("Motor6D");
+            // local made = Instance.new("Motor6D") joint = made
+            let is_named =
+                || p.name(value).variable > 0 && p.assigned.get(p.name(value)).is_some_and(|value| makes(value.first));
+            is_made |= makes(value) || is_named();
             let last = p.first_value(value, p.size()).map_or(value, |value| value.last);
             if (value..=last).any(|at| p.text(at).is_some_and(|text| !is_own_name(text)) || !is_own_name(p.code(at))) {
                 return false;

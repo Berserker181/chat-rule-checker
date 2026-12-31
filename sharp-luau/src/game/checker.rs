@@ -13,6 +13,7 @@ use super::trace::{names_text, own, sort_of, trace, Harmed};
 use super::typed::{without, Rows};
 use super::util::{self, add, has_any, is_player_name, Map, Set};
 use super::whole::Ask;
+use super::whose;
 use crate::loops::Act;
 use crate::picture::Sort;
 use std::cell::{LazyCell, RefCell};
@@ -1062,11 +1063,18 @@ impl<'a> Checking<'_, 'a> {
                 line.trim_end().ends_with([':', '|']) && !line.contains("--")
             })
         };
-        if p.enclosing(joint).is_some_and(is_typed) {
+        if p.enclosing(joint).is_some_and(is_typed)
+            || self.asks_for_new(joint)
+            || self.goes_other_way(joint)
+            || self.keeps_answer(joint)
+        {
             return true;
         }
         if name.variable == 0 {
             return false;
+        }
+        if self.is_moved_anyway(joint) {
+            return true;
         }
         let (mut reads, mut asks_part) = (false, false);
         for at in (1..=p.size()).filter(|at| p.name(*at) == name) {
@@ -1083,6 +1091,64 @@ impl<'a> Checking<'_, 'a> {
             }
         }
         reads || asks_part && (1..=p.size()).any(|at| p.text(at) == Some("AnimationConstraint"))
+    }
+
+    /// Does the script ask for a new joint at the same place, as in `joint.driver:IsA("AnimationConstraint")`? This is
+    /// about longer ways than a variable.
+    fn asks_for_new(&self, joint: At) -> bool {
+        let p = self.p;
+        let first = p.chain_start(joint);
+        let is_same = |last: At| {
+            let start = last - (joint - first);
+            p.chain_start(last) == start && (0..=joint - first).all(|at| p.code(start + at) == p.code(first + at))
+        };
+        first < joint
+            && (1..=p.size())
+                .any(|at| p.text(at) == Some("AnimationConstraint") && p.code(at - 2) == "IsA" && is_same(at - 4))
+    }
+
+    /// `if not joint:IsA("Motor6D") then self.useIK = true end`: the script does something else then, and goes on.
+    fn goes_other_way(&self, joint: At) -> bool {
+        let p = self.p;
+        let (first, then) = (p.path_start(joint), p.end_of(joint + 3) + 1);
+        if p.code(first - 1) != "not" || p.code(first - 2) != "if" || p.code(then) != "then" {
+            return false;
+        }
+        let mut body = then + 1..p.end_of(first - 2);
+        let gives_up = |at: At| {
+            matches!(p.code(at), "return" | "continue" | "break" | "else" | "elseif" | "warn" | "error" | "print")
+                || p.code(at + 1) == "=" && (p.name(at) == p.name(joint) || p.code(at + 2) == "nil")
+        };
+        !body.is_empty() && !body.any(gives_up)
+    }
+
+    /// `pose.isOld[name] = joint:IsA("Motor6D")` in a script that also asks for the new joints: it only notes the kind.
+    fn keeps_answer(&self, joint: At) -> bool {
+        let p = self.p;
+        let after = p.end_of(joint + 3) + 1;
+        p.code(p.path_start(joint) - 1) == "="
+            && (p.starts_statement(after) || matches!(p.code(after), "" | "end" | ";" | "," | "}"))
+            && (1..=p.size()).any(|at| p.text(at) == Some("AnimationConstraint") && p.code(at - 2) == "IsA")
+    }
+
+    /// Does the function also set the Transform of this joint, whatever kind it is? Both kinds have one.
+    fn is_moved_anyway(&self, joint: At) -> bool {
+        let (p, name) = (self.p, self.p.name(joint));
+        // local any = joint :: any
+        let is_it = |at: At| {
+            let is_same = |value: &Range| value.first == value.last && p.name(value.first) == name;
+            !p.is_part(at) && (p.name(at) == name || p.assigned.get(p.name(at)).is_some_and(is_same))
+        };
+        let is_gated = |at: At| {
+            let asks =
+                |start: At| (start..at).take_while(|at| p.code(*at) != "then").any(|at| p.text(at) == Some("Motor6D"));
+            p.conditions(at).into_iter().any(|(start, is_true)| is_true && asks(start))
+        };
+        p.enclosing(joint).is_some_and(|func| {
+            let mut moves = (func.first..=func.last)
+                .filter(|at| p.code(*at) == "Transform" && p.is_part(*at) && p.code(at + 1) == "=" && is_it(at - 2));
+            moves.any(|at| !is_gated(at))
+        })
     }
 
     /// Is `part` one of the things in a weapon or its handle? for _, part in handle:GetChildren() do
@@ -1189,12 +1255,20 @@ impl<'a> Checking<'_, 'a> {
                                 || self.is_in_torso(index - 4)))
                         && !(finder == "IsA" && *joints == Joints::R6 && self.goes_by_name(index - 4, &named))
                         && !self.is_for_r6(index)
-                        && !(finder == "IsA" && (self.is_for_both(index - 4) || self.is_in_a_weapon(index - 4)))
+                        && !(finder == "IsA"
+                            && (self.is_for_both(index - 4)
+                                || self.is_in_a_weapon(index - 4)
+                                || whose::is_own_joint(p, index - 4)))
+                        && !(finder != "IsA" && whose::is_own_body(p, index - 4))
                     {
                         self.report(Problem::new("feb-2027", line));
                     }
                 }
-                (Some("Motor6D"), "==" | "~=") if p.code(index - 2) == "ClassName" && *joints != Joints::Others => {
+                (Some("Motor6D"), "==" | "~=")
+                    if p.code(index - 2) == "ClassName"
+                        && *joints != Joints::Others
+                        && !whose::is_own_joint(p, index - 4) =>
+                {
                     self.report(Problem::new("feb-2027", line));
                 }
                 (Some("ChatMakeSystemMessage"), "(")
@@ -1224,6 +1298,7 @@ impl<'a> Checking<'_, 'a> {
                         && !self.is_in_torso(index - 2)
                         && (is_body(p, index - 4)
                             || !joints::is_built_here(p, p.name_ending(index - 2).unwrap_or_default()))
+                        && !whose::is_own_joint(p, index - 2)
                     {
                         self.report(Problem::new("feb-2027", line));
                     }

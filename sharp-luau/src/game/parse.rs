@@ -1901,8 +1901,8 @@ impl<'a> Parsed<'a> {
                 "end" | "until" if !self.is_part(at) => open += 1,
                 // The "do" of a "for" or "while" stands for both.
                 "do" | "repeat" | "function" => {
+                    is_true |= open == 0;
                     open = open.saturating_sub(1);
-                    is_true = true;
                 }
                 "else" if open == 0 && self.starts_statement(at) => is_true = false,
                 "elseif" if open == 0 => {
@@ -1913,9 +1913,9 @@ impl<'a> Parsed<'a> {
                 "if" if self.starts_statement(at) => {
                     if open == 0 {
                         found.push((at, is_true));
+                        is_true = true;
                     }
                     open = open.saturating_sub(1);
-                    is_true = true;
                 }
                 _ => {}
             }
