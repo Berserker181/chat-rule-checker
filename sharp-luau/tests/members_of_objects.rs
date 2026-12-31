@@ -232,3 +232,104 @@ fn a_type_that_says_that_it_can_be_anything() {
         "Roblox's list has no method 'Joins' for Players",
     );
 }
+
+/// A class that makes two events and uses them in `work`.
+fn a_class_with_events(work: &str) -> String {
+    format!(
+        "local Broker = {{}}\nBroker.__index = Broker\nfunction Broker.new()\n\treturn setmetatable({{ _ready = \
+         Instance.new(\"BindableEvent\"), _count = 0 }}, Broker)\nend\nfunction Broker:work()\n\t{work}\nend\n\
+         return Broker"
+    )
+}
+
+#[test]
+fn what_a_class_keeps_in_a_field() {
+    is_wrong(
+        &a_class_with_events("self._ready:Connect(print)"),
+        7,
+        "Roblox's list has no method 'Connect' for BindableEvent",
+    );
+    is_wrong(
+        &a_class_with_events("task.delay(1, function() self._ready.Event:Fire() end)"),
+        7,
+        "Roblox's list has no method 'Fire' for RBXScriptSignal",
+    );
+    is_right(&a_class_with_events("self._ready.Event:Connect(print)\n\tself._ready:Fire(self._count)"));
+    let filter = "local Box = {}\nBox.__index = Box\nfunction Box.new()\n\tlocal self = setmetatable({}, Box)\n\tself.Params = \
+                  OverlapParams.new()\n\treturn self\nend\nfunction Box:skip(it)\n\tself.Params.FilterDescendantsInstances = \
+                  table.insert(self.Params.FilterDescendantsInstances or {}, it)\nend\nreturn Box";
+    is_wrong(filter, 9, "'FilterDescendantsInstances' takes a list, but this is nil");
+    // Letting go of it doesn't make it something else.
+    is_wrong(
+        &a_class_with_events("self._ready:Connect(print)\nend\nfunction Broker:stop()\n\tself._ready = nil"),
+        7,
+        "Roblox's list has no method 'Connect' for BindableEvent",
+    );
+}
+
+#[test]
+fn a_field_that_can_hold_something_else() {
+    let twice = |more: &str| format!("self._ready:Connect(print)\nend\nfunction Broker:change(new, name)\n\t{more}");
+    is_right(&a_class_with_events(&twice("self._ready = new")));
+    is_right(&a_class_with_events(&twice("self._ready = self._ready.Event")));
+    is_right(&a_class_with_events(&twice("self._count, self._ready = new()")));
+    is_right(&a_class_with_events(&twice("self[name] = new")));
+    is_right(&a_class_with_events(&twice("rawset(self, name, new)")));
+    is_right(&a_class_with_events(&twice("return { _ready = new }")));
+    is_right(&a_class_with_events(&twice("return { [\"_ready\"] = new }")));
+    is_right(&a_class_with_events("self._ready:Connect(print)\nend\nfunction Broker:_ready()\n\treturn 1"));
+    // A size is often only the start: whoever makes the box puts a number there for a ball.
+    let size =
+        "local Box = {}\nBox.__index = Box\nfunction Box.new()\n\tlocal self = setmetatable({}, Box)\n\tself.Size = \
+                Vector3.new()\n\treturn self\nend\nfunction Box:look()\n\treturn \
+                workspace:GetPartBoundsInRadius(Vector3.zero, self.Size)\nend\nreturn Box";
+    is_right(size);
+    // Nobody knows what this one is.
+    is_right(&a_class_with_events("local other = self._other\n\tother._ready:Connect(print)"));
+}
+
+/// A script whose variables are only filled inside a function, and then used in another one.
+fn a_filled_variable(fill: &str, more: &str) -> String {
+    format!(
+        "local root\nlocal character = ...\nlocal function fill(new)\n\t{fill}\nend\nlocal function move(by)\n\treturn root * \
+         CFrame.new(0, 5, 0)\nend\nfill(...)\nmove(1)\n{more}"
+    )
+}
+
+#[test]
+fn a_variable_that_is_filled_in_a_function() {
+    let message = "This is an Instance, and calculating with it fails";
+    is_wrong(&a_filled_variable("root = character:WaitForChild(\"Root\")", ""), 7, message);
+    is_wrong(
+        &a_filled_variable("root = nil\n\troot = Instance.new(\"Part\")", ""),
+        8,
+        "This is a Part, and calculating with it fails",
+    );
+}
+
+#[test]
+fn a_variable_that_can_hold_something_else() {
+    let wait = "root = character:WaitForChild(\"Root\")";
+    is_right(&a_filled_variable(wait, "root = CFrame.new()"));
+    is_right(&a_filled_variable(wait, "character, root = two()\nfunction two()\n\treturn 1, CFrame.new()\nend"));
+    is_right(&a_filled_variable("root = character:WaitForChild(\"Root\").CFrame", ""));
+    is_right(&a_filled_variable("root = new", ""));
+    is_right(&a_filled_variable("for _, own in new do\n\t\troot = own\n\tend", ""));
+    // Its own "WaitForChild" can give anything.
+    is_right(&a_filled_variable(wait, "local own = {}\nfunction own:WaitForChild()\n\treturn CFrame.new()\nend"));
+}
+
+#[test]
+fn a_part_that_the_game_wrapped() {
+    // Two functions that no part has: it is something of the game's own, which answers "IsA" for the part inside.
+    is_right(
+        "return function(gui)\n\tlocal part = gui.Adornee\n\tif part:IsA(\"BasePart\") then\n\t\treturn \
+         part:Project(1), part:GetWrappedInstance()\n\tend\nend",
+    );
+    // A single one can be a mistake, also if it is there twice.
+    let once = "return function(gui)\n\tlocal part = gui.Adornee\n\tif part:IsA(\"BasePart\") then\n\t\treturn \
+                part:Project(1), part:Project(2)\n\tend\nend";
+    assert_eq!(errors(once).len(), 2);
+    // This one was made here.
+    assert_eq!(errors("local part = Instance.new(\"Part\")\npart:Project(1)\npart:Unwrap()").len(), 2);
+}

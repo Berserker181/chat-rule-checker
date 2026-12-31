@@ -1,6 +1,7 @@
 //! What can be told about the type of an expression without running it, and
 //! the checks on operators and conditions.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use super::calls::FIXED;
@@ -10,6 +11,7 @@ use crate::because::Reason;
 use crate::diag::Span;
 use crate::flow::{is_library_function, GLOBAL_FUNCTIONS};
 use crate::possible::*;
+use crate::quick::{Map as HashMap, Set as HashSet};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Type {
@@ -166,7 +168,10 @@ impl Linter<'_> {
             ExprKind::Group(inner) => self.infer(inner),
             ExprKind::Local(_) if self.flow.is_judged(expr.span.start) => Type::Unknown,
             ExprKind::Local(id) => match self.facts[*id].ty {
-                Type::Unknown => self.type_here(expr),
+                Type::Unknown => match self.type_here(expr) {
+                    Type::Unknown => self.kept_in_local(*id),
+                    ty => ty,
+                },
                 Type::Object(class, is_exact) => match self.type_here(expr) {
                     // After "if one == nil".
                     Type::Nil => Type::Nil,
@@ -190,7 +195,10 @@ impl Linter<'_> {
                 _ => Type::Unknown,
             },
             ExprKind::Field(object, name, _) => match self.infer_field(object, name) {
-                Type::Unknown => self.type_here(expr),
+                Type::Unknown => match self.type_here(expr) {
+                    Type::Unknown => self.kept_in(object, name),
+                    ty => ty,
+                },
                 ty => ty,
             },
             ExprKind::Index(list, _) => match self.items(list) {
@@ -252,6 +260,163 @@ impl Linter<'_> {
             _ if value.is(FUNCTION) => Type::Function,
             _ if value.is(TABLE) && is_plain(value) => Type::Table,
             // Another table can have a metatable, which decides what can be done with it.
+            _ => Type::Unknown,
+        }
+    }
+
+    /// What "self" keeps in a field, if the script only ever puts new objects of one class there.
+    fn kept_in(&self, object: &Expr, name: &str) -> Type {
+        let ExprKind::Local(id) = object.ungrouped().kind else { return Type::Unknown };
+        if &*self.ast.locals[id].name != "self" {
+            return Type::Unknown;
+        }
+        self.kept.get_or_init(|| self.what_fields_keep()).get(name).copied().unwrap_or_default()
+    }
+
+    /// The type of each field that only ever gets a new object of Roblox, such as "Instance.new("BindableEvent")" or
+    /// "OverlapParams.new()". Unknown if it can get something else too.
+    fn what_fields_keep(&self) -> HashMap<Rc<str>, Type> {
+        let mut kept: HashMap<Rc<str>, Type> = HashMap::default();
+        let is_open = Cell::new(false);
+        let mut put = |name: &Rc<str>, value: Option<&Expr>| {
+            let value = value.map(Expr::ungrouped);
+            if matches!(value.map(|value| &value.kind), Some(ExprKind::Nil)) {
+                return;
+            }
+            let made = value.map_or(Type::Unknown, |value| self.newly_made(value));
+            let old = kept.entry(name.clone()).or_insert(made);
+            if *old != made {
+                *old = Type::Unknown;
+            }
+        };
+        let block = &self.ast.main.body;
+        block.each_stat(&mut |stat| match &stat.kind {
+            StatKind::Assign { targets, values } => {
+                for (at, target) in targets.iter().enumerate() {
+                    match &target.kind {
+                        ExprKind::Field(_, name, _) => put(name, values.get(at)),
+                        ExprKind::Index(object, _) if matches!(object.kind, ExprKind::Local(id) if &*self.ast.locals[id].name == "self") => is_open.set(true),
+                        _ => {}
+                    }
+                }
+            }
+            StatKind::Compound { target, .. } => {
+                if let ExprKind::Field(_, name, _) = &target.kind {
+                    put(name, None);
+                }
+            }
+            StatKind::Function { target, .. } => {
+                if let ExprKind::Field(_, name, _) = &target.kind {
+                    put(name, None);
+                }
+            }
+            _ => {}
+        });
+        block.each_expr(&mut |expr| match &expr.kind {
+            ExprKind::Table(items) => {
+                for item in items {
+                    match item {
+                        TableItem::Named(name, _, value) => put(name, Some(value)),
+                        TableItem::Keyed(key, _) => {
+                            if let ExprKind::Str(key) = &key.kind {
+                                put(&String::from_utf8_lossy(key).into(), None);
+                            }
+                        }
+                        TableItem::Positional(_) => {}
+                    }
+                }
+            }
+            // "rawset(self, name, value)"
+            ExprKind::Call(call) if matches!(&call.func.kind, ExprKind::Global(name) if &**name == "rawset") => {
+                is_open.set(true);
+            }
+            _ => {}
+        });
+        if is_open.get() {
+            return HashMap::default();
+        }
+        kept
+    }
+
+    /// What a variable keeps, if the script only ever puts objects of Roblox into it, wherever it does that.
+    fn kept_in_local(&self, id: LocalId) -> Type {
+        if !self.ast.locals[id].assigned() {
+            return Type::Unknown;
+        }
+        self.kept_in_locals.get_or_init(|| self.what_locals_keep()).get(&id).copied().unwrap_or_default()
+    }
+
+    /// The type of each variable that is assigned to later, and only ever gets objects of Roblox or nil.
+    fn what_locals_keep(&self) -> HashMap<LocalId, Type> {
+        let mut kept: HashMap<LocalId, Type> = HashMap::default();
+        let mut others: HashSet<LocalId> = HashSet::default();
+        // How often each one is assigned to, as far as it is seen here.
+        let mut seen: HashMap<LocalId, usize> = HashMap::default();
+        let waits = self.is_only_of_roblox("WaitForChild");
+        let mut put = |id: LocalId, value: Option<&Expr>| {
+            let value = value.map(Expr::ungrouped);
+            if matches!(value.map(|value| &value.kind), Some(ExprKind::Nil)) {
+                return;
+            }
+            let made = match value.map(|value| &value.kind) {
+                Some(ExprKind::Call(call))
+                    if call.method.as_ref().is_some_and(|(name, _)| &**name == "WaitForChild") =>
+                {
+                    if waits {
+                        self.object("Instance")
+                    } else {
+                        Type::Unknown
+                    }
+                }
+                Some(_) => value.map_or(Type::Unknown, |value| self.newly_made(value)),
+                None => Type::Unknown,
+            };
+            let old = kept.entry(id).or_insert(made);
+            let is_instance = |ty: Type| matches!(ty, Type::Object(class, _) if self.api.inherits(class, "Instance"));
+            if made == Type::Unknown || *old != made && !(is_instance(made) && is_instance(*old)) {
+                others.insert(id);
+            } else if *old != made {
+                *old = Type::Object("Instance", false);
+            }
+        };
+        let mut declared: HashSet<LocalId> = HashSet::default();
+        self.ast.main.body.each_stat(&mut |stat| match &stat.kind {
+            StatKind::Local { vars, values } => {
+                for (at, var) in vars.iter().enumerate() {
+                    declared.insert(*var);
+                    // Without a value it starts as nil.
+                    if at < values.len() || values.last().is_some_and(Expr::is_multi) {
+                        put(*var, values.get(at));
+                    }
+                }
+            }
+            StatKind::Assign { targets, values } => {
+                for (at, target) in targets.iter().enumerate() {
+                    if let ExprKind::Local(id) = target.kind {
+                        *seen.entry(id).or_default() += 1;
+                        put(id, values.get(at));
+                    }
+                }
+            }
+            _ => {}
+        });
+        kept.retain(|id, _| {
+            !others.contains(id) && declared.contains(id) && seen.get(id) == Some(&self.ast.locals[*id].writes.len())
+        });
+        kept
+    }
+
+    /// The type of what "Instance.new" makes here, or a function such as "OverlapParams.new". Other values, such as a
+    /// size, are often only the start of a setting that other scripts put something else into.
+    fn newly_made(&self, value: &Expr) -> Type {
+        let ExprKind::Call(call) = &value.kind else { return Type::Unknown };
+        if call.method.is_some()
+            || !self.builtin_path(&call.func).is_some_and(|path| path == "Instance.new" || path.ends_with("Params.new"))
+        {
+            return Type::Unknown;
+        }
+        match self.infer_call(call) {
+            made @ Type::Object(..) => made,
             _ => Type::Unknown,
         }
     }
@@ -625,6 +790,18 @@ impl Linter<'_> {
             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::FloorDiv | BinOp::Mod | BinOp::Pow => {
                 for (ty, side) in unmeant() {
                     if self.is_no_number(side) {
+                        // "Kit.API / 'players'" puts an address together, if the metatable of the first says so.
+                        let other = if std::ptr::eq(side, a) { b } else { a };
+                        let is_decided = match self.infer(other) {
+                            Type::Unknown if self.kinds_of(other) == 0 || self.flow.value(other).is_none() => {
+                                op == BinOp::Div
+                            }
+                            Type::Unknown | Type::Table => self.may_decide(op, other),
+                            _ => false,
+                        };
+                        if is_decided {
+                            continue;
+                        }
                         self.error(
                             "TypeMismatch",
                             side.span,

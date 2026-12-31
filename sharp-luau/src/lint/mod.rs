@@ -480,6 +480,10 @@ struct Linter<'a> {
     lacking: Vec<(String, Span, bool)>,
     /// The tables that are only ever lists.
     lists: OnceCell<HashSet<LocalId>>,
+    /// What "self" keeps in each field, if that is always a new object of Roblox.
+    kept: OnceCell<HashMap<Rc<str>, Type>>,
+    /// The same for variables that are assigned to later.
+    kept_in_locals: OnceCell<HashMap<LocalId, Type>>,
     /// Every name that the script uses for a field.
     fields: HashSet<Rc<str>>,
     methods: HashMap<(LocalId, Rc<str>), Method<'a>>,
@@ -551,6 +555,8 @@ impl<'a> Linter<'a> {
             stand_ins: Vec::new(),
             lacking: Vec::new(),
             lists: OnceCell::new(),
+            kept: OnceCell::new(),
+            kept_in_locals: OnceCell::new(),
             fields: HashSet::default(),
             methods: HashMap::default(),
             given: HashSet::default(),

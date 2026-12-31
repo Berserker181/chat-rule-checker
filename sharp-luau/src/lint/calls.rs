@@ -430,6 +430,9 @@ impl Linter<'_> {
     /// Checks a value that a property of this class gets.
     pub(super) fn property_value(&mut self, owner: &str, name: &str, value: &Expr) {
         let (Some(member), given) = (self.api.member(owner, name), self.infer(value)) else { return };
+        if name == "FilterDescendantsInstances" && given == Type::Nil {
+            self.error("TypeMismatch", value.span, format!("'{name}' takes a list, but this is nil"));
+        }
         let is_fixed = |ty: &str| FIXED.contains(&ty) || ty == "Font";
         let is_class = |ty: &str| self.api.types.get(ty).is_some_and(|ty| ty.is_class);
         let Some(wanted) = member.result else { return };
@@ -584,7 +587,9 @@ impl Linter<'_> {
         }
         match ty {
             Type::Object(ty, exact) => {
-                self.object_method(ty, exact, name, span, self.is_any(&call.func));
+                let is_any = self.is_any(&call.func)
+                    || !exact && self.api.member(ty, name).is_none() && self.is_wrapped(&call.func, ty);
+                self.object_method(ty, exact, name, span, is_any);
                 self.roblox_arguments(ty, name, call);
             }
             Type::Str => {
@@ -691,6 +696,28 @@ impl Linter<'_> {
             let message = format!("{ty} has no property '{name}', so asking for its signal fails{hint}");
             self.error("UnknownMember", expr.span, message);
         }
+    }
+
+    /// Is this something of the game's own that has a part inside, and answers "IsA" for it? Then the script calls more
+    /// than one function that no object of this class has.
+    fn is_wrapped(&self, object: &Expr, ty: &str) -> bool {
+        let ExprKind::Local(id) = object.ungrouped().kind else { return false };
+        let mut own: Option<&str> = None;
+        let mut is_wrapped = false;
+        self.ast.main.body.each_expr(&mut |expr| {
+            let ExprKind::Call(call) = &expr.kind else { return };
+            let Some((name, _)) = &call.method else { return };
+            if !matches!(call.func.ungrouped().kind, ExprKind::Local(other) if other == id)
+                || self.api.member(ty, name).is_some()
+                || self.api.descendant_has(ty, name)
+                || closest(name, self.api.member_names(ty)).is_some()
+            {
+                return;
+            }
+            is_wrapped |= own.is_some_and(|own| own != &**name);
+            own = Some(name);
+        });
+        is_wrapped
     }
 
     fn object_method(&mut self, ty: &'static str, exact: bool, name: &Rc<str>, span: Span, is_any: bool) {

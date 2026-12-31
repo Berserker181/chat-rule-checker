@@ -3784,6 +3784,7 @@ impl<'t, 'p> Walk<'t, 'p> {
                         sort.map_or(Value::kinds(TEXT), |(_, name)| Value::text(name.as_bytes().into()))
                     }
                     ("tick" | "time", _) => Value::kinds(NUMBER),
+                    ("print" | "warn", _) => Value::kinds(NIL),
                     ("require", [module]) => {
                         let field = self.help.imports.as_ref().and_then(|all| all.get(&call.func.span.start));
                         if let Some(field) =
@@ -3825,6 +3826,8 @@ impl<'t, 'p> Walk<'t, 'p> {
                     | ("buffer", "tostring" | "readstring")
                     | ("coroutine", "status") => Value::kinds(TEXT),
                     ("table", "create" | "pack") | ("string", "split") => Value::kinds(TABLE),
+                    // "list = table.insert(list, item)": they change the list and give nothing back.
+                    ("table", "insert" | "sort" | "clear") | ("task", "cancel") => Value::kinds(NIL),
                     ("buffer", "create" | "fromstring")
                     | ("coroutine", "create" | "running")
                     | ("task", "spawn" | "defer" | "delay") => Value::kinds(OTHER),

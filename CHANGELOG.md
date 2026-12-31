@@ -103,6 +103,8 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Corrected:** if several packages are in one repository, each one finds what its `wally.toml` lists beside its module.
 - **Corrected:** a script inside a remote hears it with `script.Parent.OnServerEvent`.
 - **Corrected:** `function Door.greet(self: Guest.Guest)` gets an object of another class, so the checker no longer looks for its fields in `Door`.
+- **Finds more about what a script keeps:** `self.ready:Connect(...)` where the class always puts a `BindableEvent` there, which needs `.Event`, and a part used like a `CFrame` in a sum if the variable is only filled in another function. It also finds a property that gets the result of `table.insert`, which gives nothing.
+- **Fewer wrong errors:** `Package.API / "name"` if the package isn't there to look at, and objects of the game's own that have a part inside and answer `IsA` for it.
 
 ## 2.3.0 (December 2026)
 
