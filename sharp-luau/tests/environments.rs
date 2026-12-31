@@ -88,6 +88,15 @@ fn a_built_in_function_with_a_wrong_letter() {
 }
 
 #[test]
+fn a_variable_with_a_wrong_letter() {
+    given("local service = Vargs.Service\nreturn sevrice.GetPlayers()", &["UnknownGlobal 4"]);
+    given("local Functions = Vargs.Functions\nreturn functions.Find()", &["UnknownGlobal 4"]);
+    // One and many are different things, and so is what can't be used here.
+    given("local Aura = Vargs.Aura\nreturn Auras.new(Aura)", &[]);
+    given("do\nlocal service = Vargs.Service\nservice.start()\nend\nreturn sevrice.GetPlayers()", &[]);
+}
+
+#[test]
 fn the_functions_for_text_lists_and_numbers_stay() {
     given("local name = Vargs.Name\nreturn string.format(\"%s fired %s\", tostring(name))", &["TypeMismatch 4"]);
     given("return string.format(\"%s fired %s\", Vargs.Name)", &["FormatString 3"]);

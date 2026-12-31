@@ -416,6 +416,8 @@ struct Linter<'a> {
     nesting: Vec<usize>,
     function_count: usize,
     globals: Vec<GlobalUse>,
+    /// Where a global in an open script has nearly the name of a variable that can be used there.
+    nearly: HashSet<u32>,
     /// Globals that the script itself assigns.
     assigned: HashSet<Rc<str>>,
     /// Globals that the script calls inside a `pcall`, to see whether they are there.
@@ -490,6 +492,7 @@ impl<'a> Linter<'a> {
             nesting: vec![0],
             function_count: 0,
             globals: Vec::new(),
+            nearly: HashSet::default(),
             assigned: HashSet::default(),
             tried: HashSet::default(),
             behind: Vec::new(),
@@ -1202,6 +1205,9 @@ impl<'a> Linter<'a> {
     // ------------------------------------------------------------- globals
 
     fn use_global(&mut self, name: &Rc<str>, span: Span, kind: Use) {
+        if self.is_open && self.is_nearly_here(name) {
+            self.nearly.insert(span.start);
+        }
         self.globals.push(GlobalUse {
             name: name.clone(),
             span,
@@ -1213,9 +1219,7 @@ impl<'a> Linter<'a> {
 
     /// Whether a global has its built-in meaning.
     fn is_builtin(&self, name: &str) -> bool {
-        self.api.globals.contains_key(name)
-            && !self.assigned.contains(name)
-            && (!self.is_open || STAY.contains(&name))
+        self.api.globals.contains_key(name) && !self.assigned.contains(name) && (!self.is_open || STAY.contains(&name))
     }
 
     /// Reports the calls that the interpreter saw stop with an error, unless the place inside is reported already.
@@ -1389,7 +1393,11 @@ impl<'a> Linter<'a> {
                 || FOREIGN_GLOBALS.contains(&name)
                 || [&self.assigned, &self.tried, &taken].iter().any(|names| names.contains(name))
                 || asked.contains(name);
-            if !is_known && (locals.contains(name) || self.is_called(global) && self.is_misspelled(name)) {
+            if !is_known
+                && (locals.contains(name)
+                    || self.nearly.contains(&global.span.start)
+                    || self.is_called(global) && self.is_misspelled(name))
+            {
                 self.unknown_global(global, &mut unknown);
             }
         }
@@ -1420,6 +1428,16 @@ impl<'a> Linter<'a> {
             },
         );
         taken.into_inner()
+    }
+
+    /// Does a variable that can be used right here have nearly the same name, such as "service" for "sevrice"?
+    fn is_nearly_here(&self, name: &str) -> bool {
+        let is_near = |(id, _): &(LocalId, usize)| {
+            let here = &*self.ast.locals[*id].name;
+            let is_same_word = here.trim_end_matches('s') == name.trim_end_matches('s');
+            here.eq_ignore_ascii_case(name) || !is_same_word && roblox::distance(name, here, 1) == Some(1)
+        };
+        name.len() > 4 && !self.api.globals.contains_key(name) && self.scope.iter().any(is_near)
     }
 
     fn is_called(&self, global: &GlobalUse) -> bool {
