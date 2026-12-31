@@ -116,6 +116,29 @@ fn is_text(expr: &Expr) -> bool {
     matches!(expr.ungrouped().kind, ExprKind::Str(_) | ExprKind::Interp(..))
 }
 
+/// Functions of Luau and Roblox that are nothing else, next to [`GLOBAL_FUNCTIONS`].
+const MORE_FUNCTIONS: [&str; 19] = [
+    "settings",
+    "UserSettings",
+    "wait",
+    "delay",
+    "spawn",
+    "tick",
+    "time",
+    "elapsedTime",
+    "stats",
+    "getmetatable",
+    "setmetatable",
+    "rawget",
+    "rawset",
+    "rawequal",
+    "rawlen",
+    "newproxy",
+    "loadstring",
+    "getfenv",
+    "setfenv",
+];
+
 /// "Enum.UserInputType.Touch"
 fn is_enum_item(expr: &Expr) -> bool {
     let ExprKind::Field(list, ..) = &expr.kind else { return false };
@@ -191,7 +214,7 @@ impl Linter<'_> {
                 "script" => Type::Object("LuaSourceContainer", false),
                 "plugin" => Type::Object("Plugin", true),
                 "Enum" => Type::Object("Enums", true),
-                name if GLOBAL_FUNCTIONS.contains(&name) => Type::Function,
+                name if GLOBAL_FUNCTIONS.contains(&name) || MORE_FUNCTIONS.contains(&name) => Type::Function,
                 _ => Type::Unknown,
             },
             ExprKind::Field(object, name, _) => match self.infer_field(object, name) {
@@ -793,6 +816,10 @@ impl Linter<'_> {
         };
         let sides = [(types[0], a), (types[1], b)];
         let can_be_meant = |ty: Type, side: &Expr, other: &Expr| {
+            // "os.time - start": the brackets are missing. But "pattern / tostring" can be meant.
+            if ty == Type::Function && op != BinOp::Div && self.builtin_path(side).is_some() {
+                return false;
+            }
             let is_given = matches!(ty, Type::Function | Type::Table)
                 || ty == Type::Unknown && self.kinds_of(side) & !(FUNCTION | TABLE | NILS) == 0;
             is_given && self.may_decide(op, other)
@@ -1066,11 +1093,42 @@ impl Linter<'_> {
         self.constant_condition(expr);
     }
 
+    /// "local IsServer = RunService:IsStudio()"
+    pub(super) fn asks_for_other_side(&mut self, var: LocalId, value: &Expr) {
+        let ExprKind::Call(call) = &value.ungrouped().kind else { return };
+        let Some((method, span)) = &call.method else { return };
+        const SIDES: [&str; 3] = ["IsServer", "IsClient", "IsStudio"];
+        let name = self.ast.locals[var].name.replace('_', "");
+        let Some(meant) = SIDES.iter().find(|side| side.eq_ignore_ascii_case(&name)) else { return };
+        if meant != &&**method
+            && SIDES.contains(&&**method)
+            && matches!(self.infer(&call.func), Type::Unknown | Type::Object("RunService", _))
+        {
+            let message = format!("'{}' gets the answer of '{method}'; did you mean '{meant}'?", self.name(var));
+            self.warn("AlwaysTrue", *span, message);
+        }
+    }
+
+    /// "if player:SetAttribute("Ready") then" and "local ready = player:SetAttribute("Ready")"
+    pub(super) fn sets_instead(&mut self, expr: &Expr) {
+        let ExprKind::Call(call) = &expr.ungrouped().kind else { return };
+        let is_meant = |(name, _): &(Rc<str>, Span)| &**name == "SetAttribute";
+        if call.args.len() == 1
+            && call.method.as_ref().is_some_and(is_meant)
+            && matches!(self.infer(&call.func), Type::Unknown | Type::Object(..))
+            && self.is_only_of_roblox("SetAttribute")
+        {
+            let message = "'SetAttribute' without a value gives nothing back; did you mean 'GetAttribute'?";
+            self.warn("AlwaysTrue", expr.span, message);
+        }
+    }
+
     fn constant_condition(&mut self, expr: &Expr) {
         let ExprKind::Binary(op @ (BinOp::And | BinOp::Or), a, b) = &expr.ungrouped().kind else {
             if let ExprKind::Unary(UnOp::Not, inner) = &expr.ungrouped().kind {
                 self.constant_condition(inner);
             }
+            self.sets_instead(expr);
             return;
         };
         self.constant_condition(a);

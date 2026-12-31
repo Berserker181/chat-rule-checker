@@ -35,3 +35,59 @@ fn an_address_that_is_put_together_with_a_slash() {
     assert_eq!(errors("return \"game\" / \"players\"").len(), 2);
     assert_eq!(errors("local text = ...\nreturn \"Score: \" + text").len(), 1);
 }
+
+/// The warnings that aren't about style.
+fn hints(source: &str) -> Vec<String> {
+    let found = sharp_luau::lint::check(source.as_bytes()).into_iter();
+    found.filter(|one| ["AlwaysTrue", "UnknownMember"].contains(&one.rule)).map(|one| one.message).collect()
+}
+
+#[test]
+fn a_question_with_set_instead_of_get() {
+    let ready = |cond: &str| hints(&format!("return function(player)\n\tif {cond} then return 1 end\nend"));
+    let message = "'SetAttribute' without a value gives nothing back; did you mean 'GetAttribute'?";
+    assert_eq!(ready("player:SetAttribute(\"Ready\")"), [message]);
+    assert_eq!(ready("player and not player:SetAttribute(\"Ready\")"), [message]);
+    assert_eq!(ready("player:GetAttribute(\"Ready\")"), [""; 0]);
+    assert_eq!(hints("return function(part)\n\tlocal old = part:SetAttribute(\"Old\")\n\treturn old\nend"), [message]);
+    assert_eq!(hints("return function(part)\n\tpart:SetAttribute(\"Old\")\nend"), [""; 0]);
+    // Something of the game's own that says whether it worked.
+    assert_eq!(ready("player:SetAttribute(\"Ready\", true)"), [""; 0]);
+    let own = "local Box = {}\nfunction Box:SetAttribute(name)\n\treturn name\nend\nif Box:SetAttribute(\"A\") then print(1) end";
+    assert_eq!(hints(own), [""; 0]);
+}
+
+#[test]
+fn a_table_that_is_looked_for_in_itself() {
+    let message = "This looks for the table inside of itself; is another name meant in the brackets?";
+    assert_eq!(hints("local seen = {}\nreturn function(it)\n\treturn it, seen[seen]\nend"), [message]);
+    assert_eq!(
+        hints("local seen = {}\nreturn function(it)\n\treturn seen[it], seen.seen, it.seen[seen]\nend"),
+        [""; 0]
+    );
+}
+
+#[test]
+fn a_function_without_its_brackets() {
+    let message = "This is a function, and calculating with it fails";
+    assert_eq!(failing("return function(start)\n\treturn os.time - start.at\nend"), [message]);
+    assert_eq!(failing("return function(start)\n\treturn time - start\nend"), [message]);
+    assert_eq!(failing("return settings.Sound").len(), 1);
+    // The game's own "settings", and a pattern that takes a function.
+    assert_eq!(failing("settings = { Sound = 1 }\nreturn settings.Sound"), [""; 0]);
+    assert_eq!(failing("return function(pattern)\n\treturn pattern / tostring\nend"), [""; 0]);
+}
+
+fn failing(source: &str) -> Vec<String> {
+    errors(source).into_iter().map(|(_, message)| message).collect()
+}
+
+#[test]
+fn the_answer_to_another_question() {
+    let ask = |line: &str| hints(&format!("local RunService = game:GetService(\"RunService\")\n{line}\nreturn 1"));
+    let message = "'IS_SERVER' gets the answer of 'IsStudio'; did you mean 'IsServer'?";
+    assert_eq!(ask("local IS_SERVER = RunService:IsStudio()"), [message]);
+    assert_eq!(ask("local isClient = not RunService:IsServer()"), [""; 0]);
+    assert_eq!(ask("local isStudio = RunService:IsStudio()"), [""; 0]);
+    assert_eq!(ask("local server = RunService:IsStudio()"), [""; 0]);
+}

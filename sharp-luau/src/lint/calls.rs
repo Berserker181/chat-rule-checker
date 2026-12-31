@@ -135,6 +135,10 @@ impl Linter<'_> {
                 self.needed(object);
                 self.expr(key);
                 self.indexed(object, None);
+                if matches!((&object.kind, &key.kind), (ExprKind::Local(a), ExprKind::Local(b)) if a == b) {
+                    let message = "This looks for the table inside of itself; is another name meant in the brackets?";
+                    self.warn("UnknownMember", key.span, message);
+                }
             }
             ExprKind::Call(call) => self.call(call, expr.span),
             ExprKind::Function(func) => self.function(func),

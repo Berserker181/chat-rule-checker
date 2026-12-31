@@ -871,6 +871,8 @@ impl<'a> Linter<'a> {
         match &stat.kind {
             StatKind::Local { vars, values } => {
                 values.iter().for_each(|value| self.expr(value));
+                values.iter().for_each(|value| self.sets_instead(value));
+                vars.iter().zip(values).for_each(|(var, value)| self.asks_for_other_side(*var, value));
                 self.balance(vars.len(), values, stat.span);
                 self.note_types(vars, values);
                 for (index, var) in vars.iter().enumerate() {
@@ -900,6 +902,7 @@ impl<'a> Linter<'a> {
             }
             StatKind::Assign { targets, values } => {
                 values.iter().for_each(|value| self.expr(value));
+                values.iter().for_each(|value| self.sets_instead(value));
                 self.balance(targets.len(), values, stat.span);
                 for (target, value) in targets.iter().zip(values) {
                     self.assigned_value(target, value);
