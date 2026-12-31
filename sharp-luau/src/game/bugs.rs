@@ -7,7 +7,7 @@ use super::facts::{self, At, File, Harm, Id, Step, OWN};
 use super::follow::{Goal, Seen};
 use super::learn::Guards;
 use super::links::is_of_roblox;
-use super::parse::{is_frame_event, Parsed, Range};
+use super::parse::{is_frame_event, Func, Name, Parsed, Range};
 use super::side::Side;
 use super::timings::{self, Part};
 use super::token;
@@ -332,6 +332,58 @@ impl<'a> Checking<'_, 'a> {
         })
     }
 
+    /// Does the script only save to the store that it loads from at `index` with UpdateAsync, and always go on from the
+    /// value that is there? Then it can't wipe anything after a failed load.
+    fn saves_from_old(&self, index: At) -> bool {
+        let p = self.p;
+        let is_store = |at: &At| p.is_name(at - 2) && p.code(at - 2) == p.code(index - 2) && p.is_part(*at);
+        let is_save = |at: &At| matches!(p.code(*at), "SetAsync" | "UpdateAsync" | "IncrementAsync");
+        let mut saves = (1..=p.size()).filter(|at| is_save(at) && is_store(at)).peekable();
+        saves.peek().is_some()
+            && saves.all(|save| {
+                let change = p.arguments(save + 1).get(1).and_then(|change| p.function_here(change.first));
+                p.code(save) == "UpdateAsync" && change.is_some_and(|func| self.goes_on_from_first(&p.functions[func]))
+            })
+    }
+
+    /// Does everything that the function gives back come from its first value, as in `function(old) return old + 1 end`?
+    fn goes_on_from_first(&self, func: &Func<'a>) -> bool {
+        let p = self.p;
+        if func.params.is_empty() {
+            return false;
+        }
+        let mut from: Set<Name> = Set::default();
+        from.insert(func.param_name(1));
+        // A question about the old value isn't the value: "if old == score then nil else score".
+        let is_asked = |at: At| {
+            let mut last = at;
+            while matches!(p.code(last + 1), "." | "[") {
+                last = if p.code(last + 1) == "." { last + 2 } else { p.end_of(last + 1) };
+            }
+            matches!(p.code(last + 1), "==" | "~=" | "<" | ">" | "<=" | ">=" | "and" | "then")
+                || matches!(p.code(at - 1), "==" | "~=" | "<" | ">" | "<=" | ">=" | "not")
+                || p.code(at - 1) == "(" && matches!(p.code(at - 2), "type" | "typeof")
+        };
+        let comes = |range: &Range, from: &Set<Name>| {
+            (range.first..=range.last).any(|at| !p.is_part(at) && from.contains(&p.name(at)) && !is_asked(at))
+        };
+        let mut size = 0;
+        while size < from.len() {
+            size = from.len();
+            for at in (func.first..func.last).filter(|at| p.code(at + 1) == "=" && p.is_name(*at)) {
+                if p.first_value(at + 2, func.last).is_some_and(|value| comes(&value, &from)) {
+                    from.insert(p.name(p.chain_start(at)));
+                }
+            }
+        }
+        let mut returns = (func.first..func.last).filter(|at| p.code(*at) == "return").peekable();
+        returns.peek().is_some()
+            && returns.all(|at| {
+                let is_nothing = p.code(at + 1) == "nil" || p.starts_statement(at + 1) || p.code(at + 1) == "end";
+                is_nothing || p.first_value(at + 1, func.last).is_some_and(|value| comes(&value, &from))
+            })
+    }
+
     /// "local ok, data = pcall(...)" where ok is never looked at again.
     /// `back` is the last pcall before it.
     fn check_load(&mut self, index: At, back: At) {
@@ -344,6 +396,7 @@ impl<'a> Checking<'_, 'a> {
             && p.is_name(back - 4)
             && !self.has_fallback(back)
             && !self.tries_until(back - 4, back)
+            && !self.saves_from_old(index)
         {
             if self.is_ignored(back - 4, close, back) {
                 self.report(Problem::new("ignored-load-error", p.line(back)));
@@ -451,6 +504,9 @@ impl<'a> Checking<'_, 'a> {
             let way =
                 start.and_then(|id| world.way_to(id, |record| record.save_line, true, false, &mut Set::default()));
             let Some(way) = way else { continue };
+            if matches!(handler, Handler::Here(func) if self.has_saved_all(&p.functions[func])) {
+                continue;
+            }
             let line = match handler {
                 Handler::Here(func) => p.functions[func].line,
                 Handler::Elsewhere(index) => p.line(index),
@@ -460,6 +516,42 @@ impl<'a> Checking<'_, 'a> {
             let trail = std::iter::once(Step { file: OWN, line }).chain(way).collect();
             self.report(Problem { trail, ..Problem::new("no-shutdown-save", saves_here.unwrap_or(line)) });
         }
+    }
+
+    /// Is everything that this function saves already saved? It gives `save(player, count)` a value of the table that
+    /// only `save` itself changes: `count` is put there and saved in one go.
+    fn has_saved_all(&self, leaves: &Func<'a>) -> bool {
+        let p = self.p;
+        let item = |at: At| p.open_of(at).filter(|open| p.code(at) == "]" && p.is_name(open - 1)).map(|open| open - 1);
+        let saves = (1..=p.size()).filter(|at| p.code(*at) == "SetAsync" && p.is_part(*at) && p.code(at + 1) == "(");
+        saves.into_iter().any(|save| {
+            let Some(value) = p.arguments(save + 1).get(1).copied().filter(|value| value.first == value.last) else {
+                return false;
+            };
+            let count = p.name(value.first);
+            let mut around = p.around(save).map(|number| &p.functions[number]);
+            let Some((func, param)) = around.find_map(|func| Some((func, func.has_param(count)?))) else {
+                return false;
+            };
+            let kept = (func.first..func.last).find(|at| p.code(at + 1) == "=" && p.name(at + 2) == count);
+            let table = kept.and_then(item).filter(|table| p.name(*table).variable > 0);
+            let (Some(table), Some(name)) = (table, func.name) else { return false };
+            let given = (leaves.first..leaves.last).find(|at| p.code(*at) == name && p.code(at + 1) == "(");
+            let given = given.and_then(|call| p.arguments(call + 1).get(usize::try_from(param - 1).ok()?).copied());
+            let given = given.map(|given| p.assigned.get(p.name(given.last)).map_or(given.last, |value| value.last));
+            let is_kept = |at: At| item(at).is_some_and(|at| p.name(at) == p.name(table));
+            // Others only read it, clear it or put there what they load.
+            let is_quiet = |at: At| {
+                let after = p.end_of(at + 1) + 1;
+                let loads = |func: &Func| (func.first..func.last).any(|at| p.code(at) == "GetAsync");
+                match p.code(after) {
+                    _ if p.code(at + 1) != "[" => p.code(at - 1) == "local",
+                    "=" => func.holds(at) || p.code(after + 1) == "nil" || p.enclosing(at).is_some_and(loads),
+                    sign => !sign.ends_with('=') && !matches!(sign, "." | ":" | "["),
+                }
+            };
+            given.is_some_and(is_kept) && (1..=p.size()).filter(|at| p.name(*at) == p.name(table)).all(is_quiet)
+        })
     }
 
     /// "local _, data = Retry.run(Stores.read, ...)": the first result says whether loading worked.
