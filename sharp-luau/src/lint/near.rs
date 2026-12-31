@@ -1,6 +1,6 @@
 //! "self._inital", where the script only ever fills "self._initial". It is nil, and nothing stops the script right there.
 
-use std::collections::{HashMap, HashSet};
+use crate::quick::{Map as HashMap, Set as HashSet};
 
 use crate::ast::*;
 use crate::diag::Span;
@@ -37,9 +37,10 @@ struct Names<'t> {
 pub fn near_fields(ast: &Ast) -> Vec<(Span, &str, &str)> {
     let is_self = |expr: &Expr| matches!(expr.kind, ExprKind::Local(id) if &*ast.locals[id].name == "self");
     // "function Door:open()", if "Door.__index = Door" says that its objects have what it has.
-    let mut classes = HashSet::new();
-    let mut targets = HashSet::new();
-    let mut names = Names { asked: HashMap::new(), given: HashSet::new(), others: HashSet::new(), is_open: false };
+    let mut classes = HashSet::default();
+    let mut targets = HashSet::default();
+    let mut names =
+        Names { asked: HashMap::default(), given: HashSet::default(), others: HashSet::default(), is_open: false };
     ast.main.body.each_stat(&mut |stat| {
         let StatKind::Assign { targets, values } = &stat.kind else { return };
         for (target, value) in targets.iter().zip(values) {

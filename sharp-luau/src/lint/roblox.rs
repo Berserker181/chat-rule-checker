@@ -1,6 +1,6 @@
 //! The names that Roblox defines, from `data/roblox.txt`.
 
-use std::collections::HashMap;
+use crate::quick::Map as HashMap;
 use std::sync::OnceLock;
 
 use crate::budget::Steps;
@@ -152,7 +152,7 @@ fn parse_member(text: &'static str) -> Option<(&'static str, Member)> {
 pub fn first_given(event: &str) -> Option<&'static str> {
     static FIRST: OnceLock<HashMap<&'static str, Option<&'static str>>> = OnceLock::new();
     let first = FIRST.get_or_init(|| {
-        let mut all: HashMap<&'static str, Option<&'static str>> = HashMap::new();
+        let mut all: HashMap<&'static str, Option<&'static str>> = HashMap::default();
         for (name, member) in api().types.values().flat_map(|ty| &ty.members) {
             if member.kind == MemberKind::Event {
                 let first = member.gives.split(',').next().unwrap_or_default();

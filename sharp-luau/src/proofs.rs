@@ -7,8 +7,8 @@
 //!
 //! It follows the paths ([`crate::paths`]), like the other analyses. When in doubt, nothing is proven.
 
+use crate::quick::Set as HashSet;
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::ast::{Ast, BinOp, Call, Expr, ExprKind, Local, LocalId, LocalKind, Stat, StatKind, UnOp};
@@ -206,7 +206,7 @@ struct Walk<'t> {
     /// Something depends on whether it counts as true.
     is_asked: Vec<bool>,
     fields: Vec<&'t str>,
-    field_numbers: std::collections::HashMap<&'t str, u32>,
+    field_numbers: crate::quick::Map<&'t str, u32>,
     /// The names of the fields that the script writes, and the variables with "x[key] = value".
     written: (HashSet<&'t str>, HashSet<LocalId>),
     /// Whether anything was proven about each variable somewhere.
@@ -759,7 +759,7 @@ fn uses<'t>(ast: &'t Ast, paths: &Paths, code: &Code<'t>) -> Uses<'t> {
             _ => false,
         };
     }
-    let (mut needs, mut names, mut variables) = (Vec::new(), HashSet::new(), HashSet::new());
+    let (mut needs, mut names, mut variables) = (Vec::new(), HashSet::default(), HashSet::default());
     let on_expr = &mut |expr: &'t Expr| {
         let thing = match &expr.kind {
             ExprKind::Field(thing, ..) | ExprKind::Index(thing, _) => thing,

@@ -1,6 +1,6 @@
 //! What a function of a script is made of, and whether that is all something a closed room can do.
 
-use std::collections::HashSet;
+use crate::quick::Set as HashSet;
 
 use super::{is_allowed, Operator, Piece};
 use crate::ast::*;
@@ -29,11 +29,11 @@ impl<'t> Functions<'t> {
             all: ast.functions(),
             named: vec![None; ast.locals.len()],
             names: vec![None; ast.parents.len()],
-            replaced: HashSet::new(),
+            replaced: HashSet::default(),
             is_open: false,
         };
         let mut pairs = Vec::new();
-        let mut replaced = HashSet::new();
+        let mut replaced = HashSet::default();
         let mut replace = |target: &'t Expr| {
             let mut object = target;
             while let ExprKind::Field(inner, ..) | ExprKind::Index(inner, _) | ExprKind::Group(inner) = &object.kind {

@@ -1,6 +1,6 @@
 //! Reports arguments that a function can't use. What it needs is worked out in [`crate::needs`].
 
-use std::collections::HashSet;
+use crate::quick::Set as HashSet;
 use std::rc::Rc;
 
 use super::infer::Type;

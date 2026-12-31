@@ -36,7 +36,7 @@ use super::whole::{
 };
 use super::{
     check_fix, check_one, look, may_stay, mistakes, offer, on_all_cores, parse, picture, read, sort_out, tree, Finding,
-    Mistake, Read, Reading, Script, Tried, STACK,
+    Kept, Mistake, Reading, Script, Tried, STACK,
 };
 use crate::budget::{self, within, Budget, Over};
 use crate::gives::Offer;
@@ -430,7 +430,7 @@ enum Plan<'a> {
 
 /// What was read, if it can stay, the mistakes, if they weren't known, and what was learned.
 struct Lesson<'a> {
-    read: Option<Read<'a>>,
+    kept: Option<Kept<'a>>,
     mistakes: Option<Vec<Mistake>>,
     offer: Offer,
     needs: Vec<Need>,
@@ -557,7 +557,7 @@ impl<'a> Index<'a> {
         asset_numbers: Set<String>,
         budget: &Arc<Budget>,
         counts: &mut Counts,
-    ) -> Result<Vec<Option<Read<'a>>>, Stopped> {
+    ) -> Result<Vec<Option<Kept<'a>>>, Stopped> {
         // Another place for one script can be another meaning for a name in all others.
         let has_moved = items.len() != self.entries.len()
             || items.iter().zip(&self.entries).any(|(new, entry)| {
@@ -619,15 +619,16 @@ impl<'a> Index<'a> {
             (usize, &'w str, Script<'a>, Result<(Option<Vec<Mistake>>, Offer, Picture, bool), Over>, bool);
         let learned = on_all_cores(work, |(number, path, script, known, stays): Work<'_, 'a>| {
             let _timer = timings::script(Some(path));
-            let (mistakes, offer, picture, is_readable) = known?;
+            let (mistakes, offer, mut picture, is_readable) = known?;
             within(budget, || {
                 let aims = places.aims(&picture.needs, number, Some(path));
                 let (parsed, file) = read(&script, &picture, aims.clone());
                 let learned = learn(&parsed, file.clone());
                 // Without a picture nobody can read it, and that is told anyway.
                 let gaps = if is_readable { Gaps::find(&parsed, &picture) } else { Gaps::default() };
-                let read = stays.then_some((parsed, file));
-                Lesson { read, mistakes, offer, needs: picture.needs, ups: picture.ups, aims, learned, gaps }
+                let (needs, ups) = (std::mem::take(&mut picture.needs), std::mem::take(&mut picture.ups));
+                let kept = if stays { Kept::Read(Box::new((parsed, file))) } else { Kept::Picture(Box::new(picture)) };
+                Lesson { kept: Some(kept), mistakes, offer, needs, ups, aims, learned, gaps }
             })
         });
         if budget.is_cancelled() {
@@ -672,7 +673,7 @@ impl<'a> Index<'a> {
         steps: u64,
         mut learned: impl Iterator<Item = Result<Lesson<'a>, Over>>,
         counts: &mut Counts,
-    ) -> (News<'a>, Vec<Option<Read<'a>>>) {
+    ) -> (News<'a>, Vec<Option<Kept<'a>>>) {
         let mut old = std::mem::take(&mut self.entries).into_iter().enumerate().peekable();
         let mut reads = Vec::with_capacity(plans.len());
         let mut news = News::default();
@@ -719,7 +720,7 @@ impl<'a> Index<'a> {
                     let (parsed, file) = parse(&nothing, &Picture::default(), aims.clone());
                     let learned = learn(&parsed, file);
                     Lesson {
-                        read: None,
+                        kept: None,
                         mistakes: None,
                         offer: Offer::default(),
                         needs: Vec::new(),
@@ -730,7 +731,7 @@ impl<'a> Index<'a> {
                     }
                 }
             };
-            let Lesson { read, mistakes: new_mistakes, offer, needs, ups, aims, learned: new, gaps } = lesson;
+            let Lesson { kept, mistakes: new_mistakes, offer, needs, ups, aims, learned: new, gaps } = lesson;
             self.is_unlinked |= before.as_ref().is_none_or(|before| before.offer != offer);
             let (told, mistakes, slot) = before.map_or((None, None, Slot::default()), |before| {
                 // The mistakes only depend on the text, and on what modules give.
@@ -773,7 +774,7 @@ impl<'a> Index<'a> {
                 gave_up,
                 item,
             });
-            reads.push(read);
+            reads.push(kept);
         }
         old.for_each(|(at, gone)| news.leave(at, &gone));
         self.has_moved |= !news.gone.is_empty();
@@ -916,7 +917,7 @@ impl<'a> Index<'a> {
     /// Checks every script that is due. What is finished stays, also if the rest is stopped.
     fn check_due(
         &mut self,
-        mut reads: Vec<Option<Read<'a>>>,
+        mut reads: Vec<Option<Kept<'a>>>,
         budget: &Arc<Budget>,
         counts: &mut Counts,
     ) -> Result<(), Stopped> {
@@ -933,21 +934,22 @@ impl<'a> Index<'a> {
         counts.kept_findings = entries.iter().filter(|entry| !entry.is_due).map(|entry| entry.findings.len()).sum();
         let scripts: Vec<Script> = entries.iter().map(Entry::script).collect();
         let work = due.iter().map(|at| (*at, reads[*at].take())).collect();
-        let checked = on_all_cores(work, |(at, given): (usize, Option<Read<'a>>)| {
+        let checked = on_all_cores(work, |(at, kept): (usize, Option<Kept<'a>>)| {
             let entry = &entries[at];
             let _timer = timings::script(Some(&entry.item.path));
-            let is_given = given.is_some();
+            let is_given = matches!(kept, Some(Kept::Read(_)));
             let asker = Asker::noting(&CHECK);
             let result = within(budget, || {
                 // Most scripts have both already. Then nobody needs the tree.
-                let is_needed = given.is_none() || entry.known().is_none();
+                let is_needed = kept.is_none() || entry.known().is_none();
                 let tree = if is_needed { Some(tree(entry.source)) } else { None };
                 let made = tree.as_ref().filter(|_| entry.known().is_none()).map(|tree| mistakes(entry.source, tree));
-                let again = || {
-                    let picture = picture(tree.as_ref().expect("it is needed"), Reading::ByMeaning);
-                    read(&entry.text(), &picture, entry.aims.clone())
+                let again = |picture: &Picture| read(&entry.text(), picture, entry.aims.clone());
+                let read = match kept {
+                    Some(Kept::Read(read)) => *read,
+                    Some(Kept::Picture(picture)) => again(&picture),
+                    None => again(&picture(tree.as_ref().expect("it is needed"), Reading::ByMeaning)),
                 };
-                let read = given.unwrap_or_else(again);
                 let known = entry.known().or(made.as_deref()).unwrap_or_default();
                 let position = |number| entries.binary_search_by_key(&number, |entry| entry.item.number).ok();
                 (check_one(&scripts, at, read, known, position, game, &asker), made)

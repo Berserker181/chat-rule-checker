@@ -1,6 +1,6 @@
 //! Turns source text into tokens. Problems are collected, never fatal.
 
-use std::collections::HashMap;
+use crate::quick::Map as HashMap;
 use std::rc::Rc;
 
 use crate::budget::Steps;
@@ -53,7 +53,7 @@ pub struct Lexed {
 }
 
 pub fn lex(source: &[u8]) -> Lexed {
-    let mut lexer = Lexer { src: source, names: HashMap::new(), pos: 0, errors: Vec::new(), braces: Vec::new() };
+    let mut lexer = Lexer { src: source, names: HashMap::default(), pos: 0, errors: Vec::new(), braces: Vec::new() };
     if source.starts_with(b"\xef\xbb\xbf") {
         lexer.pos = 3;
     }
@@ -220,8 +220,9 @@ impl<'a> Lexer<'a> {
             }
             _ => {}
         }
+        let first = self.src[start];
         for symbol in PUNCTUATION {
-            if symbol.as_bytes()[0] == c && self.src[start..].starts_with(symbol.as_bytes()) {
+            if symbol.as_bytes()[0] == first && self.src[start..].starts_with(symbol.as_bytes()) {
                 self.pos += symbol.len();
                 return Tok::Sym(symbol);
             }

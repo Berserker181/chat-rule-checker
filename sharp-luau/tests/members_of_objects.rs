@@ -1,5 +1,8 @@
 //! What is asked of an object of Roblox that its class doesn't have.
 
+use sharp_luau::game::side::Runs;
+use sharp_luau::game::{check, Script};
+
 fn errors(source: &str) -> Vec<(u32, String)> {
     let lines = |at: u32| source[..at as usize].matches('\n').count() as u32 + 1;
     sharp_luau::lint::check_errors(source.as_bytes())
@@ -86,4 +89,18 @@ fn a_property_that_no_object_has() {
     is_right("local part = Instance.new(\"Part\")\npart:GetPropertyChangedSignal(\"Transparency\"):Connect(print)");
     is_right("script.Parent:GetPropertyChangedSignal(\"Text\"):Connect(print)");
     is_right("local part = Instance.new(\"Part\")\npart:GetAttributeChangedSignal(\"Health\"):Connect(print)");
+}
+
+/// What Roblox's own list says is certain, and it knows the right name. That nothing in the game has such a function is
+/// less.
+#[test]
+fn what_roblox_says_comes_first() {
+    let source =
+        "local Players = game:GetService(\"Players\")\nfor _, player in Players:GetPlayers() do\n\tplayer:Kik()\nend";
+    let runs = Runs::new("Script", None, None, Some("ServerScriptService"));
+    let script = Script { name: Some("Main"), path: Some("ServerScriptService.Main"), source, runs };
+    let found = check(&[script], &[]);
+    let told: Vec<_> = found.iter().map(|one| (one.rule.name, one.place.line)).collect();
+    assert_eq!(told, [("failing-line", 3)]);
+    assert!(found[0].note.as_ref().is_some_and(|note| note.contains("did you mean 'Kick'?")));
 }

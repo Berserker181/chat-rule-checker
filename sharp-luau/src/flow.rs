@@ -7,8 +7,9 @@
 //! The functions of a script take turns until nothing changes any more: what one returns, others work with. Whatever
 //! takes too many rounds is anything from then on, so this always comes to an end.
 
+use crate::quick::{Map as HashMap, Set as HashSet};
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -87,7 +88,7 @@ impl Known {
     }
     /// From here on, nobody knows what is in these tables, nor in those that they lead to.
     fn leak(&mut self, mut sites: Vec<u32>) {
-        let mut gone = HashSet::new();
+        let mut gone = HashSet::default();
         while let Some(site) = sites.pop() {
             if let Some(param) = param_of(site) {
                 self.gone |= 1 << param;
@@ -426,12 +427,12 @@ impl Flow {
     }
 
     fn made(paths: &Paths, walk: &Walk, done: Vec<Option<Found>>) -> Self {
-        let (mut failures, mut worked_out) = (Vec::new(), HashSet::new());
+        let (mut failures, mut worked_out) = (Vec::new(), HashSet::default());
         let mut reached = vec![false; paths.spots.len()];
         let mut open = vec![false; paths.ways.len()];
         let mut changes = Vec::new();
-        let (mut reads, mut fields, mut gives) = (HashMap::new(), HashMap::new(), HashMap::new());
-        let mut judged = HashSet::new();
+        let (mut reads, mut fields, mut gives) = (HashMap::default(), HashMap::default(), HashMap::default());
+        let mut judged = HashSet::default();
         for (function, found) in (0..).zip(done) {
             let Some(found) = found else { continue };
             let first = paths.functions[function as usize].first as usize;
@@ -585,12 +586,12 @@ impl Flow {
         self.reads.get(&at)
     }
 
-    /// Where the variables and fields end that can only be text where they are read, with a yes, and those that can only
-    /// be a number, true, false or nil, with a no.
+    /// Where the variables and fields end that can only be text where they are read, with a yes, and those that can't be
+    /// text or have one in them, with a no.
     pub fn texts(&self, ast: &Ast) -> Vec<(u32, bool)> {
         let is_text = |value: &Value| match value.kinds {
             TEXT => Some(true),
-            kinds if kinds != 0 && kinds & !(NUMBER | TRUE | FALSE | NILS) == 0 => Some(false),
+            kinds if kinds != 0 && kinds & (TEXT | TABLE) == 0 => Some(false),
             _ => None,
         };
         let reads = ast.locals.iter().flat_map(|local| &local.reads).filter_map(|place| {
@@ -957,7 +958,7 @@ impl<'t, 'p> Walk<'t, 'p> {
             decides.retain(|(cond, blocks)| {
                 let is_open = !self.is_borrowed(cond, &returns);
                 if !is_open {
-                    let mut changed = HashSet::new();
+                    let mut changed = HashSet::default();
                     blocks.iter().for_each(|block| self.changed_in(block, &functions, &mut changed, &mut is_seen));
                     for id in changed {
                         is_new |= !std::mem::replace(&mut self.borrowed[id], true);
@@ -1038,7 +1039,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         // What a function returns isn't known yet, so here it is anything.
         let before = self.turns.replace(Vec::new());
         let nothing = State::default();
-        let mut gathered: HashMap<u32, Value> = HashMap::new();
+        let mut gathered: HashMap<u32, Value> = HashMap::default();
         for (change, given) in self.paths.changes.iter().zip(&self.code.given) {
             let variable = change.variable as usize;
             let local = &self.ast.locals[variable];
@@ -1277,7 +1278,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         self.is_in_round.set(false);
         self.touched.replace(vec![Touched::default(); self.acts.params[id].len().min(PARAMS)]);
         // The loops that never end, by the spot after them.
-        let mut endless = HashSet::new();
+        let mut endless = HashSet::default();
         let mut ends = self.ends_of(number, &endless);
         for _ in 0..ROUNDS {
             let Some(known) = &ends else { break };
@@ -1332,7 +1333,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         if variables * ends.at.len() > MOST {
             return None;
         }
-        let mut heads: HashMap<u32, Head> = HashMap::new();
+        let mut heads: HashMap<u32, Head> = HashMap::default();
         for way in self.paths.ways_of(number).iter().filter(|way| way.is_back()) {
             heads.insert(way.to, Head::default());
         }
@@ -1567,7 +1568,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         for (at, value) in values.iter().enumerate() {
             // Whoever gets one of these tables twice, or in another one, isn't told about what is in it.
             let is_alone = || {
-                let mut sites = HashSet::new();
+                let mut sites = HashSet::default();
                 let others = values.iter().enumerate().filter(|(other, _)| *other != at);
                 others.for_each(|(_, other)| self.reach(other, state, &mut sites));
                 self.value(value, state, &mut Vec::new()).site().is_none_or(|site| !sites.contains(&site))
@@ -1601,7 +1602,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         let [first, others @ ..] = values else { return None };
         let site = self.value(first, state, &mut Vec::new()).site().filter(|site| state.table(*site).is_some())?;
         let param = param_of(site)?;
-        let mut sites = HashSet::new();
+        let mut sites = HashSet::default();
         others.iter().for_each(|other| self.reach(other, state, &mut sites));
         (!sites.contains(&site)).then_some(param)
     }
@@ -1643,7 +1644,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         let mut gone = state.gone;
         // Whoever gets one of these values has the tables in it too. The same goes for what is in another table.
         if !touched.is_empty() {
-            let mut sites = HashSet::new();
+            let mut sites = HashSet::default();
             values.iter().for_each(|value| self.reach(value, state, &mut sites));
             // Whoever called knows about that one.
             same.map(|param| sites.remove(&(GIVEN | param)));
@@ -1720,6 +1721,10 @@ impl<'t, 'p> Walk<'t, 'p> {
             tells(cond, said.is, &mut |subject, fact| {
                 self.steps.tick();
                 if is_later && fact.other().is_some_and(|other| !self.is_lasting(other, said.end, asked)) {
+                    return;
+                }
+                if let Some(id) = self.is_wrapped(subject, fact, &state).filter(|_| !is_later) {
+                    set(&mut state, id as u32, Value::kinds(TABLE | OTHER));
                     return;
                 }
                 let place = match &subject.kind {
@@ -1895,6 +1900,18 @@ impl<'t, 'p> Walk<'t, 'p> {
         // Texts and objects have fields too, so an answer about the field may not be about this table.
         let site = Some(self.value(object, state, &mut Vec::new())).filter(|value| !value.can(TEXT | OTHER))?.site()?;
         state.table(site).map(|_| (site, key))
+    }
+
+    /// `value:IsA("Model") and typeof(value.unwrap) == "function"`: no model has such a function, so the variable holds
+    /// something of the game's own that answers like one.
+    fn is_wrapped(&self, subject: &Expr, fact: Fact, state: &State) -> Option<LocalId> {
+        let (ExprKind::Field(object, name, _), Fact::Type("function", true)) = (&subject.kind, fact) else {
+            return None;
+        };
+        let ExprKind::Local(id) = object.kind else { return None };
+        let value = self.get(state, id as u32);
+        let What::Object(class, false) = &value.what else { return None };
+        (api().member(class, name).is_none() && !api().descendant_has(class, name)).then_some(id)
     }
 
     /// What it can still be if this is so.
@@ -2495,7 +2512,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         }
         if !given.is_empty() {
             // What the function can reach in another way.
-            let mut others = HashSet::new();
+            let mut others = HashSet::default();
             let inside = |shape: &Rc<Shape>| shape.values().filter_map(Value::site).collect();
             if let (None, Some(shape)) = (object, &fresh) {
                 reach_from(inside(shape), state, &mut others);
@@ -2842,7 +2859,7 @@ impl<'t, 'p> Walk<'t, 'p> {
         // The tables that go in, with the numbers of their parameters.
         let mut given: Vec<(u32, usize)> = Vec::new();
         // What somebody can reach who has what is in these tables, or one of the other arguments.
-        let mut others = HashSet::new();
+        let mut others = HashSet::default();
         let mut args: Vec<Value> = Vec::with_capacity(most);
         let last = call.args.len().wrapping_sub(1);
         for at in 0..most.max(call.args.len()) {

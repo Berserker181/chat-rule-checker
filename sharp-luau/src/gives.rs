@@ -7,8 +7,8 @@
 //!
 //! Nothing here can point into a tree, because offers go from one thread to another.
 
+use crate::quick::{Map as HashMap, Set as HashSet};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -582,9 +582,11 @@ pub fn leaves(ast: &Ast) -> Vec<&Expr> {
 
 /// Whether there is anything to say about the modules of a script at all.
 fn is_worth_it(ast: &Ast) -> bool {
-    let mut requires = false;
-    ast.main.body.each_expr(&mut |expr| requires |= is_name(expr, ast, "require"));
-    requires || returned(ast).is_some()
+    returned(ast).is_some() || {
+        let mut requires = false;
+        ast.main.body.each_expr(&mut |expr| requires |= is_name(expr, ast, "require"));
+        requires
+    }
 }
 
 fn is_name(expr: &Expr, ast: &Ast, wanted: &str) -> bool {
@@ -682,11 +684,11 @@ fn of_new_table(target: &Expr, is_new: &dyn Fn(LocalId) -> bool) -> bool {
 
 /// The names of all fields that get a value, except in tables that the script makes itself.
 fn written(ast: &Ast) -> HashSet<Name> {
-    let mut names = HashSet::new();
+    let mut names = HashSet::default();
     if ast.main.body.stats.is_empty() {
         return names;
     }
-    let mut new = HashSet::new();
+    let mut new = HashSet::default();
     ast.main.body.each_stat(&mut |stat| {
         if let StatKind::Local { vars, values } = &stat.kind {
             let made =
@@ -709,7 +711,7 @@ fn written(ast: &Ast) -> HashSet<Name> {
 
 /// The names of all methods that are called, except those of a variable with a table that somebody knows.
 fn run(ast: &Ast, is_known: &dyn Fn(LocalId) -> bool) -> HashSet<Name> {
-    let mut names = HashSet::new();
+    let mut names = HashSet::default();
     ast.main.body.each_expr(&mut |expr| {
         let ExprKind::Call(call) = &expr.kind else { return };
         if !matches!(call.func.kind, ExprKind::Local(id) if is_known(id)) {
@@ -801,7 +803,7 @@ impl<'t> Look<'t> {
             results: Vec::new(),
             calls: Vec::new(),
             only_done: None,
-            writes: HashSet::new(),
+            writes: HashSet::default(),
             inside: None,
             backs: Vec::new(),
             aliases: Vec::new(),
@@ -856,7 +858,7 @@ impl<'t> Look<'t> {
         };
         let node = self.last_node();
         self.find_aliases(node.as_ref(), &own);
-        let mut left = HashSet::new();
+        let mut left = HashSet::default();
         if let Some(node) = &node {
             node.each_module(&mut |need| _ = left.insert(need));
         }
@@ -1850,14 +1852,14 @@ impl<'t> Make<'t> {
         // Those of them whose result somebody uses.
         let mut kept: Vec<Rc<str>> = Vec::new();
         // Whoever gets the result of these does nothing with it.
-        let ends = RefCell::new(HashSet::new());
+        let ends = RefCell::new(HashSet::default());
         func.body.each_return(&mut |values| match values {
             [Expr { kind: ExprKind::Call(_), span }] => _ = ends.borrow_mut().insert(*span),
             [first, ..] if is_this(first) => fine.set(fine.get() + 1),
             _ => {}
         });
         let is_known = Cell::new(true);
-        let written = RefCell::new(HashSet::new());
+        let written = RefCell::new(HashSet::default());
         func.body.walk(
             &mut |stat| {
                 let target = |target: &Expr| match &target.kind {
@@ -1970,7 +1972,7 @@ impl<'t> Make<'t> {
         if effects & !(effects::FAILS | effects::HIDDEN) != 0 {
             return None;
         }
-        let mut names: HashSet<&str> = HashSet::new();
+        let mut names: HashSet<&str> = HashSet::default();
         let mut source = String::new();
         let mut known = Vec::new();
         let mut own = None;

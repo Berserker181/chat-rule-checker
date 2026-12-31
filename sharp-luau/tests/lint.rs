@@ -286,6 +286,28 @@ fn reports_every_syntax_error_at_its_place() {
     assert!(found.iter().all(|d| d.rule == "Syntax" && d.severity == Error), "{found:#?}");
 }
 
+/// The same answers as those of official Luau: what counts is the line on which the text ends.
+#[test]
+fn a_call_goes_on_behind_a_text_over_several_lines() {
+    let is_ambiguous = |source: &str| {
+        let found = check(source.as_bytes());
+        found.iter().any(|error| error.rule == "Syntax" && error.message.starts_with("Ambiguous syntax"))
+    };
+    for fine in [
+        "local f = require(script.Parent.A)\nlocal a = f[=[\nreturn 1\n]=](2)\nprint(a)\n",
+        "local f = require(script.Parent.A)\nlocal a = f:make[[\n]](2)\nprint(a)\n",
+        "local f = require(script.Parent.A)\nlocal a = f'one\\\ntwo'(2)\nprint(a)\n",
+    ] {
+        assert!(!is_ambiguous(fine), "{fine}");
+    }
+    for ambiguous in [
+        "local f = require(script.Parent.A)\nlocal a = f[=[\nreturn 1\n]=]\n(2)\nprint(a)\n",
+        "local f = require(script.Parent.A)\nlocal a = f\n(2)\nprint(a)\n",
+    ] {
+        assert!(is_ambiguous(ambiguous), "{ambiguous}");
+    }
+}
+
 #[test]
 fn long_expressions_do_not_take_exponential_time() {
     let sum = vec!["1"; 200].join(" + ");

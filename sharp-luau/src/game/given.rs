@@ -564,7 +564,7 @@ impl<'g> All<'g> {
         if needed.is_empty() {
             return None;
         }
-        let mut imports = Imports::new();
+        let mut imports = Imports::default();
         for (at, need) in giver.offer.needs.iter().enumerate() {
             let Some(gift) = given(at) else { continue };
             let place = match gift {

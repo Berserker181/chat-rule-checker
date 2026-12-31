@@ -13,6 +13,7 @@ use super::learn::Learned;
 use super::links::{self, Def, Heard, Module, Typed};
 use super::util::{Map, Ordered, Set};
 use super::{Cause, Edit, Finding, Mistake, Place};
+use crate::messages::Message;
 use crate::remotes::Reach;
 
 /// What is shared counts for the first one that has it. These are the places of what was seen.
@@ -142,7 +143,7 @@ pub(super) use {weigh, weighs_nothing};
 weigh!(Call<'_> { key, options, strings } name, module, receiver, colon, own, root, guess, money, shift, line, any, argument, certain);
 weigh!(Checks<'_> { open } bits);
 weigh!(Asked<'_> { call } argument, is_result);
-weigh!(End<'_> { through, fields, proven } harm, param, need, line, keyed, maybe, to);
+weigh!(End<'_> { through, fields, proven } harm, param, need, line, keyed, maybe, says, to);
 weigh!(Pass<'_> { call, checks, through, fields, cleaned, proven, whose } argument, param, harm, line, certain);
 weigh!(Store<'_> { key, checks, through, fields, proven } key_param, param, harm, line, unsure);
 weigh!(Reader<'_> { through, does, proven } line);
@@ -169,9 +170,20 @@ impl Weigh for crate::sources::Given {
     }
 }
 
+impl Weigh for Message {
+    fn inside(&self, seen: &mut Seen) -> usize {
+        self.given.inside(seen)
+    }
+}
+impl Weigh for crate::messages::Given {
+    fn inside(&self, seen: &mut Seen) -> usize {
+        self.text.inside(seen) + self.names.inside(seen) + self.parts.inside(seen)
+    }
+}
+
 weigh!(Def<'_> { params } method);
 weigh!(Heard<'_> { params, call });
-weigh!(links::Learned<'_> { module, patched, heard, renamed, mentioned, hears, wants, folders, path } needs_more, loads_unknown, answers_all, lends, starts);
+weigh!(links::Learned<'_> { module, patched, heard, sends, renamed, mentioned, hears, wants, folders, path } needs_more, loads_unknown, answers_all, lends, starts);
 weigh!(Learned<'_> { file, protected, handed, before, dispatch, links } closes);
 weigh!(Place { code, says } script, line);
 weigh!(Edit { text, old } start, end, line);

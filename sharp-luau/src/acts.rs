@@ -1,8 +1,8 @@
 //! What each function of a script does with tables and with the functions of the script, in the order in which it
 //! happens. [`crate::flow`] goes along this list to know what is in a table, and what a function gets.
 
+use crate::quick::{Map as HashMap, Set as HashSet};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
@@ -267,11 +267,11 @@ impl<'t> Acts<'t> {
             of: vec![Vec::new(); count],
             callee: vec![None; ast.locals.len()],
             direct: vec![false; count],
-            names: HashMap::new(),
+            names: HashMap::default(),
             handed: vec![Vec::new(); ast.locals.len()],
             params: vec![&[]; count],
             is_vararg: vec![false; count],
-            replaced: HashSet::new(),
+            replaced: HashSet::default(),
             holds: vec![false; ast.locals.len()],
             paths: Vec::new(),
             is_strange: false,
@@ -289,9 +289,9 @@ impl<'t> Acts<'t> {
             is_among_changes: false,
             loose_end: None,
             mentions: Vec::new(),
-            bases: HashMap::new(),
-            late: HashMap::new(),
-            first_late: HashMap::new(),
+            bases: HashMap::default(),
+            late: HashMap::default(),
+            first_late: HashMap::default(),
         };
         acts.find_bases();
         acts.find_late();
@@ -381,8 +381,8 @@ impl<'t> Acts<'t> {
     /// Finds the variables that begin with a table and never have anything else.
     fn find_bases(&mut self) {
         let ast = self.ast;
-        let mut bases: HashMap<LocalId, Base<'t>> = HashMap::new();
-        let mut strange: HashSet<LocalId> = HashSet::new();
+        let mut bases: HashMap<LocalId, Base<'t>> = HashMap::default();
+        let mut strange: HashSet<LocalId> = HashSet::default();
         ast.main.body.each_stat(&mut |stat| match &stat.kind {
             StatKind::Local { vars, values } => {
                 for (id, value) in vars.iter().zip(values) {

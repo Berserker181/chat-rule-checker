@@ -1,7 +1,7 @@
 //! Tables that are only ever lists: `local items = {}`, filled by its numbers and with `table.insert`, and never given
 //! to anybody. They have no methods, so `items:insert(5)` fails wherever it stands.
 
-use std::collections::HashSet;
+use crate::quick::Set as HashSet;
 
 use crate::ast::*;
 
@@ -31,7 +31,7 @@ fn is_number(key: &Expr) -> bool {
 }
 
 pub fn plain_lists(ast: &Ast) -> HashSet<LocalId> {
-    let mut lists = HashSet::new();
+    let mut lists = HashSet::default();
     ast.main.body.each_stat(&mut |stat| {
         let StatKind::Local { vars, values } = &stat.kind else { return };
         for (var, value) in vars.iter().zip(values) {

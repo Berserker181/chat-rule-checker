@@ -1,8 +1,8 @@
 //! Recursive-descent parser. It recovers after a mistake and keeps going, so
 //! one run reports every syntax error it can find.
 
+use crate::quick::{Map as HashMap, Set as HashSet};
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
@@ -65,8 +65,8 @@ fn own_globals(ast: &Ast) -> HashSet<Rc<str>> {
             _ => None,
         }
     }
-    let mut own: HashMap<&Rc<str>, u32> = HashMap::new();
-    let mut given: HashSet<&Rc<str>> = HashSet::new();
+    let mut own: HashMap<&Rc<str>, u32> = HashMap::default();
+    let mut given: HashSet<&Rc<str>> = HashSet::default();
     let builtin = &crate::lint::roblox::api().globals;
     for stat in &ast.main.body.stats {
         let targets = match &stat.kind {
@@ -96,7 +96,7 @@ fn own_globals(ast: &Ast) -> HashSet<Rc<str>> {
     }
     own.retain(|name, _| !given.contains(name));
     if own.is_empty() {
-        return HashSet::new();
+        return HashSet::default();
     }
     let mut is_open = false;
     // What stands above the first value still means the global, and a "local" wouldn't reach it.
@@ -115,13 +115,13 @@ fn own_globals(ast: &Ast) -> HashSet<Rc<str>> {
         _ => {}
     });
     if is_open {
-        return HashSet::new();
+        return HashSet::default();
     }
     own.into_keys().cloned().collect()
 }
 
 pub fn parse(source: &[u8]) -> Parsed {
-    parse_with(source, HashSet::new())
+    parse_with(source, HashSet::default())
 }
 
 /// Reads a script as if "local" stood where each of these globals gets its first value.
@@ -141,11 +141,11 @@ fn parse_with(source: &[u8], own_globals: HashSet<Rc<str>>) -> Parsed {
         types: 0,
         notes: 0,
         type_places: Vec::new(),
-        casts: HashMap::new(),
+        casts: HashMap::default(),
         depth: 0,
         suspect: None,
-        constant_functions: HashSet::new(),
-        exports: HashSet::new(),
+        constant_functions: HashSet::default(),
+        exports: HashSet::default(),
         module_returns: false,
         own_globals,
     };
@@ -285,7 +285,7 @@ impl Parser {
     }
 
     fn on_new_line(&self) -> bool {
-        self.index == 0 || self.lines.line(self.span().start) != self.lines.line(self.previous().start)
+        self.index == 0 || self.lines.line(self.span().start) != self.lines.line(self.previous().end)
     }
 
     // ---------------------------------------------------------------- errors
@@ -518,7 +518,7 @@ impl Parser {
                 self.report("'return' and 'continue' must be the last statement in the block");
                 returned = false;
             }
-            let depth = self.depth;
+            let (depth, functions) = (self.depth, self.parents.len());
             let kind = match self.nested(Self::statement) {
                 Ok(kind) => kind,
                 Err(Unwind) => {
@@ -528,7 +528,8 @@ impl Parser {
                 }
             };
             returned |= matches!(kind, StatKind::Return(_) | StatKind::Break | StatKind::Continue);
-            block.stats.push(Stat { kind, span: start.to(self.previous()) });
+            let has_functions = self.parents.len() > functions;
+            block.stats.push(Stat { kind, span: start.to(self.previous()), has_functions });
             self.accept(";");
         }
     }

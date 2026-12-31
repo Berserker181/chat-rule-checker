@@ -19,6 +19,10 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **New hints under "This line may not do what you meant":** `self._inital` where the script only sets `self._initial`, and conditions with Enum items that are always true, as in `kind ~= Enum.KeyCode.A or kind ~= Enum.KeyCode.B`.
 - **Fewer wrong errors:** functions that a script only uses after asking whether they are there, and scripts for other programs that run Luau.
 - **Corrected:** a function that saves isn't taken for a save where it is only made, and a save that keeps the higher number is no longer reported as one that can wipe data.
+- **Finds more names with one wrong letter:** in the fields of other modules, in the objects of other scripts' classes, and in Roblox's events, as in `remote.OnClientEvents:Connect(...)`. It also proposes the right one.
+- **Unfiltered text is only reported if a player can have typed it and others can see it.**
+- **Corrected:** joints, limits, amounts and messages that belong to the game itself are no longer reported, and a call behind a text of several lines no longer counts as a broken script.
+- **Without a project file:** `sharp-luau check FOLDER` reads the scripts of a small folder together, so it also finds what is wrong between them.
 - **Finds more in lists:** the checker goes through a loop with up to 64 rounds one by one. So it knows what a list has after `for i = 1, 10 do list[i] = i end`, what `table.remove` leaves, and that a search such as `find(items, "moon")` gives nothing.
 - **Finds more across scripts:** what is missing because a switch in another script is off, as in `if Config.Extra then sizes = Config.Sizes end` and then `sizes[1]`.
 - **Finds more:** wrong values for Roblox's own properties and methods, such as a camera where `Raycast` needs RaycastParams, `event:FireClient(player.Name)`, or a text as the parent. This comes from Roblox's own list of 1,360 methods.

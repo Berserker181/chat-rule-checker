@@ -118,7 +118,7 @@ function cargoTest(name, args, { ignored = [], look, ...more } = {}) {
 
 // These need files or time. They have their own steps, or a program of their own: tests/panel-pictures.mjs for "pictures", tests/renames.mjs for new names in public projects,
 // and tests/changes.mjs for the public projects.
-const HAVE_THEIR_OWN_STEP = ["the_self_test_passes_in_the_stand_in", "the_look_test_reaches_every_state", "benchmark", "pictures", "random_changes_in_public_projects", "projects::new_names_in_public_projects", "speed::speed"];
+const HAVE_THEIR_OWN_STEP = ["the_self_test_passes_in_the_stand_in", "the_look_test_reaches_every_state", "benchmark", "growing_sizes", "pictures", "random_changes_in_public_projects", "projects::new_names_in_public_projects", "speed::speed"];
 
 // What the kinds of tests are made of ---------------------------------------------------------------------------------
 

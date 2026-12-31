@@ -6,8 +6,8 @@
 //!
 //! Two things aren't effects, because any code can meet them: running out of time or memory, and never ending.
 
+use crate::quick::{Map as HashMap, Set as HashSet};
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
 
 use crate::ast::*;
 use crate::because::Reason;
@@ -208,7 +208,7 @@ impl<'t> Doing<'t> {
 
     fn follow(&self, summary: &Summary, mut effect: Effects) -> Vec<Reason> {
         let (mut reasons, mut summary) = (Vec::new(), summary);
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         loop {
             // A change of an argument can be something else for the one who calls.
             let changes = CHANGES_CAPTURED | CHANGES_GLOBAL | CHANGES_ARGUMENT | CHANGES_OBJECT;
@@ -248,8 +248,14 @@ impl Edge {
 
 impl<'t> Look<'t> {
     fn new(ast: &'t Ast, flow: &'t Flow) -> Self {
-        let mut look =
-            Self { ast, flow, named: HashMap::new(), gets: HashMap::new(), replaced: HashSet::new(), is_plain: true };
+        let mut look = Self {
+            ast,
+            flow,
+            named: HashMap::default(),
+            gets: HashMap::default(),
+            replaced: HashSet::default(),
+            is_plain: true,
+        };
         let mut functions: Vec<(LocalId, FunctionId)> = Vec::new();
         ast.main.body.each_stat(&mut |stat| match &stat.kind {
             StatKind::Local { vars, values } => look.assign(vars.iter().map(|id| Some(*id)), values),

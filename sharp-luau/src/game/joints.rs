@@ -15,16 +15,59 @@ pub fn is_own_name(name: &str) -> bool {
     !SIDES.contains(&part) && !MIDDLE.contains(&part)
 }
 
-/// Does this pattern fit no joint of an avatar? Only if it is plain text, such as "_Motor$".
-fn is_own_pattern(pattern: &str) -> bool {
+/// The parts of all avatars, those with a side without "Left" and "Right".
+const LIMBS: [&str; 8] = ["Arm", "UpperArm", "LowerArm", "Hand", "Leg", "UpperLeg", "LowerLeg", "Foot"];
+const BODY: [&str; 5] = ["Head", "Torso", "UpperTorso", "LowerTorso", "HumanoidRootPart"];
+
+/// What the name of a joint, or of a part that it holds, is compared with.
+#[derive(Clone, Copy)]
+enum Named {
+    Joint,
+    Part,
+}
+
+impl Named {
+    /// Has no avatar one with this name?
+    fn is_own(self, name: &str) -> bool {
+        match self {
+            Self::Joint => is_own_name(name),
+            Self::Part => {
+                let part = name.trim_start_matches("Left").trim_start_matches("Right").trim_start();
+                !BODY.contains(&name) && !LIMBS.contains(&part)
+            }
+        }
+    }
+
+    /// Does this pattern fit none of an avatar? Only if it is plain text, such as "_Motor$".
+    fn is_own_pattern(self, pattern: &str) -> bool {
+        let Some(text) = plain(pattern) else { return false };
+        let sides = ["Left", "Right", "Left ", "Right "];
+        match self {
+            Self::Joint => is_own_pattern(pattern),
+            Self::Part => {
+                !BODY.iter().any(|part| part.contains(text))
+                    && !LIMBS.iter().any(|part| sides.iter().any(|side| [side, *part].concat().contains(text)))
+            }
+        }
+    }
+}
+
+/// The text that a pattern looks for, if it is nothing but text.
+fn plain(pattern: &str) -> Option<&str> {
     let text = pattern.trim_start_matches('^').trim_end_matches('$');
     let is_plain = !text.is_empty() && !text.contains(['^', '$', '(', ')', '%', '.', '[', ']', '*', '+', '-', '?']);
+    is_plain.then_some(text)
+}
+
+/// Does this pattern fit no joint of an avatar? Only if it is plain text, such as "_Motor$".
+fn is_own_pattern(pattern: &str) -> bool {
+    let Some(text) = plain(pattern) else { return false };
     let on_a_side = || {
         SIDES
             .iter()
             .any(|part| ["Left", "Right", "Left ", "Right "].iter().any(|side| [side, *part].concat().contains(text)))
     };
-    is_plain && !MIDDLE.iter().any(|part| part.contains(text)) && !on_a_side()
+    !MIDDLE.iter().any(|part| part.contains(text)) && !on_a_side()
 }
 
 /// Does the script make the joint with this name itself, as part of a body that it builds? It knows the name as a text,
@@ -81,7 +124,31 @@ impl<'p, 'a> Asked<'p, 'a> {
 
     /// Do the words around the question say that the joint is one that only this game has?
     pub fn is_own(&self) -> bool {
-        self.is_asked_for_own() || self.had_bones() || self.is_made_here()
+        self.is_asked_for_own() || self.is_asked_next() || self.had_bones() || self.is_made_here()
+    }
+
+    /// `if joint:IsA("Motor6D") then if joint.Part1.Name == "Rotor" then ... end end`: nothing else is done with it.
+    fn is_asked_next(&self) -> bool {
+        let p = self.p;
+        let mut then = self.all.last + 1;
+        // Nothing but "and" up to there: "not" or "or" would let others in.
+        while p.token(then).is_some() && p.code(then) != "then" {
+            if matches!(p.code(then), "or" | "do" | "function" | "end" | "=") {
+                return false;
+            }
+            then += 1;
+        }
+        let next = then + 1;
+        if p.code(next) != "if" || matches!(p.code(self.all.first - 1), "not" | "or") {
+            return false;
+        }
+        let after = p.end_of(next) + 1;
+        let is_all = matches!(p.code(after), "end" | "else" | "elseif");
+        let first = Range { first: next + 1, last: self.end(next + 1) };
+        let mut asks = self.joined(first, "and");
+        asks.push(first);
+        let is_one = (next..=p.end_of(next)).all(|at| !matches!(p.code(at), "else" | "elseif"));
+        is_all && is_one && asks.iter().any(|ask| self.says_own(*ask, true))
     }
 
     /// `joint.Name == "ToolGrip" and joint:IsA("Motor6D")`, or `joint.Name ~= "ToolGrip" or not joint:IsA("Motor6D")`.
@@ -181,11 +248,18 @@ impl<'p, 'a> Asked<'p, 'a> {
             return is_true && is_all && others.iter().all(|part| self.says_own(*part, true));
         }
         let is_joint = |at: At| p.name(at) == self.joint && !p.is_part(at);
-        let is_its_name = |at: At| is_joint(at) && p.code(at + 1) == "." && p.code(at + 2) == "Name";
+        // Where "joint.Name" or "joint.Part1.Name" ends.
+        let its_name = |at: At| match (p.code(at + 1), p.code(at + 2), p.code(at + 3), p.code(at + 4)) {
+            _ if !is_joint(at) => None,
+            (".", "Name", ..) => Some((at + 2, Named::Joint)),
+            (".", "Part0" | "Part1", ".", "Name") => Some((at + 4, Named::Part)),
+            _ => None,
+        };
         let same = if is_true { "==" } else { "~=" };
         // joint.Name == "ToolGrip"
-        if is_its_name(first) && p.code(first + 3) == same && first + 4 == last {
-            return p.text(last).is_some_and(is_own_name);
+        let own = its_name(first);
+        if let Some((_, named)) = own.filter(|(end, _)| p.code(end + 1) == same && end + 2 == last) {
+            return p.text(last).is_some_and(|name| named.is_own(name));
         }
         // joint:GetAttribute("Speed")
         if is_joint(first) && p.code(first + 1) == ":" && p.code(first + 2) == "GetAttribute" {
@@ -195,13 +269,15 @@ impl<'p, 'a> Asked<'p, 'a> {
                 && (close == last || p.code(close + 1) == "==" && !is_none || p.code(close + 1) == "~=" && is_none);
         }
         // string.match(joint.Name, "_Motor$") and joint.Name:match("_Motor$")
-        let (method, pattern) = if p.code(first) == "string" && is_its_name(first + 4) {
-            (first + 2, first + 8)
-        } else if is_its_name(first) && p.code(first + 3) == ":" {
-            (first + 4, first + 6)
+        let of_library = || its_name(first + 4).filter(|_| p.code(first) == "string");
+        let (method, pattern, named) = if let Some((end, named)) = of_library() {
+            (first + 2, end + 2, named)
+        } else if let Some((end, named)) = own.filter(|(end, _)| p.code(end + 1) == ":") {
+            (end + 2, end + 4, named)
         } else {
             return false;
         };
+        let is_own_pattern = |pattern: &str| named.is_own_pattern(pattern);
         let close = p.end_of(method + 1);
         match p.code(method) {
             "match" | "find" => is_true && close == last && p.text(pattern).is_some_and(is_own_pattern),

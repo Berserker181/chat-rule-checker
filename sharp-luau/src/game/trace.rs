@@ -389,7 +389,16 @@ const THINGS: &[&str] = &[
     "quest",
     "effect",
     "property",
+    "command",
+    "cmd",
 ];
+
+/// Whether the function whose name ends at `last` turns what it is given into a text for a website, or sends it there.
+fn encodes(p: &Parsed, last: At) -> bool {
+    let is_web =
+        |at: At| p.is_name(at) && has_any(p.code(at), &["encode", "http", "webhook", "postasync", "requestasync"]);
+    is_web(last) || p.is_part(last) && is_web(last - 2)
+}
 
 /// Where an attribute is kept. A player's own device often asks its own player for one, and shows it to nobody else.
 fn attribute_key(name: &str, is_own: bool) -> Key {
@@ -644,7 +653,7 @@ impl<'a> Tracer<'_, 'a> {
     fn is_filter(&self, index: At) -> bool {
         if is_filter_name(self.p.code(index)) {
             return true;
-        } else if self.p.code(index + 1) != "(" {
+        } else if self.p.code(index + 1) != "(" && !self.is_tried(index) {
             return false;
         }
         if let Some(known) = self.filters.borrow().get(&index) {
@@ -655,8 +664,19 @@ impl<'a> Tracer<'_, 'a> {
         filters
     }
 
+    /// The function in "pcall(Filter.clean, player, text)".
+    fn is_tried(&self, index: At) -> bool {
+        let p = self.p;
+        if p.code(index + 1) != "," {
+            return false;
+        }
+        let open = p.path_start(index) - 1;
+        p.code(open) == "(" && matches!(p.code(open - 1), "pcall" | "xpcall")
+    }
+
     fn calls_filter(&self, index: At) -> bool {
-        let (world, call) = (self.world(), self.p.call_at(index));
+        let call = if self.is_tried(index) { self.p.reference_to(index) } else { self.p.call_at(index) };
+        let world = self.world();
         if self.game.is_some() {
             return world.call_has(&call, facts::FILTERS, OWN);
         }
@@ -668,6 +688,13 @@ impl<'a> Tracer<'_, 'a> {
                 filters
             })
         })
+    }
+
+    /// The things in a list. If it is a variable of a function, no other script means the same list with that name.
+    fn list_key(&self, list: At) -> Key {
+        let (p, name) = (self.p, self.p.name(list));
+        let is_inner = name.variable > 0 && !p.is_part(list) && !p.top_locals.contains(name) && !p.is_param(name);
+        format!("{}{}[]", if is_inner { "$" } else { "" }, name.text).into()
     }
 
     /// Where the value that ends at `last` is kept.
@@ -697,7 +724,7 @@ impl<'a> Tracer<'_, 'a> {
                     return Some(Key::from(format!("_G.{}[]", p.code(made.last))).into());
                 }
             }
-            return p.is_name(open - 1).then(|| Key::from(format!("{holder}[]")).into());
+            return p.is_name(open - 1).then(|| self.list_key(open - 1).into());
         }
         if p.code(last - 1) != "." || name.is_empty() {
             return None;
@@ -882,7 +909,9 @@ impl<'a> Tracer<'_, 'a> {
                     let outer = around.last().unwrap_or(&plain);
                     self.pass_through(index, outer, &mut result, &mut got);
                 }
-            } else if is_name && value.starts_with("GetNonChatStringFor") {
+            } else if is_name
+                && (value.starts_with("GetNonChatStringFor") || self.is_tried(index) && self.is_filter(index))
+            {
                 filtered = true;
             }
             if matches!(value, ".." | "tostring" | "format") || p.token(index).is_some_and(|token| token.joined) {
@@ -933,7 +962,12 @@ impl<'a> Tracer<'_, 'a> {
                     let is_text = known.given != Text::No
                         && text == Text::Yes
                         && !(known.text == Text::Yes && known.given != Text::Yes);
-                    let given = if is_text { Text::Yes } else { known.given };
+                    let given = match known.given {
+                        _ if is_text => Text::Yes,
+                        // The name of a command that was found in what somebody wrote is one of the game's.
+                        Text::Yes if is_choice => Text::Maybe,
+                        given => given,
+                    };
                     result.given = if given == Text::Yes || result.given == Text::Yes {
                         Text::Yes
                     } else {
@@ -1166,7 +1200,7 @@ impl<'a> Tracer<'_, 'a> {
                 && !p.aliases.contains(p.name(index))
             {
                 if p.fills.contains(p.name(index)) {
-                    key = Some(format!("{value}[]").into());
+                    key = Some(self.list_key(index));
                 } else if p.top_locals.contains(p.name(index)) && !self.declared.contains(&p.name(index)) {
                     key = Some(format!("${value}").into());
                 }
@@ -1283,7 +1317,65 @@ impl<'a> Tracer<'_, 'a> {
         }
         all
     }
+    /// Whether the server never gets to this place: `if IS_SERVER then ... return end` stands before it, or
+    /// `if RunService:IsClient() then` around it.
+    fn is_for_devices(&self, index: At) -> bool {
+        let (p, func) = (self.p, self.func);
+        if !p.mentions.contains("IsServer") && !p.mentions.contains("IsClient") {
+            return false;
+        }
+        // The question that the condition behind "if" asks, if it is only that.
+        let asks = |start: At| {
+            let (mut at, mut is_true) = (start + 1, true);
+            if p.code(at) == "not" {
+                (at, is_true) = (at + 1, false);
+            }
+            let last = (at..index).find(|at| p.code(*at) == "then")? - 1;
+            let last = if at == last { p.assigned.get(p.name(at))?.last } else { last };
+            match (p.code(last - 2), p.code(last)) {
+                ("IsServer", ")") => Some(is_true),
+                ("IsClient", ")") => Some(!is_true),
+                _ => None,
+            }
+        };
+        let around = p.conditions(index).into_iter().filter(|(start, _)| func.holds(*start));
+        if around.into_iter().any(|(start, is_true)| asks(start).is_some_and(|is_server| is_server != is_true)) {
+            return true;
+        }
+        let mut at = func.first;
+        while at < index {
+            let is_block =
+                matches!(p.code(at), "if" | "for" | "while" | "do" | "function" | "repeat" | "(" | "{" | "[");
+            let end = if is_block { p.end_of(at) } else { at };
+            if p.code(at) == "if" && end < index && asks(at) == Some(true) && self.leaves(at, end) {
+                return true;
+            }
+            at = end.max(at) + 1;
+        }
+        false
+    }
+
+    /// Whether what is between "if" and "end" has no "else", and ends with "return".
+    fn leaves(&self, start: At, end: At) -> bool {
+        let p = self.p;
+        let (mut at, mut last) = (start + 1, "");
+        while at < end {
+            let is_block =
+                matches!(p.code(at), "if" | "for" | "while" | "do" | "function" | "repeat" | "(" | "{" | "[");
+            match p.code(at) {
+                "else" | "elseif" => return false,
+                word if p.starts_statement(at) => last = word,
+                _ => {}
+            }
+            at = if is_block { p.end_of(at).max(at) + 1 } else { at + 1 };
+        }
+        last == "return"
+    }
     fn show(&mut self, index: At, known: &Value<'a>) {
+        // What a device puts on its own screen isn't what the server does with a message.
+        if known.params != 0 && self.is_for_devices(index) {
+            return;
+        }
         self.found.shows.push(Show { index, known: known.clone(), maybe: false, to: None });
     }
     fn amount(&mut self, index: At, known: &Value<'a>, need: Need, keyed: bool) {
@@ -1430,9 +1522,45 @@ impl<'a> Tracer<'_, 'a> {
             if self.is_label(index) {
                 self.show(index, &known);
             }
-        } else if is_name && !not_stored(name) {
+        } else if is_name && !not_stored(name) && known.params != 0 && !self.is_only_encoded(index) {
             self.store(index, Some(Key::from(name).into()), Some(&known));
         }
+    }
+
+    /// The bracket around a place.
+    fn bracket_around(&self, index: At) -> At {
+        let (p, mut open) = (self.p, index - 1);
+        while open > 0 && !matches!(p.code(open), "{" | "(" | "[") {
+            open = p.open_of(open).unwrap_or(open) - 1;
+        }
+        open
+    }
+
+    /// Whether the table around a field is only made to send it to a website: http:JSONEncode({ content = text }). Then no
+    /// script reads the field from there.
+    fn is_only_encoded(&self, index: At) -> bool {
+        let p = self.p;
+        let is_given = |at: At| {
+            let bracket = self.bracket_around(at);
+            p.code(bracket) == "(" && encodes(p, bracket - 1)
+        };
+        let mut open = self.bracket_around(index);
+        // { embeds = { { title = text } } }
+        while p.code(open) == "{" && p.code(self.bracket_around(open)) == "{" {
+            open = self.bracket_around(open);
+        }
+        let holder = open - 2;
+        if p.code(open) != "{" {
+            return false;
+        } else if p.code(open - 1) != "=" {
+            return is_given(open);
+        } else if !p.is_name(holder) || p.is_part(holder) || p.code(holder - 1) != "local" {
+            return false;
+        }
+        let name = p.name(holder);
+        let mut uses = (p.end_of(open)..=self.func.last).filter(|at| p.name(*at) == name && p.is_name(*at)).peekable();
+        uses.peek().is_some()
+            && uses.all(|at| matches!(p.code(at + 1), "." | "[") || matches!(p.code(at + 1), ")" | ",") && is_given(at))
     }
 
     /// Whether the table around a field describes something on screen: New "TextLabel" { ... }, create("TextLabel", { ... }),
@@ -1880,13 +2008,13 @@ impl<'a> Tracer<'_, 'a> {
             }
         } else if value == "insert" && p.code(index - 2) == "table" && arguments.len() >= 2 {
             let (list, last) = (arguments[0].last, arguments[arguments.len() - 1]);
-            let place = p.is_name(list).then(|| Key::from(format!("{}[]", p.code(list))).into());
+            let place = p.is_name(list).then(|| self.list_key(list).into());
             let known = self.classify(last);
             if let Some(known) = known.as_ref().filter(|known| known.params != 0) {
                 self.fill(list, known);
             }
             self.store(index, place, known.as_ref());
-        } else if !p.keeps_text(index) {
+        } else if !p.keeps_text(index) && !self.is_for_devices(index) {
             let call = p.call_at(index);
             let to_self = self.sends_back(index, &arguments);
             let mut whose = None;
