@@ -13,8 +13,8 @@ mod needs;
 mod piling;
 pub(crate) mod roblox;
 
+use crate::quick::{Map as HashMap, Set as HashSet};
 use std::cell::{Cell, OnceCell};
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
@@ -259,7 +259,7 @@ pub fn described<'a>(source: &'a [u8], parsed: &'a Parsed, books: HashMap<u32, &
 
 /// Reads `--!nolint` comments, with or without the name of a rule.
 fn directives(source: &[u8]) -> (HashSet<&'static str>, Vec<Diagnostic>) {
-    let mut ignored = HashSet::new();
+    let mut ignored = HashSet::default();
     let mut found = Vec::new();
     let mut start = 0;
     for line in source.split(|b| *b == b'\n') {
@@ -449,16 +449,16 @@ impl<'a> Linter<'a> {
             nesting: vec![0],
             function_count: 0,
             globals: Vec::new(),
-            assigned: HashSet::new(),
-            tried: HashSet::new(),
+            assigned: HashSet::default(),
+            tried: HashSet::default(),
             behind: Vec::new(),
             lacking: Vec::new(),
             lists: OnceCell::new(),
-            fields: HashSet::new(),
-            methods: HashMap::new(),
-            given: HashSet::new(),
-            objects: HashMap::new(),
-            local_functions: HashMap::new(),
+            fields: HashSet::default(),
+            methods: HashMap::default(),
+            given: HashSet::default(),
+            objects: HashMap::default(),
+            local_functions: HashMap::default(),
             numbered: Vec::new(),
             written: Vec::new(),
             is_second: false,
@@ -466,14 +466,14 @@ impl<'a> Linter<'a> {
             meant: vec![None; ast.locals.len()],
             returns: vec![None],
             leans_on: Cell::new(None),
-            books: HashMap::new(),
+            books: HashMap::default(),
             asked: OnceCell::new(),
-            are_there: HashSet::new(),
-            told: HashSet::new(),
-            global_functions: HashMap::new(),
+            are_there: HashSet::default(),
+            told: HashSet::default(),
+            global_functions: HashMap::default(),
             dynamic: false,
             meant_to_fail: 0,
-            excused: HashSet::new(),
+            excused: HashSet::default(),
         };
         budget::between();
         linter.survey(&ast.main.body);
@@ -506,10 +506,10 @@ impl<'a> Linter<'a> {
     /// "local self = setmetatable({}, Door)".
     fn find_objects(&mut self) {
         let ast = self.ast;
-        let mut found = HashMap::new();
+        let mut found = HashMap::default();
         // The tables that have "Door.__index = Door". Another table of functions can be for something that calls them in
         // its own way.
-        let mut classes = HashSet::new();
+        let mut classes = HashSet::default();
         ast.main.body.each_stat(&mut |stat| match &stat.kind {
             StatKind::Assign { targets, values } => {
                 let (Some(target), Some(value)) = (targets.first(), values.first()) else { return };
@@ -603,7 +603,7 @@ impl<'a> Linter<'a> {
     /// Collects the names that are defined anywhere in the script.
     fn survey(&mut self, block: &'a Block) {
         let mut replaced = Vec::new();
-        let mut writes: HashMap<Rc<str>, u32> = HashMap::new();
+        let mut writes: HashMap<Rc<str>, u32> = HashMap::default();
         block.each_stat(&mut |stat| match &stat.kind {
             StatKind::Assign { targets, .. } => {
                 for target in targets {
@@ -688,7 +688,7 @@ impl<'a> Linter<'a> {
     }
 
     fn statements(&mut self, block: &Block) {
-        let mut defined: HashMap<String, Span> = HashMap::new();
+        let mut defined: HashMap<String, Span> = HashMap::default();
         let mut reported = false;
         for (index, stat) in block.stats.iter().enumerate() {
             self.stat(stat);
@@ -1319,8 +1319,8 @@ impl<'a> Linter<'a> {
                 self.warn("MisspelledField", span, message);
             }
         }
-        let mut first: HashMap<&str, &GlobalUse> = HashMap::new();
-        let mut shared: HashSet<&str> = HashSet::new();
+        let mut first: HashMap<&str, &GlobalUse> = HashMap::default();
+        let mut shared: HashSet<&str> = HashSet::default();
         for global in &uses {
             let start = *first.entry(&global.name).or_insert(global);
             if start.function != global.function {

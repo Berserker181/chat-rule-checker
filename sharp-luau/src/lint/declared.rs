@@ -1,7 +1,7 @@
 //! Hints that come from the types that people write. They are only found in a second look, and say so: nobody checks these
 //! types while a game runs, so what doesn't fit them can still work.
 
-use std::collections::{HashMap, HashSet};
+use crate::quick::{Map as HashMap, Set as HashSet};
 use std::rc::Rc;
 
 use super::infer::Type;
@@ -450,7 +450,7 @@ impl<'a> Linter<'a> {
     /// Whether some condition above asks about this, or it gets a value there.
     fn is_asked(&self, path: &str, at: u32) -> bool {
         let asked = self.asked.get_or_init(|| {
-            let mut asked: HashMap<String, u32> = HashMap::new();
+            let mut asked: HashMap<String, u32> = HashMap::default();
             let mut ask = |expr: &Expr| {
                 expr.walk(&mut |inner| {
                     if let Some((path, _)) = path_of(self.ast, inner) {
@@ -480,7 +480,7 @@ impl<'a> Linter<'a> {
     /// Reports types that don't exist, if one with nearly the same name does.
     pub(super) fn unknown_types(&mut self) {
         let mut notes: Vec<&'a TypeNote> = Vec::new();
-        let mut generics: HashSet<&'a str> = HashSet::new();
+        let mut generics: HashSet<&'a str> = HashSet::default();
         let functions = self.ast.functions();
         for func in functions.into_iter().flatten() {
             notes.extend(func.returns.as_deref().into_iter().chain(func.rest.as_deref()));

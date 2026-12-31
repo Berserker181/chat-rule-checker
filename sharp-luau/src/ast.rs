@@ -1,10 +1,11 @@
 //! The syntax tree. Names are already resolved to locals or globals.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::diag::Span;
 pub use crate::notes::*;
+use crate::quick::Map as HashMap;
 
 /// Index into [`Ast::locals`].
 pub type LocalId = usize;
@@ -31,18 +32,20 @@ impl Ast {
     pub fn functions(&self) -> Vec<Option<&Function>> {
         let mut functions = vec![None; self.parents.len()];
         functions[MAIN] = Some(&self.main);
-        let mut inner: Vec<&Function> = Vec::new();
-        self.main.body.each_stat(&mut |stat| {
-            if let StatKind::LocalFunction { func, .. } | StatKind::Function { func, .. } = &stat.kind {
-                inner.push(func);
-            }
-        });
-        self.main.body.each_expr(&mut |expr| {
-            if let ExprKind::Function(func) = &expr.kind {
-                inner.push(func);
-            }
-        });
-        inner.into_iter().for_each(|func| functions[func.id] = Some(func));
+        let inner: RefCell<Vec<&Function>> = RefCell::default();
+        self.main.body.walk(
+            &mut |stat| {
+                if let StatKind::LocalFunction { func, .. } | StatKind::Function { func, .. } = &stat.kind {
+                    inner.borrow_mut().push(func);
+                }
+            },
+            &mut |expr| {
+                if let ExprKind::Function(func) = &expr.kind {
+                    inner.borrow_mut().push(func);
+                }
+            },
+        );
+        inner.into_inner().into_iter().for_each(|func| functions[func.id] = Some(func));
         functions
     }
 }
@@ -123,6 +126,8 @@ pub struct Block {
 pub struct Stat {
     pub kind: StatKind,
     pub span: Span,
+    /// Whether a function is written in it, at any depth. Only there an expression has statements in it.
+    pub has_functions: bool,
 }
 
 #[derive(Debug)]
@@ -478,7 +483,18 @@ impl Stat {
 impl Block {
     /// Visits every statement, including those of nested functions.
     pub fn each_stat<'t>(&'t self, visit: &mut dyn FnMut(&'t Stat)) {
-        self.walk(&mut |stat| visit(stat), &mut |_| {});
+        for stat in &self.stats {
+            visit(stat);
+            if stat.has_functions {
+                stat.parts(&mut |part| part.each_stat(visit));
+            } else {
+                stat.parts(&mut |part| {
+                    if let Part::Block(block) = part {
+                        block.each_stat(visit);
+                    }
+                });
+            }
+        }
     }
 
     /// Visits what is given back at each "return", but not at those of nested functions.
@@ -510,6 +526,16 @@ impl Block {
 }
 
 impl<'t> Part<'t> {
+    fn each_stat(self, visit: &mut dyn FnMut(&'t Stat)) {
+        match self {
+            Part::Expr(expr) | Part::Maybe(expr) => expr.parts(&mut |part| part.each_stat(visit)),
+            Part::Target(expr) => expr.target_parts(&mut |part| part.each_stat(visit)),
+            Part::Block(block) => block.each_stat(visit),
+            Part::Function(func) => func.body.each_stat(visit),
+            Part::Reads(_) | Part::Writes(_) | Part::Declares(_) | Part::Calls(_) => {}
+        }
+    }
+
     fn walk(self, on_stat: &mut dyn FnMut(&'t Stat), on_expr: &mut dyn FnMut(&'t Expr)) {
         match self {
             Part::Expr(expr) | Part::Maybe(expr) => {

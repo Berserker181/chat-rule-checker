@@ -5,7 +5,7 @@
 //! statements from the top, and ends at the first one that can leave the function or that asks whether an argument is
 //! right.
 
-use std::collections::{HashMap, HashSet};
+use crate::quick::{Map as HashMap, Set as HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
@@ -227,7 +227,7 @@ pub(crate) struct Look<'l, 'a, A: Around<'a>> {
 
 impl<'l, 'a, A: Around<'a>> Look<'l, 'a, A> {
     pub fn new(script: &'l A) -> Self {
-        Self { script, done: HashMap::new(), around: Vec::new() }
+        Self { script, done: HashMap::default(), around: Vec::new() }
     }
 
     pub fn of(&mut self, func: &'a Function) -> Needs {
@@ -410,8 +410,8 @@ impl<'a> Plain<'a> {
             ast,
             flow,
             functions: ast.functions(),
-            locals: HashMap::new(),
-            replaced: HashSet::new(),
+            locals: HashMap::default(),
+            replaced: HashSet::default(),
             is_strange: false,
         };
         let mut is_strange = false;

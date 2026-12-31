@@ -219,6 +219,13 @@ fn finding(scripts: &[Script], lines: &mut Lines, script: usize, problem: Proble
 
 type Read<'a> = (Parsed<'a>, File<'a>);
 
+/// What stays of a script from learning it until it is checked.
+enum Kept<'a> {
+    Read(Box<Read<'a>>),
+    /// It takes far less room, and makes it possible to read the script again without its tree.
+    Picture(Box<Picture>),
+}
+
 /// How the names in a script are understood.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Reading {
@@ -232,7 +239,7 @@ enum Reading {
 /// Reads a script as Luau does. Both the picture and the mistakes come from this one tree.
 fn tree(source: &str) -> parser::Parsed {
     let _timer = timings::part(Part::Tree);
-    tree_with(source, Imports::new())
+    tree_with(source, Imports::default())
 }
 
 /// The same with what is known about the modules that it requires.
@@ -325,7 +332,7 @@ fn learn<'a>(
     numbers: &[&str],
     keeps: bool,
     reading: Reading,
-) -> (Vec<Option<Read<'a>>>, Vec<Vec<Mistake>>, Game<'a>) {
+) -> (Vec<Kept<'a>>, Vec<Vec<Mistake>>, Game<'a>) {
     let budget = budget::current().unwrap_or_default();
     // Every tree is gone before the rest starts: next to what stays, they made the program for Windows a third slower.
     let known = on_all_cores(scripts.iter().enumerate().collect(), |(number, script)| {
@@ -362,7 +369,7 @@ fn learn<'a>(
         let aims = places.aims(&picture.needs, number, script.path);
         let (parsed, file) = read(script, &picture, aims);
         let learned = Arc::new(learn::learn(&parsed, file.clone()));
-        (stays.then_some((parsed, file)), learned)
+        (if stays { Kept::Read(Box::new((parsed, file))) } else { Kept::Picture(Box::new(picture)) }, learned)
     });
     let (reads, learned): (Vec<_>, Vec<Arc<Learned>>) = all.into_iter().unzip();
     let numbers: Set<String> = numbers.iter().map(|name| (*name).to_owned()).collect();
@@ -378,7 +385,7 @@ pub fn imports<'a>(scripts: &[Script<'a>]) -> Vec<Imports> {
     let giver = |(number, (script, offer)): (usize, (&Script<'a>, _))| Giver { number, path: script.path, offer };
     let givers: Vec<Giver> = scripts.iter().zip(&offers).enumerate().map(giver).collect();
     let mut slots: Vec<Slot> = scripts.iter().map(|_| Slot::default()).collect();
-    let mut given = vec![Imports::new(); scripts.len()];
+    let mut given = vec![Imports::default(); scripts.len()];
     given::link(&givers, &places(scripts), &mut slots, &mut Vec::new(), &budget, |looks| {
         for one in &looks {
             given[one.at].clone_from(&one.imports);
@@ -546,13 +553,13 @@ pub fn check_by_words(scripts: &[Script], numbers: &[&str]) -> Vec<Finding> {
 fn check_all(scripts: &[Script], numbers: &[&str], reading: Reading) -> Vec<Finding> {
     let (reads, mistakes, game) = learn(scripts, numbers, true, reading);
     let places = places(scripts);
-    let checked = on_all_cores(reads.into_iter().enumerate().collect(), |(index, read)| {
+    let checked = on_all_cores(reads.into_iter().enumerate().collect(), |(index, kept)| {
         let script = &scripts[index];
         let _timer = timings::script(script.path);
-        let read = read.unwrap_or_else(|| {
-            let picture = picture(&tree(script.source), reading);
-            self::read(script, &picture, places.aims(&picture.needs, index, script.path))
-        });
+        let read = match kept {
+            Kept::Read(read) => *read,
+            Kept::Picture(picture) => read(script, &picture, places.aims(&picture.needs, index, script.path)),
+        };
         check_one(scripts, index, read, &mistakes[index], Some, &game, &Asker::new(&CHECK))
     });
     checked.into_iter().flatten().collect()

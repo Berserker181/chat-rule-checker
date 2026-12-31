@@ -256,7 +256,7 @@ impl Walk<'_, '_> {
     ) -> Option<Round> {
         let route = &self.paths.functions[number as usize];
         let id = route.id as usize;
-        let mut ends = Ends { at: vec![None; (route.last - route.first) as usize], exits: HashMap::new() };
+        let mut ends = Ends { at: vec![None; (route.last - route.first) as usize], exits: HashMap::default() };
         let at = |spot: u32| (spot - route.first) as usize;
         let ways = self.paths.ways_of(number);
         let base = self.paths.first_way_of(number);

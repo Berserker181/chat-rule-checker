@@ -11,7 +11,7 @@
 
 mod pieces;
 
-use std::collections::{HashMap, HashSet};
+use crate::quick::{Map as HashMap, Set as HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
@@ -622,7 +622,14 @@ impl Room {
     }
 
     pub fn with(bounds: Bounds, is_wrong: bool) -> Self {
-        Self { bounds, vm: None, ready: HashMap::new(), answers: HashMap::new(), counts: Counts::default(), is_wrong }
+        Self {
+            bounds,
+            vm: None,
+            ready: HashMap::default(),
+            answers: HashMap::default(),
+            counts: Counts::default(),
+            is_wrong,
+        }
     }
 
     pub fn bounds(&self) -> &Bounds {
@@ -951,7 +958,7 @@ fn operation(op: Operator) -> (Vec<Local>, Function) {
         captured: false,
         is_exported: false,
     });
-    let stats = vec![Stat { kind: StatKind::Return(vec![Expr { kind, span }]), span }];
+    let stats = vec![Stat { kind: StatKind::Return(vec![Expr { kind, span }]), span, has_functions: true }];
     let function =
         Function { id: 1, params: (0..count).collect(), body: Block { stats, end: span }, span, ..Function::default() };
     (locals.collect(), function)
@@ -994,7 +1001,7 @@ impl Tables {
 
     /// Finds the new tables that several ways lead to. Whoever changes one of them there changes it here too.
     fn share(&mut self, vm: &Vm, results: &[Luau]) {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut left = results.to_vec();
         while let Some(value) = left.pop() {
             let Luau::Table(id) = value else { continue };

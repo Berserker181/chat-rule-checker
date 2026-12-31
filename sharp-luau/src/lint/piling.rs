@@ -1,7 +1,7 @@
 //! Connections that pile up: `button.Activated:Connect(...)` in something that runs again and again, for the same event
 //! each time, where nobody keeps the connection. After ten times, ten copies of the function run for one click.
 
-use std::collections::HashMap;
+use crate::quick::Map as HashMap;
 
 use crate::ast::*;
 use crate::because::Reason;
@@ -60,7 +60,7 @@ fn comes_once(name: &str) -> bool {
 pub fn find(parsed: &Parsed) -> Vec<Diagnostic> {
     let ast = &parsed.ast;
     let mut look =
-        Look { ast, values: HashMap::new(), handlers: HashMap::new(), around: Vec::new(), found: Vec::new() };
+        Look { ast, values: HashMap::default(), handlers: HashMap::default(), around: Vec::new(), found: Vec::new() };
     let mut any = false;
     ast.main.body.each_expr(&mut |expr| {
         let ExprKind::Call(call) = &expr.kind else { return };

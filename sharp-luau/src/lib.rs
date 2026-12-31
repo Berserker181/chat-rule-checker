@@ -45,6 +45,7 @@ pub mod playtest;
 pub mod possible;
 pub mod project;
 pub mod proofs;
+mod quick;
 mod registers;
 pub mod remotes;
 pub mod room;

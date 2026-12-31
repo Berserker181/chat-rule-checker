@@ -4,7 +4,7 @@
 //!
 //! It only answers if there is one answer. If something gets its value in two places, nobody knows which one counts.
 
-use std::collections::HashMap;
+use crate::quick::Map as HashMap;
 use std::sync::Arc;
 
 use crate::ast::{Ast, BinOp, Call, Expr, ExprKind, Function, LocalId, Stat, StatKind, TableItem};
@@ -121,10 +121,10 @@ impl<'t> Reader<'t> {
     fn new(ast: &'t Ast) -> Self {
         let mut all = Self {
             ast,
-            gets: HashMap::new(),
-            sets: HashMap::new(),
-            calls: HashMap::new(),
-            names: HashMap::new(),
+            gets: HashMap::default(),
+            sets: HashMap::default(),
+            calls: HashMap::default(),
+            names: HashMap::default(),
             used: Vec::new(),
             steps: 0,
         };

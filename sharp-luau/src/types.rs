@@ -5,7 +5,7 @@
 //! with each other. Luau's own `luau-analyze` does all of that. A type of another script is [`Thing::Elsewhere`]: whoever
 //! knows the other scripts can go on from there.
 
-use std::collections::{HashMap, HashSet};
+use crate::quick::{Map as HashMap, Set as HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
@@ -45,7 +45,7 @@ impl<'a> Book<'a> {
 
 /// The types of a script. Nothing for a name that two of them have, each in a part of the script.
 fn aliases_of(ast: &Ast) -> HashMap<&str, Option<&Alias>> {
-    let mut aliases = HashMap::new();
+    let mut aliases = HashMap::default();
     ast.main.body.each_stat(&mut |stat| {
         if let StatKind::Type(alias) = &stat.kind {
             aliases.entry(&*alias.name).and_modify(|one| *one = None).or_insert(Some(&**alias));
@@ -120,7 +120,8 @@ impl<'a> Meant<'a> {
 
 impl<'a> Types<'a> {
     pub fn new(ast: &'a Ast) -> Self {
-        let mut types = Self { api: api(), aliases: HashMap::new(), open: HashSet::new(), books: HashMap::new() };
+        let mut types =
+            Self { api: api(), aliases: HashMap::default(), open: HashSet::default(), books: HashMap::default() };
         if ast.types.is_empty() {
             return types;
         }

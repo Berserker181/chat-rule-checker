@@ -1,8 +1,8 @@
 //! Who wrote what a script sends to the server: somebody who typed it into a box, or the game itself, as with a number,
 //! a text of the script or the name of an object.
 
+use crate::quick::Map as HashMap;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::ast::{Ast, BinOp, Call, Expr, ExprKind, Function, LocalId, Stat, StatKind, TableItem};

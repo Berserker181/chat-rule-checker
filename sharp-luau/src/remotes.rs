@@ -1,7 +1,7 @@
 //! Which remotes a listener can hear, when its script doesn't say their names: `for _, remote in folder:GetChildren() do
 //! remote.OnServerEvent:Connect(...)` hears what is in that folder, and no other remote of the game.
 
-use std::collections::HashMap;
+use crate::quick::Map as HashMap;
 use std::sync::Arc;
 
 use crate::ast::{Ast, BinOp, Call, Expr, ExprKind, LocalId, Stat, StatKind};
