@@ -31,6 +31,10 @@ fn what_only_studio_may_do() {
     let own =
         "game:GetService('HttpService').HttpEnabled = true\ngame:GetService('ScriptContext').ScriptsDisabled = true";
     is_right(own);
+    // Tools that somebody runs in Studio while building.
+    is_right("-- One-shot, Edit mode\nworkspace.StreamingEnabled = false");
+    is_right("-- Run: py studio_mcp.py luau Streaming.luau\nworkspace.StreamingEnabled = false");
+    is_right("return function(part: MeshPart)\n\tpart.CollisionFidelity = Enum.CollisionFidelity.Hull\nend");
     is_right("local bar = plugin:CreateToolbar('Doors')\nworkspace.StreamingEnabled = true\nprint(bar)");
     is_right("-- Paste this into the command bar.\nworkspace.StreamingEnabled = true");
 }

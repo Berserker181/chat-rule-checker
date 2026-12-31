@@ -206,4 +206,5 @@ calama-tycoon	failing-line	src.server.TycoonManager:298	right		init requires it,
 calama-tycoon	failing-line	src.server.TycoonSetup:271	right		init requires it, and it gives nothing back
 cat-cafe-rng	failing-line	tests.run:102	right		tests/long requires it, and it gives nothing back
 vesteria	failing-line	src.StarterGui.inventory:700	right		nothing sets unspentAbilityPoints
+vesteria	failing-line	src.StarterGui.party:384	right		the brackets after tick are missing, so a function is calculated with
 vide	failing-line	test.create-type-test:*	right		a test with mistakes on purpose, "should error" stands beside them

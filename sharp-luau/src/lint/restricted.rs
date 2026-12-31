@@ -6,8 +6,9 @@ use super::Linter;
 use crate::ast::*;
 use crate::diag::Span;
 
-/// What people try to change from a script of a game. The API dump says that only Studio, plugins and Open Cloud may.
-const CLOSED: [(&str, &[&str]); 10] = [
+/// What people try to change from a script of a game. Left out is what mostly scripts that build a map change, such as
+/// `CollisionFidelity`. The API dump says that only Studio, plugins and Open Cloud may.
+const CLOSED: [(&str, &[&str]); 5] = [
     ("Lighting", &["Technology", "LightingStyle", "PrioritizeLightingQuality"]),
     (
         "Workspace",
@@ -31,11 +32,6 @@ const CLOSED: [(&str, &[&str]); 10] = [
     ("Terrain", &["Decoration", "GrassLength"]),
     ("HttpService", &["HttpEnabled"]),
     ("TextChatService", &["ChatVersion", "CreateDefaultCommands", "CreateDefaultTextChannels"]),
-    ("TriangleMeshPart", &["CollisionFidelity"]),
-    ("MeshPart", &["RenderFidelity"]),
-    ("PartOperation", &["RenderFidelity"]),
-    ("BaseScript", &["RunContext"]),
-    ("SurfaceAppearance", &["ColorMap", "MetalnessMap", "NormalMap", "RoughnessMap"]),
 ];
 
 impl Linter<'_> {
@@ -54,12 +50,23 @@ impl Linter<'_> {
         true
     }
 
-    /// A plugin, something for Studio's command bar, or a script that starts Roblox's own server.
+    /// A plugin, something that is run in Studio while building, or a script that starts Roblox's own server.
     fn is_for_studio(&self) -> bool {
         *self.for_studio.get_or_init(|| {
             let text = String::from_utf8_lossy(self.source).to_lowercase();
-            let words =
-                ["plugin", "command bar", "commandbar", "scriptsdisabled", "setasseturl", "robloxreplicatedstorage"];
+            let words = [
+                "plugin",
+                "command bar",
+                "commandbar",
+                "edit mode",
+                "edit-mode",
+                "editor",
+                "studio_mcp",
+                "@lune/",
+                "scriptsdisabled",
+                "setasseturl",
+                "robloxreplicatedstorage",
+            ];
             words.iter().any(|word| text.contains(word))
         })
     }
