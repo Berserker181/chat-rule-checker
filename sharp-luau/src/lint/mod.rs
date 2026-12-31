@@ -109,31 +109,55 @@ const FOREIGN_GLOBALS: [&str; 1] = ["zune"];
 /// add to the libraries.
 const STAY: [&str; 9] = ["string", "table", "math", "bit32", "utf8", "tostring", "tonumber", "type", "typeof"];
 
-/// What programs have that run scripts in the games of others, and Lua outside of Roblox. Who uses one has many more of
-/// them.
-const ONLY_ELSEWHERE: [&str; 21] = [
-    "io",
-    "arg",
+/// What Lua has outside of Roblox. Who uses one has many more of them.
+const OF_PLAIN_LUA: [&str; 2] = ["io", "arg"];
+
+/// What programs give to a script that run it in the games of others. They have all of these together.
+pub(crate) const OF_EXECUTORS: [&str; 38] = [
     "Drawing",
-    "getgenv",
-    "getrenv",
-    "gethui",
-    "getgc",
+    "appendfile",
+    "checkcaller",
+    "clonefunction",
+    "cloneref",
+    "delfile",
+    "delfolder",
+    "firesignal",
+    "getcallbackvalue",
+    "getconnections",
     "getcustomasset",
+    "getexecutorname",
+    "getgc",
+    "getgenv",
+    "gethiddenproperty",
+    "gethui",
+    "getnamecallmethod",
     "getrawmetatable",
-    "isfile",
-    "isfolder",
-    "readfile",
-    "writefile",
+    "getrenv",
+    "getsynasset",
     "hookfunction",
     "hookmetamethod",
-    "newcclosure",
-    "cloneref",
-    "checkcaller",
-    "setclipboard",
+    "http_request",
     "identifyexecutor",
+    "isfile",
+    "isfolder",
+    "listfiles",
+    "makefolder",
+    "newcclosure",
+    "protectgui",
+    "queue_on_teleport",
+    "readfile",
+    "setclipboard",
+    "sethiddenproperty",
+    "setreadonly",
     "syn",
+    "toclipboard",
+    "writefile",
 ];
+
+/// Whether a script that names this one was written for another place than a game of Roblox.
+fn is_only_elsewhere(name: &str) -> bool {
+    OF_PLAIN_LUA.contains(&name) || OF_EXECUTORS.contains(&name)
+}
 
 /// Finds the problems in a script, in the order of the source. As long as
 /// there are syntax errors, only those are reported.
@@ -1374,6 +1398,8 @@ impl<'a> Linter<'a> {
             .map(|global| &*global.name)
             .collect();
         let in_vain = self.asked_in_vain(&asked);
+        // Whoever asks for one knows that the others can be missing too.
+        let asks_executor = asked.iter().any(|name| OF_EXECUTORS.contains(name));
         let mut unknown = Unknown::default();
         for global in &uses {
             self.steps.tick();
@@ -1395,6 +1421,7 @@ impl<'a> Linter<'a> {
                 && !(name == "fail" && is_test)
                 && !asked.contains(name)
                 && !self.tried.contains(name)
+                && !(asks_executor && OF_EXECUTORS.contains(&name))
             {
                 self.unknown_global(global, &mut unknown);
             } else if in_vain.contains(name) && self.asks_if_there(global.span, false) {
@@ -1422,7 +1449,8 @@ impl<'a> Linter<'a> {
             self.api.globals.contains_key(name)
                 || self.assigned.contains(name)
                 || self.tried.contains(name)
-                || [&TEST_GLOBALS[..], &FOREIGN_GLOBALS, &ONLY_ELSEWHERE].iter().any(|names| names.contains(&name))
+                || [&TEST_GLOBALS[..], &FOREIGN_GLOBALS].iter().any(|names| names.contains(&name))
+                || is_only_elsewhere(name)
         };
         let is_service = |name: &str| self.api.types.get(name).is_some_and(|ty| ty.service);
         // "if not levels then" next to a "level" is a mistake too, but not "if Players then" next to a "Player".
@@ -1464,7 +1492,7 @@ impl<'a> Linter<'a> {
     /// The same for a script that gets names from somewhere else. One that it only has as a variable in another place was
     /// hardly meant to come from there, and neither was one with a wrong letter in it.
     fn finish_open(&mut self, uses: &[GlobalUse]) {
-        if uses.iter().any(|global| ONLY_ELSEWHERE.contains(&&*global.name)) {
+        if uses.iter().any(|global| is_only_elsewhere(&global.name)) {
             return;
         }
         let taken = self.taken_from_elsewhere();
