@@ -2,12 +2,16 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rbx_dom_weak::types::{Attributes, Enum, Ref, Tags, Variant};
 use rbx_dom_weak::{InstanceBuilder, WeakDom};
 use sharp_luau::json::Json;
 use sharp_luau::project::check::{check, Wishes};
 use sharp_luau::project::{read, Thing};
+
+/// Tests run at the same time, so each file gets a number of its own.
+static NUMBER: AtomicUsize = AtomicUsize::new(0);
 
 fn build(thing: &Thing) -> InstanceBuilder {
     let mut one = InstanceBuilder::new(&*thing.class).with_name(&*thing.name);
@@ -79,7 +83,8 @@ fn same_in_all_ways(project: &Path) -> (usize, [(usize, std::time::Duration); 2]
     let wanted = words(tree);
     let took = files.map(|(ending, bytes)| {
         let name = project.file_name().and_then(|name| name.to_str()).expect("a name");
-        let file = std::env::temp_dir().join(format!("sharp-luau-{}-{name}.{ending}", std::process::id()));
+        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+        let file = std::env::temp_dir().join(format!("sharp-luau-{}-{number}-{name}.{ending}", std::process::id()));
         std::fs::write(&file, &bytes).expect("written");
         let started = std::time::Instant::now();
         let tree = read(&file).expect("a place");

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sharp_luau::json::Json;
 use sharp_luau::project::check::{check, Checked, Finding, Place, Wishes};
@@ -9,12 +10,16 @@ use sharp_luau::project::report::{compare, Form};
 use sharp_luau::project::rojo::{plain, shown};
 use sharp_luau::project::{read, Thing};
 
+/// Tests run at the same time, so each folder gets a number of its own.
+static NUMBER: AtomicUsize = AtomicUsize::new(0);
+
 /// A folder that is removed at the end of a test.
 struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str, files: &[(&str, &str)]) -> Self {
-        let path = std::env::temp_dir().join(format!("sharp-luau-project-{}-{name}", std::process::id()));
+        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("sharp-luau-project-{}-{number}-{name}", std::process::id()));
         let folder = Self(path);
         for (file, text) in files {
             folder.put(file, text);

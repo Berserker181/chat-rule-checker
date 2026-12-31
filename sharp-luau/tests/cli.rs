@@ -3,13 +3,18 @@
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Tests run at the same time, so each folder gets a number of its own.
+static NUMBER: AtomicUsize = AtomicUsize::new(0);
 
 /// A folder that is removed at the end of a test.
 struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str, files: &[(&str, &str)]) -> Self {
-        let path = std::env::temp_dir().join(format!("sharp-luau-{}-{name}", std::process::id()));
+        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("sharp-luau-{}-{number}-{name}", std::process::id()));
         for (file, text) in files {
             let file = path.join(file);
             std::fs::create_dir_all(file.parent().expect("a folder")).expect("create a folder");

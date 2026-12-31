@@ -1,17 +1,23 @@
 //! Ways that lead to no module: what a script requires, and what a project has at that place.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sharp_luau::project::between::between;
 use sharp_luau::project::check::{check, Wishes};
 use sharp_luau::project::read;
 use sharp_luau::room::Mode;
 
+/// Tests run at the same time, so each folder gets a number of its own.
+static NUMBER: AtomicUsize = AtomicUsize::new(0);
+
 struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str, files: &[(&str, &str)]) -> Self {
-        let folder = Self(std::env::temp_dir().join(format!("sharp-luau-absent-{}-{name}", std::process::id())));
+        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+        let folder =
+            Self(std::env::temp_dir().join(format!("sharp-luau-absent-{}-{number}-{name}", std::process::id())));
         for (file, text) in files {
             let file = folder.0.join(file);
             std::fs::create_dir_all(file.parent().expect("a folder")).expect("create a folder");
