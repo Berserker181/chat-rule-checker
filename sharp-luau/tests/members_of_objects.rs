@@ -184,6 +184,8 @@ fn a_table_of_properties() {
         "local vide = require(script.vide)\nreturn vide.create \"TextButton\" { Activated = print, Text = function() return \"\" end }",
     );
     is_right(&element("{ Color3 = nil }"));
+    // The tests of such a library make things that only look like those of Roblox.
+    is_right(&format!("local Instance = require(script.mock).Instance\n{}", element("{ Color3 = 1 }")));
     // Nobody knows what these do with a table.
     is_right("local Echo = require(script.Echo)\nreturn Echo.createElement(\"Sound\", { Handle = 1 })");
     is_right("local New = require(script.New)\nreturn New(\"TextLabel\", { ThemeTag = 1, Corner = 8 })");

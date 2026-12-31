@@ -89,7 +89,9 @@ impl Linter<'_> {
                 None => {
                     let is_known =
                         OF_LIBRARIES.contains(&&*name.to_ascii_lowercase()) || self.api.hidden.contains_key(&**name);
-                    if !is_known {
+                    // "local Instance = mock.Instance" in the tests of such a library.
+                    let is_mocked = || self.ast.locals.iter().any(|local| &*local.name == "Instance");
+                    if !is_known && !is_mocked() {
                         let hint = closest(name, self.api.member_names(class));
                         self.unknown_member(*span, format!("{class} has no member '{name}'"), hint, true);
                     }

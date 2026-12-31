@@ -11,6 +11,8 @@ adonis	failing-line	MainModule.Client.UI.Default.Music:210
 adonis	failing-line	MainModule.Client.UI.Default.Music:211
 adonis	failing-line	MainModule.Client.UI.Default.Music:212
 adonis	failing-line	MainModule.Client.UI.Default.Music:213
+adonis	failing-line	MainModule.Client.UI.Modern.Components.Packages.Winro.App.Progress.RadialProgressBar:179
+adonis	failing-line	MainModule.Client.UI.Modern.Components.Packages.Winro.App.Progress.RadialProgressBar:181
 adonis	failing-line	MainModule.Client.UI.Modern.Components.Packages.Winro.Theme.Themes.Image.RobloxImages.lua.GetImageSetData:508
 adonis	failing-line	MainModule.Client.UI.Modern.Components.Packages.Winro.Theme.Themes.Image.RobloxImages.lua.GetImageSetData:511
 adonis	failing-line	MainModule.Server.Dependencies.Loadstring.LuaU:109
@@ -632,6 +634,7 @@ react-lua	freezing-loop	modules.react-noop-renderer.src.createReactNoop:1081
 rented	failing-line	arc.Game.Workspace.Modules.Values:66
 rice-simulator	blank-filter	src.ServerScriptService.Cmdr.BuiltInCommands.Admin.announceServer:8
 rice-simulator	client-amount	src.ServerScriptService.CodeServer:10
+rice-simulator	failing-line	src.ServerScriptService.Cmdr.BuiltInCommands.Admin.give:15
 rice-simulator	failing-line	src.Workspace.100kcash_door:12
 rice-simulator	failing-line	src.Workspace.100rebirth_Door:12
 rice-simulator	may-2027	src.ServerScriptService.Cmdr.BuiltInCommands.Utility.bind:51
@@ -796,6 +799,8 @@ vesteria	unprotected-save	src.ServerScriptService.contents.datastoreInterface:70
 vesteria	unprotected-save	src.ServerScriptService.contents.datastoreInterface:730
 vesteria	unprotected-save	src.ServerScriptService.contents.datastoreInterface:756
 vesteria	unprotected-save	src.ServerScriptService.contents.manager_security:44
+vide	failing-line	test.create-type-test:7
+vide	failing-line	test.create-type-test:8
 worldsmith	broken-script	bundles.clip-2026-11-11.F1-A-fix.controller:9
 worldsmith	broken-script	bundles.clip-2026-11-11.F1-A.controller:9
 worldsmith	broken-script	bundles.experiments.gate_f1b.B0.ep0.controller:14

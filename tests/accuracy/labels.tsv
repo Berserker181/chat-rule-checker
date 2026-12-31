@@ -93,6 +93,7 @@ raise-your-pets	failing-line	*	unsure		the same as in line 40 of FactEmitter: th
 *	hidden-code	~LoadAsset	right		loads something from outside the game
 *	hidden-code	~setfenv(1	unsure		the names in this script come from somewhere else, here openly
 *	hidden-code	~getfenv(1	unsure		the names in this script come from somewhere else, here openly
+adonis	failing-line	MainModule.Client.UI.Modern.Components.Packages.Winro.App.Progress.RadialProgressBar:*	right		"Anchorpoint" and "Positon" are misspelled, and Roact stops at a property that a Frame doesn't have
 adonis	failing-line	~self:lexerror(	right		the text comes where the state of the reader belongs, and "ls.source" of it is asked for something
 adonis	failing-line	MainModule.Client.UI.Default.Music:*	right		visualiser never gets a value, so asking it for its Sound fails
 adonis	hidden-code	~require(7679952474)	right		loads something from outside the game
@@ -205,3 +206,4 @@ calama-tycoon	failing-line	src.server.TycoonManager:298	right		init requires it,
 calama-tycoon	failing-line	src.server.TycoonSetup:271	right		init requires it, and it gives nothing back
 cat-cafe-rng	failing-line	tests.run:102	right		tests/long requires it, and it gives nothing back
 vesteria	failing-line	src.StarterGui.inventory:700	right		nothing sets unspentAbilityPoints
+vide	failing-line	test.create-type-test:*	right		a test with mistakes on purpose, "should error" stands beside them
