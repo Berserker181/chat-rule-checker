@@ -5018,3 +5018,42 @@ local function load(module, code)
 	return code()
 end
 return load
+=== A table that is filled where one of two is chosen
+nothing
+--- Main
+local shown = {}
+local hidden = {}
+local function add(name, door, isHidden)
+	(if isHidden then hidden else shown)[name] = door
+end
+local function find(name)
+	local door = shown[name]
+	return door.Size
+end
+return { add = add, find = find, hidden = hidden }
+=== A table that is filled where one of two is chosen with "and" and "or"
+nothing
+--- Main
+local shown = {}
+local hidden = {}
+local function add(name, door, isHidden)
+	(isHidden and hidden or shown)[name] = door
+end
+local function find(name)
+	local door = shown[name]
+	return door.Size
+end
+return { add = add, find = find, hidden = hidden }
+=== A table that nobody fills, where one of two is only read
+Main:8
+--- Main
+local shown = {}
+local hidden = {}
+local function has(name, isHidden)
+	return (if isHidden then hidden else shown)[name] ~= nil
+end
+local function find(name)
+	local door = shown[name]
+	return door.Size
+end
+return { has = has, find = find }
