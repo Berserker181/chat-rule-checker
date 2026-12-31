@@ -87,6 +87,11 @@ const FINDS: &[(&str, Severity, &str)] = &[
     ("MisleadingAndOr", Warning, "return function(stop) return (stop + 1) or 1 end"),
     ("MisleadingAndOr", Warning, "return function(list) return #list or 0 end"),
     ("MisleadingAndOr", Warning, "return function(name) return 'Hello ' .. name or 'you' end"),
+    ("MisleadingAndOr", Warning, "return function(x) return type(x) == ('table' or 'userdata') end"),
+    ("MisleadingAndOr", Warning, "return function(x) return x.Value ~= (1 or 2) end"),
+    ("MisleadingAndOr", Warning, "return function(x) return x.KeyCode == (Enum.KeyCode.A or Enum.KeyCode.B) end"),
+    ("MisleadingAndOr", Warning, "return function(x) return x:FindFirstChild('Gui' and #x.Gui:GetChildren() > 0) end"),
+    ("MisleadingAndOr", Warning, "return function(x) return (`{x}f` or '%.3f'):format(1) end"),
     ("DuplicateCondition", Warning, "return function(x) if x == 1 then print(1) elseif x == 1 then print(2) end end"),
     ("DuplicateFunction", Warning, "local M = {} function M.a() end function M.a() end return M"),
     ("DuplicateLocal", Warning, "local a, a = 1, 2 print(a)"),
@@ -235,6 +240,40 @@ fn a_field_under_a_wrong_name() {
     silent(&format!("local Door = {{}}\nlocal Gate = setmetatable({{}}, {{ __index = Door }})\nprint(Gate)\n{rest}"));
     let child = "local Gate = {}\nGate.__index = Door\nprint(Gate)\nreturn Door";
     silent(&format!("local Door = {{}}\n{}", rest.replace("return Door", child)));
+}
+
+/// A text is never nil, so nothing chooses between two of them.
+#[test]
+fn a_choice_between_two_texts() {
+    let told = |code: &str| -> Vec<String> {
+        let source = format!("return function(x, y)\n\treturn {code}\nend");
+        check(source.as_bytes()).into_iter().map(|one| format!("{} {}", one.rule, one.message)).collect()
+    };
+    for (code, words) in [
+        ("x.ClassName ~= ('Script' or 'LocalScript' or 'ModuleScript')", "compare with each one"),
+        ("x.Value == (1 or 2)", "compare with each one"),
+        ("(Enum.KeyCode.A or Enum.KeyCode.B) == x", "compare with each one"),
+        ("x:IsA('Part' or 'MeshPart')", "the value after 'or' is never used"),
+        ("x:FindFirstChild('Gui' and x.Gui.Enabled)", "only the value after 'and' counts"),
+    ] {
+        let found = told(code);
+        assert!(
+            matches!(&found[..], [one] if one.starts_with("MisleadingAndOr") && one.contains(words)),
+            "{code}: {found:?}"
+        );
+    }
+    for code in [
+        "x and 'Script' or 'LocalScript'",
+        "x.ClassName == (y or 'Script')",
+        // Numbers and tables that somebody put in front to try something.
+        "(15 or y) + 1",
+        "1 and 2",
+        "(10 or 2) == 10",
+        // Two texts say nothing about what was meant.
+        "x and y or 'All' and 'Every'",
+    ] {
+        assert_eq!(told(code), Vec::<String>::new(), "{code}");
+    }
 }
 
 /// Names that a script asks for, although it only has them in another place.

@@ -12,6 +12,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Finds more about things in the game:** calling, adding or looping over something that a folder holds, as in `for _, step in folder:GetChildren() do step() end`, and `remote:Connect(...)` on a remote that a script keeps in a variable.
 - **Finds wrong properties for React, Roact, Fusion and Vide,** as in `createElement("TextLabel", { Color3 = red })`, and values that the property doesn't take.
 - **New hint:** a value after `or` that is never used, as in `(count + 1) or 1` and `"Reason: " .. reason or "none"`. If `reason` is nil, the line stops before.
+- **The same for a choice between fixed values,** as in `part.Name == ("Head" or "Torso")`, which only compares with `"Head"`, and `gui:FindFirstChild("Shop" and gui.Shop.Visible)`.
 - **The same for other things,** in projects on a disk: `Assets.WeaponSounds.Fire:Clone()` where the folder is called `ItemSounds`, or `script.Parent.Events` where the events are in the script itself. It also finds a missing module now if its name stands as a text somewhere.
 - **Finds more:** names that nothing makes, in a sum, a key, a loop or a call, as in `count += 1` without a `count`, and functions such as `string.trim` that a text doesn't have.
 - **Finds more in modules:** a module that gives nothing back, a normal script that others try to `require`, a field that the module calculates with but nothing ever fills, and a class used as if it were one of its objects.
@@ -24,7 +25,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - The program is about 1 MB larger, because the checker knows more.
 - **Finds more:** fields that a class certainly doesn't have, if its own script makes all of its objects, names that a script itself sets as a global, and values that Luau's own functions can't take.
 - **New hint:** a condition about a name that only exists in another place of the script, or that is spelled in another way there, as in `if humanoid then` outside of the function that gets the `humanoid`, or `if freemouse then` where the variable is called `freeMouse`. Such a name is always nil. The message about a name that a function uses inside of its own `local ... =` now says so.
-- **Fewer wrong hints:** the fields of a class that is built on another one, or that other scripts of the game fill, are no longer taken for misspelled ones, as `self.tileX` next to `self.tileY`.
+- **Fewer wrong hints:** the fields of a class that is built on another one are no longer taken for misspelled ones, and neither are names such as `self.tileX` next to `self.tileY`.
 - **New hints under "This line may not do what you meant":** `self._inital` where the script only sets `self._initial`, `self.__routes` where it is called `self._routes`, `self:UpdateKey()` where the function is called `updateKey`, and conditions with Enum items that are always true, as in `kind ~= Enum.KeyCode.A or kind ~= Enum.KeyCode.B`.
 - **Fewer wrong errors:** functions that a script only uses after asking whether they are there, and scripts for other programs that run Luau.
 - **Corrected:** a function that saves isn't taken for a save where it is only made, and a save that keeps the higher number is no longer reported as one that can wipe data.

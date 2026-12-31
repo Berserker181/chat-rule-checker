@@ -110,6 +110,16 @@ fn truth(expr: &Expr) -> Option<bool> {
     }
 }
 
+fn is_text(expr: &Expr) -> bool {
+    matches!(expr.ungrouped().kind, ExprKind::Str(_) | ExprKind::Interp(..))
+}
+
+/// "Enum.UserInputType.Touch"
+fn is_enum_item(expr: &Expr) -> bool {
+    let ExprKind::Field(list, ..) = &expr.kind else { return false };
+    matches!(&list.kind, ExprKind::Field(all, ..) if matches!(&all.kind, ExprKind::Global(name) if &**name == "Enum"))
+}
+
 /// Splits `subject == literal` (or `~=`).
 fn comparison(expr: &Expr, wanted: BinOp) -> Option<(&Expr, &Expr)> {
     let ExprKind::Binary(op, a, b) = &expr.ungrouped().kind else { return None };
@@ -118,10 +128,7 @@ fn comparison(expr: &Expr, wanted: BinOp) -> Option<(&Expr, &Expr)> {
     }
     let literal = |e: &Expr| match &e.kind {
         ExprKind::Str(_) | ExprKind::Number(_) | ExprKind::Bool(_) | ExprKind::Nil => true,
-        // "Enum.UserInputType.Touch"
-        ExprKind::Field(list, ..) => matches!(&list.kind, ExprKind::Field(all, ..)
-            if matches!(&all.kind, ExprKind::Global(name) if &**name == "Enum")),
-        _ => false,
+        _ => is_enum_item(e),
     };
     match (literal(a), literal(b)) {
         (false, true) => Some((a, b)),
@@ -669,6 +676,7 @@ impl Linter<'_> {
                 if op == BinOp::Or {
                     self.unused_default(a, b);
                 }
+                self.unused_choice(op, a, b);
                 if let (BinOp::Or, ExprKind::Binary(BinOp::And, _, middle)) = (op, &a.ungrouped().kind) {
                     if truth(middle) == Some(false) {
                         let message =
@@ -703,8 +711,39 @@ impl Linter<'_> {
         );
     }
 
+    /// `"Script" or "LocalScript"` is only the first text.
+    fn unused_choice(&mut self, op: BinOp, first: &Expr, second: &Expr) {
+        if !is_text(first) {
+            return;
+        }
+        if op == BinOp::Or {
+            let message = "A text is never nil or false, so the value after 'or' is never used; \
+                           to compare with several, compare with each one: x == 'a' or x == 'b'";
+            self.warn("MisleadingAndOr", second.span, message);
+        } else if truth(second).is_none() {
+            let message = "A text always counts as true, so only the value after 'and' counts";
+            self.warn("MisleadingAndOr", first.span, message);
+        }
+    }
+
+    /// `count == (1 or 2)`. The one above tells of texts.
+    fn compared_choice(&mut self, side: &Expr) {
+        let ExprKind::Binary(BinOp::Or, first, second) = &side.ungrouped().kind else { return };
+        if !is_text(first) && (truth(first) == Some(true) || is_enum_item(first.ungrouped())) {
+            let message = "This is never compared, because the value before 'or' is never nil or false; \
+                           compare with each one: x == 1 or x == 2";
+            self.warn("MisleadingAndOr", second.span, message);
+        }
+    }
+
     fn equality(&mut self, op: BinOp, a: &Expr, b: &Expr, types: [Type; 2], span: Span) {
         let result = if op == BinOp::Eq { "false" } else { "true" };
+        for (side, other) in [(a, b), (b, a)] {
+            // Nobody means "(10 or 2) == 10", except to try what "or" does.
+            if truth(other).is_none() {
+                self.compared_choice(side);
+            }
+        }
         if let (ExprKind::Unary(UnOp::Not, _), false) = (&a.kind, types[1] == Type::Bool) {
             let instead = if op == BinOp::Eq { "~=" } else { "==" };
             let message = format!(
