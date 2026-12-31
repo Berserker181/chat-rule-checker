@@ -192,3 +192,43 @@ fn a_table_of_properties() {
     is_right("local New = require(script.New)\nreturn New \"TextLabel\" { ThemeTag = 1, Corner = 8 }");
     is_right("local function createElement(class, about)\n\treturn about\nend\nreturn createElement(\"Frame\", { Corner = 8 })");
 }
+
+/// A test without Roblox gives its own objects in place of those of Roblox.
+#[test]
+fn a_stand_in_for_something_of_roblox() {
+    let store = "local Store = game:GetService(\"DataStoreService\")\n";
+    let unknown = "Roblox's list has no method 'Install' for DataStoreService";
+    is_wrong(&format!("{store}Store:Install(1)"), 2, unknown);
+    // This only runs if it isn't what Roblox gives.
+    is_right(&format!("{store}if typeof(Store) ~= \"Instance\" then\n\tStore:Install(1)\nend"));
+    is_right(&format!("{store}if not (typeof(Store) == \"Instance\") then\n\tStore:Install(1)\nend"));
+    let asks = "local function isMock(service: any): boolean\n\treturn typeof(service) ~= \"Instance\"\nend\n";
+    is_right(&format!("{asks}{store}if isMock(Store) and script then\n\tStore:Install(1)\nend"));
+    // This runs with the one of Roblox, and so does what comes after it.
+    is_wrong(&format!("{store}if typeof(Store) == \"Instance\" then\n\tStore:Install(1)\nend"), 3, unknown);
+    is_wrong(&format!("{asks}{store}if not isMock(Store) then\n\tStore:Install(1)\nend"), 6, unknown);
+    is_wrong(&format!("{store}if typeof(Store) ~= \"Instance\" then\n\tprint(1)\nend\nStore:Install(1)"), 5, unknown);
+    // "type" says "userdata" for everything of Roblox, so this always runs.
+    is_wrong(&format!("{store}if type(Store) ~= \"Instance\" then\n\tStore:Install(1)\nend"), 3, unknown);
+    // It can be missing, and then this runs.
+    let door = "local door = workspace:FindFirstChildOfClass(\"Model\")\nif typeof(door) ~= \"Instance\" then";
+    is_wrong(&format!("{door}\n\tdoor:Open()\nend"), 3, "Roblox's list has no method 'Open' for Model");
+}
+
+#[test]
+fn a_type_that_says_that_it_can_be_anything() {
+    is_right("local Present: any = game:GetService(\"Players\")\nPresent:Joins(1)");
+    is_right("local step = game:GetService(\"RunService\").Heartbeat :: any\nstep:Fire(1)");
+    is_right("(game:GetService(\"Players\") :: any):Joins(1)");
+    // A slip is still one.
+    is_wrong(
+        "local Present: any = game:GetService(\"Players\")\nPresent:GetPlayer(1)",
+        2,
+        "Players has no method 'GetPlayer'; did you mean 'GetPlayers'?",
+    );
+    is_wrong(
+        "local Present: Players = game:GetService(\"Players\")\nPresent:Joins(1)",
+        2,
+        "Roblox's list has no method 'Joins' for Players",
+    );
+}
