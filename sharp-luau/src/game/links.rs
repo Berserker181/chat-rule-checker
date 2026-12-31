@@ -1436,7 +1436,13 @@ impl<'a> Checking<'_, 'a> {
                 }
         };
         // "function Door.open(self: Door)", but "self" can be anything if there are no objects of Door.
-        let has_object = func.method || func.params.first() == Some(&"self") && self.is_of_own_class(index);
+        // "function Door.greet(self: Guest.Guest)" gets an object of another script's class.
+        let is_of_other = || {
+            let typed = func.sorts.first().map(|sort| p.typed(*sort));
+            matches!(typed, Some(Typed::Of(module, name)) if module.name == &*name && func.owner != Some(module.name))
+        };
+        let has_object =
+            func.method || func.params.first() == Some(&"self") && !is_of_other() && self.is_of_own_class(index);
         (has_object || is_made()) && !(1..=p.size()).any(is_filled)
     }
 

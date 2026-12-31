@@ -102,6 +102,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Corrected:** in projects of Argon, a folder with a `.src.luau` or `.source.lua` is a module and no folder.
 - **Corrected:** if several packages are in one repository, each one finds what its `wally.toml` lists beside its module.
 - **Corrected:** a script inside a remote hears it with `script.Parent.OnServerEvent`.
+- **Corrected:** `function Door.greet(self: Guest.Guest)` gets an object of another class, so the checker no longer looks for its fields in `Door`.
 
 ## 2.3.0 (December 2026)
 

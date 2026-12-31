@@ -3783,6 +3783,21 @@ function Shop.open(self: Shop)
 	self:grabItems()
 end
 return Shop
+=== the first one is called self but comes from another class
+nothing
+--- Main
+local Basket = require(game.ReplicatedStorage.Packages.Basket)
+local Signal = require(game.ReplicatedStorage.Packages.Signal)
+local Shop = {}
+Shop.__index = Shop
+function Shop.new()
+	local self = setmetatable({ opened = Signal.new() }, Shop)
+	return self
+end
+function Shop.empty(self: Basket.Basket)
+	self:grabItems()
+end
+return Shop
 === an own local function gets the object
 Main:14
 --- Main
