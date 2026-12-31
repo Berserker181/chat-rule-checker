@@ -411,6 +411,9 @@ struct Mistake {
     is_of_program: bool,
     /// Whether Roblox's own list says that an object doesn't have this.
     is_of_roblox: bool,
+    /// Whether only something is missing that programs have which run scripts in the games of others: "writefile", or
+    /// "game:HttpGet()", which Roblox keeps for itself.
+    is_of_executors: bool,
 }
 
 struct Cause {
@@ -458,10 +461,12 @@ fn mistakes(source: &str, tree: &parser::Parsed) -> Vec<Mistake> {
         let message = error.message.replace("got <eof>", "but the script ends here");
         let name = source.get(error.span.start as usize..error.span.end as usize);
         let unknown = name.filter(|_| error.rule == "UnknownGlobal").map(str::to_owned);
+        let is_of_executors = unknown.as_deref().is_some_and(|name| lint::OF_EXECUTORS.contains(&name))
+            || error.rule == "UnknownMember" && matches!(name, Some("HttpGet" | "HttpGetAsync"));
         let is_of_program = matches!(error.rule, "UnknownGlobal" | "UnknownMember");
         let class = message.split(' ').next().unwrap_or("");
         let is_of_roblox = error.rule == "UnknownMember" && lint::roblox::api().types.contains_key(class);
-        found.push(Mistake { line, rule, message, because, unknown, is_of_program, is_of_roblox });
+        found.push(Mistake { line, rule, message, because, unknown, is_of_program, is_of_roblox, is_of_executors });
     }
     found
 }
@@ -495,12 +500,16 @@ fn check_one<'a>(
     // What stops the script, unless there is already something about that line.
     let mut lines_told: Set<u32> = found.iter().map(|other| other.place.line).collect();
     let is_lent = |name: &String| game.ask(asker).is_lent(name);
-    // "package.path = ..." says where the Lua of a computer finds its modules. If nothing in the game runs such a module, it
+    // "package.path = ..." says where the Lua of a computer finds its modules. If nothing in the game runs such a script, it
     // is only for there.
     let has_package = mistakes.iter().any(|mistake| mistake.unknown.as_deref() == Some("package"));
-    let is_elsewhere = has_package && game.ask(asker).is_left_alone(index as FileId);
+    let is_elsewhere = has_package && (scripts[index].runs.is_off || game.ask(asker).is_left_alone(index as FileId));
+    let is_for_executors = mistakes.iter().any(|mistake| mistake.is_of_executors) && game.ask(asker).is_for_executors();
     for mistake in mistakes {
-        if mistake.unknown.as_ref().is_some_and(is_lent) || is_elsewhere && mistake.is_of_program {
+        if mistake.unknown.as_ref().is_some_and(is_lent)
+            || is_elsewhere && mistake.is_of_program
+            || is_for_executors && mistake.is_of_executors
+        {
             continue;
         }
         // As long as a rule is only tried out, it doesn't take the place of another one.

@@ -323,6 +323,21 @@ impl Linter<'_> {
         }
     }
 
+    /// Whether somebody wrote "any" as the type of a value: "local Present: any = ...", "(signal :: any)". So it can have more
+    /// than Roblox's list says, such as what the tests put in its place.
+    pub(super) fn is_any(&self, expr: &Expr) -> bool {
+        let is_any =
+            |note: &TypeNote| matches!(&note.kind, TypeKind::Name { module: None, name, .. } if &**name == "any");
+        self.ast.casts.get(&expr.span).is_some_and(is_any)
+            || match &expr.kind {
+                ExprKind::Group(inner) => self.is_any(inner),
+                ExprKind::Local(id) => {
+                    self.facts[*id].is_any || self.ast.locals[*id].note.as_deref().is_some_and(is_any)
+                }
+                _ => false,
+            }
+    }
+
     /// The type of a value that is called or calculated with.
     pub(super) fn infer_used(&self, expr: &Expr) -> Type {
         match self.infer(expr) {

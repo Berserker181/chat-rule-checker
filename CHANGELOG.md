@@ -96,6 +96,12 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Better advice:** a name whose declaration comes later in the same block is told so, even if another function has one with that name. The checker no longer proposes the script itself as the thing that it looks for, or a function such as `vector.angle` for `angle:map()`, and says "needs a module" where it said "needs a number".
 - **Corrected:** `service.threadTask(function() remote:InvokeClient(player) end)` runs in a thread of its own, so nothing waits for the player.
 - **Corrected:** in a module that both sides can use, one function with `LocalPlayer` no longer makes the others look as if they ran on the player's device.
+- **Fewer wrong errors:** functions that only programs for running scripts in the games of others have, such as `writefile` and `game:HttpGet()`, are left alone if any script of the game asks whether one of them is there. And so is a script for the Lua of a computer, with `package.path`, that is switched off.
+- **Fewer wrong errors in tests:** what only runs if something isn't what Roblox gives, as in `if typeof(signal) ~= "RBXScriptSignal" then signal:Fire() end`, is about a stand-in. And where a type says `any`, only a slip is told, not a method that Roblox's list doesn't have.
+- **Corrected:** `(if isHidden then hidden else shown)[name] = door` fills one of two tables. The checker still took both for empty, and said that what comes from them is always nil.
+- **Corrected:** in projects of Argon, a folder with a `.src.luau` or `.source.lua` is a module and no folder.
+- **Corrected:** if several packages are in one repository, each one finds what its `wally.toml` lists beside its module.
+- **Corrected:** a script inside a remote hears it with `script.Parent.OnServerEvent`.
 
 ## 2.3.0 (December 2026)
 

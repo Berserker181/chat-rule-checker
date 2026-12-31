@@ -139,7 +139,14 @@ function luauScripts() {
 			mkdirSync(copy, { recursive: true });
 			// Git on Windows would change the line ends, and some of these scripts test them.
 			for (const args of [["init", "-q"], ["config", "core.autocrlf", "false"], ["fetch", "-q", "--depth", "1", "https://github.com/luau-lang/luau", commit], ["checkout", "-q", "FETCH_HEAD"]]) {
-				const { status, stderr, error } = spawnSync("git", args, { cwd: copy, encoding: "utf8" });
+				const run = () => spawnSync("git", args, { cwd: copy, encoding: "utf8" });
+				let { status, stderr, error } = run();
+				// GitHub's own computers sometimes can't reach github.com for a moment.
+				for (let again = 1; status !== 0 && args[0] === "fetch" && again < 3; again++) {
+					console.log("That didn't work. Trying it again in 10 seconds...");
+					Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10_000);
+					({ status, stderr, error } = run());
+				}
 				if (status !== 0) {
 					rmSync(copy, { recursive: true, force: true });
 					return { problem: `LUAU_CONFORMANCE isn't set, and Luau could not be downloaded: ${error?.message ?? stderr.trim()}` };

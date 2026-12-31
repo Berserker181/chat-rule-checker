@@ -214,3 +214,29 @@ fn a_name_that_another_script_gives_to_a_function() {
     // Calling it doesn't give it.
     assert_eq!(runs("local names = getfenv(start)\nnames.debugWarn = print\ndebugPrint()\nstart()"), wrong);
 }
+
+/// Some programs run scripts in the games of others, and give them more functions than Roblox does, all of them together.
+#[test]
+fn functions_that_only_other_programs_have() {
+    let saves = "return function(name)\n\twritefile(name, \"1\")\n\treturn readfile(name)\nend";
+    let loads = "return function(url)\n\treturn game:HttpGet(url)\nend";
+    let wrong = |lines: &[u32]| lines.iter().map(|line| format!("failing-line {MAIN}:{line}")).collect::<Vec<_>>();
+    // Nobody knows about it here.
+    assert_eq!(alone(saves), wrong(&[2, 3]));
+    assert_eq!(alone(loads), wrong(&[2]));
+    // Whoever asks for one of them knows that the others can be missing too.
+    is_right(&format!("local can = typeof(isfile) == \"function\"\n{saves}"));
+    let asks = "return { save = if setclipboard then setclipboard else print }";
+    assert_eq!(found(&[(MAIN, saves), (TOOLS, asks)]), [""; 0]);
+    assert_eq!(found(&[(MAIN, loads), (TOOLS, asks)]), [""; 0]);
+    let part = "return function(can)\n\tif not can.writefile then return end\n\tcan.writefile(\"a\", \"1\")\nend";
+    assert_eq!(found(&[(MAIN, loads), (TOOLS, part)]), [""; 0]);
+    // A list of such names is for finding cheats, and calling another one asks nothing.
+    let list = "return { \"writefile\", \"getgenv\", \"isfile\" }";
+    assert_eq!(found(&[(MAIN, saves), (TOOLS, list)]), wrong(&[2, 3]));
+    let calls = "return function(text)\n\tsetclipboard(text)\nend";
+    assert_eq!(found(&[(MAIN, saves), (TOOLS, calls)]).len(), 3);
+    // Every other mistake stays one.
+    let other = "return function(name)\n\twritfile(name)\n\tInstance.New(name)\nend";
+    assert_eq!(found(&[(MAIN, other), (TOOLS, asks)]), wrong(&[2, 3]));
+}

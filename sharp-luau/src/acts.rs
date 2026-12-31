@@ -1161,7 +1161,10 @@ impl<'t> Acts<'t> {
                     if matches!(&object.kind, ExprKind::Call(call) if self.is_foreign(call) || self.is_method(call)) {
                         self.look_at(expr, how, f);
                     }
-                    self.value(object, Use::Looked, f, at);
+                    // "(if isHidden then hidden else shown)[name] = door" can be in either of them.
+                    let is_chosen = matches!(object.kind, ExprKind::IfElse(_) | ExprKind::Binary(..));
+                    let is_changed = is_chosen && matches!(how, Use::Written | Use::Edited);
+                    self.value(object, if is_changed { Use::Leaks } else { Use::Looked }, f, at);
                     // "find(name).size = 5"
                     if let ExprKind::Call(call) = &object.kind {
                         if let (None, ExprKind::Local(id)) = (&call.method, &call.func.kind) {

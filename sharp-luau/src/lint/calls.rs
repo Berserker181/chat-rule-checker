@@ -584,7 +584,7 @@ impl Linter<'_> {
         }
         match ty {
             Type::Object(ty, exact) => {
-                self.object_method(ty, exact, name, span);
+                self.object_method(ty, exact, name, span, self.is_any(&call.func));
                 self.roblox_arguments(ty, name, call);
             }
             Type::Str => {
@@ -693,7 +693,7 @@ impl Linter<'_> {
         }
     }
 
-    fn object_method(&mut self, ty: &'static str, exact: bool, name: &Rc<str>, span: Span) {
+    fn object_method(&mut self, ty: &'static str, exact: bool, name: &Rc<str>, span: Span, is_any: bool) {
         let Some(member) = self.api.member(ty, name) else {
             if !exact && self.api.descendant_has(ty, name) {
                 return;
@@ -709,6 +709,7 @@ impl Linter<'_> {
                 None if self.api.hidden.contains_key(&**name) => {
                     self.warn("UnknownMember", span, format!("Only Roblox's own scripts can use '{name}' of {ty}"));
                 }
+                None if is_any => {}
                 None => self.error("UnknownMember", span, format!("Roblox's list has no method '{name}' for {ty}")),
             }
             return;

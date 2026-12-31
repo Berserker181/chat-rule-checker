@@ -110,18 +110,19 @@ fn a_module_that_nothing_loads_belongs_to_what_can_not_be_read() {
 #[test]
 fn a_module_for_the_lua_of_a_computer() {
     let source = "package.path = \"./?.lua;\" .. package.path\nlocal shop = require(\"shop\")\nif not shop.works() then\n\tos.exit(1)\nend\nprint(shp.name)";
-    let found = |class: &'static str, main: &str| {
-        let runs = |class| Runs::new(class, None, None, Some("ServerScriptService"));
-        let script =
-            |name, path, class, source| Script { name: Some(name), path: Some(path), source, runs: runs(class) };
+    let found = |class: &'static str, enabled: Option<bool>, main: &str| {
+        let runs = |class, enabled| Runs::new(class, None, enabled, Some("ServerScriptService"));
+        let script = |name, path, runs, source| Script { name: Some(name), path: Some(path), source, runs };
         let all = [
-            script("Main", "ServerScriptService.Main", "Script", main),
-            script("Test", "ServerScriptService.Test", class, source),
+            script("Main", "ServerScriptService.Main", runs("Script", None), main),
+            script("Test", "ServerScriptService.Test", runs(class, enabled), source),
         ];
         let found = check(&all, &[]);
         found.iter().filter(|one| one.place.script == 1).map(|one| one.place.line).collect::<Vec<_>>()
     };
-    assert!(found("ModuleScript", "print(1)").is_empty());
-    assert_eq!(found("Script", "print(1)"), [1, 4, 6]);
-    assert_eq!(found("ModuleScript", "require(script.Parent.Test)"), [1, 4, 6]);
+    assert!(found("ModuleScript", None, "print(1)").is_empty());
+    assert_eq!(found("Script", None, "print(1)"), [1, 4, 6]);
+    assert_eq!(found("ModuleScript", None, "require(script.Parent.Test)"), [1, 4, 6]);
+    // A script that is switched off never runs in the game either.
+    assert_eq!(found("Script", Some(false), "print(1)"), [0; 0]);
 }

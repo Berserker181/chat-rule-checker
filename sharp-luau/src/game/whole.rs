@@ -1083,6 +1083,13 @@ impl<'w, 'a> Ask<'w, 'a> {
         let lent = |id: &FileId| self.game.scripts[*id as usize].links.mentioned.get(name);
         self.game.lenders.iter().filter_map(lent).any(|all| all & mention::LENT != 0)
     }
+    /// Whether some script asks for a function that only programs have which run scripts in the games of others: "if
+    /// writefile then". So whoever wrote it knows that it may be missing. A script with such a name as a text only looks
+    /// for cheats.
+    pub fn is_for_executors(self) -> bool {
+        let asks = |all: u16| all & mention::GIVEN != 0 && all & mention::PUT == 0;
+        crate::lint::OF_EXECUTORS.iter().any(|name| self.stands(name, asks))
+    }
     /// Whether a name stands anywhere in the game.
     pub fn is_there(self, name: &str) -> bool {
         self.stands(name, |all| all != 0)

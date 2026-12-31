@@ -346,9 +346,8 @@ impl Reader {
                 }
             }
             names.sort_unstable();
-            let is_init = |name: &&String| INIT.contains(&name.as_str());
-            let mut init: Vec<_> = names.iter().filter(is_init).cloned().collect();
-            init.sort_by_key(|name| INIT.iter().position(|one| one == name));
+            let mut init: Vec<_> = names.iter().filter(|name| init_place(name).is_some()).cloned().collect();
+            init.sort_by_key(|name| init_place(name));
             if init.len() > 1 {
                 let named = shown(path);
                 reader.tree.note(format!("{named} has both {} and {}, and only the first is used", init[0], init[1]));
@@ -360,13 +359,13 @@ impl Reader {
             thing.name = clean(&name);
             thing.is_whole = true;
             thing.folder = Some(path.to_owned());
-            for name in names.iter().filter(|name| !is_init(name) && !name.starts_with('.')) {
+            for name in names.iter().filter(|name| init_place(name).is_none() && !name.starts_with('.')) {
                 match reader.look(&path.join(name), Some(&names), manner) {
                     Some(child) => thing.children.push(child),
                     None => thing.unread.push(clean(stem(name))),
                 }
             }
-            for meta in ["init.meta.json", "init.meta.jsonc"] {
+            for meta in ["init.meta.json", "init.meta.jsonc", ".data.json"] {
                 if names.iter().any(|name| name == meta) {
                     reader.meta(&path.join(meta), &mut thing);
                 }
@@ -381,7 +380,8 @@ impl Reader {
         if let (Some(class), "Folder") = (meta.get("className").and_then(Json::text), &*thing.class) {
             thing.class = class.into();
         }
-        thing.is_whole &= !matches!(meta.get("ignoreUnknownInstances"), Some(Json::Bool(true)));
+        let is_kept = |name| matches!(meta.get(name), Some(Json::Bool(true)));
+        thing.is_whole &= !is_kept("ignoreUnknownInstances") && !is_kept("keepUnknowns");
         set_properties(thing, meta.get("properties"));
         set_attributes(thing, meta.get("attributes"));
     }
@@ -514,17 +514,19 @@ pub fn shown(path: &Path) -> String {
     parts.join("/")
 }
 
-/// The scripts that a folder becomes, in the order in which Rojo looks for them.
-const INIT: [&str; 8] = [
-    "init.luau",
-    "init.lua",
-    "init.server.luau",
-    "init.server.lua",
-    "init.client.luau",
-    "init.client.lua",
-    "init.plugin.luau",
-    "init.plugin.lua",
-];
+/// The scripts that a folder becomes: "init.luau", and ".src.luau" or once ".source.luau" in Argon. What stands behind
+/// them is in the order in which Rojo looks for it.
+const INIT: [&str; 3] = ["init", ".src", ".source"];
+const INIT_ENDINGS: [&str; 8] =
+    [".luau", ".lua", ".server.luau", ".server.lua", ".client.luau", ".client.lua", ".plugin.luau", ".plugin.lua"];
+
+/// How early such a file is looked for. Nothing for every other file.
+fn init_place(name: &str) -> Option<(usize, usize)> {
+    INIT.iter().enumerate().find_map(|(place, init)| {
+        let ending = name.strip_prefix(init)?;
+        Some((place, INIT_ENDINGS.iter().position(|one| *one == ending)?))
+    })
+}
 
 /// What Rojo takes away from the name of a file.
 const ENDINGS: [&str; 22] = [

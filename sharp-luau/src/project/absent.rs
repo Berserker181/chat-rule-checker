@@ -565,6 +565,18 @@ impl Finder<'_> {
         let is_module = |number: &usize| *number != own && nodes.all[*number].thing.class == "ModuleScript";
         let others: Vec<usize> = self.things.get(last).into_iter().flatten().copied().filter(is_module).collect();
         let needed = list.as_ref().and_then(|list| list.needs(name));
+        // One of several packages in a repository: "bank/src/init.luau", with its list in "bank". A tool puts what the
+        // package needs beside the module "src".
+        let is_package = |inside: usize| {
+            let (module, folder) = (&nodes.all[inside].thing, place.thing.folder.as_ref());
+            module.class == "ModuleScript"
+                && module.folder.is_some()
+                && folder.is_some_and(|folder| list.as_ref().is_some_and(|list| list.is_of_package(folder, false)))
+        };
+        let inside = nodes.around(own).find(|number| nodes.all[*number].parent == Some(at));
+        if is_last && needed.is_some() && inside.is_some_and(is_package) {
+            return None;
+        }
         if let Some(file) = needed.filter(|_| is_last && others.is_empty() && !nodes.is_part) {
             let homes = self.homes_of_packages(list.as_deref()?)?;
             return Some(format!("{begin} It is a package from \"{file}\", and those are {homes}."));

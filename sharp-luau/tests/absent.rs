@@ -307,6 +307,28 @@ fn what_is_beside_a_package() {
     assert_eq!(told("beside-none", &[project, handle, ("src/init.luau", SHOP), folder[0]]), [""; 0]);
 }
 
+/// Many keep several packages in one repository, and try them in one place. In a game, a tool puts what a package needs
+/// beside its folder "src".
+#[test]
+fn a_package_beside_others() {
+    let list = "[package]\nname = \"a/bank\"\nversion = \"0.1.0\"\n[dependencies]\nTill = \"a/till@1\"\n";
+    let bank = |script: &'static str| {
+        [
+            ("shared/bank/wally.toml", list),
+            ("shared/bank/src/init.luau", script),
+            ("shared/bank/src/Safe.luau", SHOP),
+            ("shared/till/src/Till.luau", SHOP),
+        ]
+    };
+    let hello = "print('hello')";
+    assert_eq!(required("several", hello, &bank("return require(script.Parent.Till).open(1)")), [""; 0]);
+    assert_eq!(required("several-text", hello, &bank("return require('../Till').open(1)")), [""; 0]);
+    // The list doesn't name this one, or the way ends in the package itself.
+    let wrong = |name: &str, script| required(name, hello, &bank(script)).len();
+    assert_eq!(wrong("several-other", "return require(script.Parent.Prices).open(1)"), 1);
+    assert_eq!(wrong("several-inside", "return require(script.Parent.src.Till).open(1)"), 1);
+}
+
 /// Each folder in "shared" is a package of its own, and a tool puts what they need beside them.
 #[test]
 fn a_folder_of_packages_is_filled_by_a_tool() {
@@ -376,6 +398,16 @@ fn only_modules_can_be_required() {
     );
     let gone = [("default.project.json", &*project)];
     assert_eq!(required("no-path", "require(game.ReplicatedStorage.Lib).open(1)", &gone), [""; 0]);
+    // Argon begins the names of such files with a dot, and once wrote ".source".
+    for (name, file) in [("dot-src", "shared/Lib/.src.luau"), ("dot-source", "shared/Lib/.source.lua")] {
+        assert_eq!(required(name, &script, &[lib, (file, SHOP)]), [""; 0], "{file}");
+        let called = format!("{SHARED}Shared.Lib.open(1)");
+        assert_eq!(required(name, &called, &[lib, (file, SHOP)]).len(), 1, "{file}");
+    }
+    let class = ("shared/Lib/.data.json", r#"{"className": "Configuration"}"#);
+    let told =
+        "failing-line Main:2 ReplicatedStorage.Shared.Lib is a Configuration. Only a ModuleScript can be required.";
+    assert_eq!(required("dot-data", &script, &[lib, class]), [told]);
     // Some programs write a module with something in it like this.
     let double = [("shared/Sword/Sword.luau", SHOP), ("shared/Sword/Main.luau", "require(script.Parent.Shop).open(1)")];
     assert_eq!(required("double", &format!("{SHARED}require(Shared.Sword).open(1)"), &double), [""; 0]);

@@ -27,7 +27,7 @@ use crate::environment::{self, is_opener};
 use crate::flow::Flow;
 use crate::loops::{self, Act, Kind};
 use crate::parser::{parse, Parsed};
-use crate::possible::{What, FALSE, NILS};
+use crate::possible::{What, FALSE, NILS, OTHER};
 use crate::simpler::{self, Simpler};
 use crate::types::{Book, Meant, Types};
 use infer::Type;
@@ -109,31 +109,55 @@ const FOREIGN_GLOBALS: [&str; 1] = ["zune"];
 /// add to the libraries.
 const STAY: [&str; 9] = ["string", "table", "math", "bit32", "utf8", "tostring", "tonumber", "type", "typeof"];
 
-/// What programs have that run scripts in the games of others, and Lua outside of Roblox. Who uses one has many more of
-/// them.
-const ONLY_ELSEWHERE: [&str; 21] = [
-    "io",
-    "arg",
+/// What Lua has outside of Roblox. Who uses one has many more of them.
+const OF_PLAIN_LUA: [&str; 2] = ["io", "arg"];
+
+/// What programs give to a script that run it in the games of others. They have all of these together.
+pub(crate) const OF_EXECUTORS: [&str; 38] = [
     "Drawing",
-    "getgenv",
-    "getrenv",
-    "gethui",
-    "getgc",
+    "appendfile",
+    "checkcaller",
+    "clonefunction",
+    "cloneref",
+    "delfile",
+    "delfolder",
+    "firesignal",
+    "getcallbackvalue",
+    "getconnections",
     "getcustomasset",
+    "getexecutorname",
+    "getgc",
+    "getgenv",
+    "gethiddenproperty",
+    "gethui",
+    "getnamecallmethod",
     "getrawmetatable",
-    "isfile",
-    "isfolder",
-    "readfile",
-    "writefile",
+    "getrenv",
+    "getsynasset",
     "hookfunction",
     "hookmetamethod",
-    "newcclosure",
-    "cloneref",
-    "checkcaller",
-    "setclipboard",
+    "http_request",
     "identifyexecutor",
+    "isfile",
+    "isfolder",
+    "listfiles",
+    "makefolder",
+    "newcclosure",
+    "protectgui",
+    "queue_on_teleport",
+    "readfile",
+    "setclipboard",
+    "sethiddenproperty",
+    "setreadonly",
     "syn",
+    "toclipboard",
+    "writefile",
 ];
+
+/// Whether a script that names this one was written for another place than a game of Roblox.
+fn is_only_elsewhere(name: &str) -> bool {
+    OF_PLAIN_LUA.contains(&name) || OF_EXECUTORS.contains(&name)
+}
 
 /// Finds the problems in a script, in the order of the source. As long as
 /// there are syntax errors, only those are reported.
@@ -397,6 +421,10 @@ struct LocalFacts {
     is_enum: Option<&'static str>,
     /// Something inside of an object of Roblox. See [`Linter::is_child`].
     is_child: bool,
+    /// Whoever wrote it says that it can be anything. See [`Linter::is_any`].
+    is_any: bool,
+    /// A function that only says whether this parameter has this type, or doesn't have it.
+    asks_type: Option<(usize, Rc<[u8]>, bool)>,
     /// Makes an object out of the name of its class and a table of properties. See [`properties`].
     makes: Option<properties::Maker>,
 }
@@ -410,6 +438,8 @@ impl LocalFacts {
             returns_nothing: !returns_value(&func.body),
             is_enum: None,
             is_child: false,
+            is_any: false,
+            asks_type: None,
             makes: None,
         }
     }
@@ -444,6 +474,8 @@ struct Linter<'a> {
     tried: HashSet<Rc<str>>,
     /// What only runs if a global has a value: "if __LEMUR__ then os.exit(1) end".
     behind: Vec<(Rc<str>, Span)>,
+    /// Blocks that only run with something that a test gives in place of a thing of Roblox.
+    stand_ins: Vec<Span>,
     /// Members that Roblox's libraries lack, such as "debug.getcoverage", and whether the code there only asks for one.
     lacking: Vec<(String, Span, bool)>,
     /// The tables that are only ever lists.
@@ -516,6 +548,7 @@ impl<'a> Linter<'a> {
             assigned: HashSet::default(),
             tried: HashSet::default(),
             behind: Vec::new(),
+            stand_ins: Vec::new(),
             lacking: Vec::new(),
             lists: OnceCell::new(),
             fields: HashSet::default(),
@@ -905,6 +938,7 @@ impl<'a> Linter<'a> {
                 for (index, (cond, block)) in arms.iter().enumerate() {
                     self.with_condition(cond, |lint| lint.conditional(block));
                     self.note_behind(cond, block);
+                    self.note_stand_in(cond, block);
                     if let Some((first, _)) = arms[..index].iter().find(|(other, _)| infer::same(other, cond)) {
                         let line = self.lines.line(first.span.start);
                         let message = format!("This was already checked on line {line}, so this branch never runs");
@@ -1092,6 +1126,7 @@ impl<'a> Linter<'a> {
                     ty: self.infer(value),
                     is_enum: self.enum_of(value),
                     is_child: self.is_child(value),
+                    is_any: self.is_any(value),
                     makes: self.maker(value),
                     ..LocalFacts::default()
                 },
@@ -1120,7 +1155,16 @@ impl<'a> Linter<'a> {
         if self.ast.locals[var].assigned() {
             return LocalFacts::default();
         }
-        LocalFacts::of_function(func)
+        let asks_type = match &func.body.stats[..] {
+            [Stat { kind: StatKind::Return(values), .. }] if values.len() == 1 => {
+                self.asks_type(&values[0]).and_then(|(asked, name, is_it)| {
+                    let is_it_asked = |param: &LocalId| matches!(asked.kind, ExprKind::Local(id) if id == *param);
+                    Some((func.params.iter().position(is_it_asked)?, name.clone(), is_it))
+                })
+            }
+            _ => None,
+        };
+        LocalFacts { asks_type, ..LocalFacts::of_function(func) }
     }
 
     fn check_unused(&mut self, var: LocalId, value: Option<&Expr>) {
@@ -1323,12 +1367,60 @@ impl<'a> Linter<'a> {
         }
     }
 
+    /// Remembers a block that only runs if something isn't what Roblox gives, but what a test puts there instead:
+    /// "if typeof(signal) ~= "RBXScriptSignal" then signal:Fire() end"
+    fn note_stand_in(&mut self, cond: &Expr, block: &Block) {
+        if let ExprKind::Binary(BinOp::And, a, b) = &cond.ungrouped().kind {
+            self.note_stand_in(a, block);
+            self.note_stand_in(b, block);
+        } else if let (Some(first), Some(last)) = (block.stats.first(), block.stats.last()) {
+            if self.is_only_for_stand_in(cond) {
+                self.stand_ins.push(Span { start: first.span.start, end: last.span.end });
+            }
+        }
+    }
+
+    /// Whether a condition is only true if a value of Roblox isn't what it always is there. The script can have a function
+    /// that asks: "if isMock(Store) then".
+    fn is_only_for_stand_in(&self, cond: &Expr) -> bool {
+        let (cond, is_yes) = match &cond.ungrouped().kind {
+            ExprKind::Unary(UnOp::Not, inner) => (inner.ungrouped(), false),
+            _ => (cond.ungrouped(), true),
+        };
+        let asked = match &cond.kind {
+            ExprKind::Call(call) if call.method.is_none() => {
+                let ExprKind::Local(id) = &call.func.kind else { return false };
+                let Some((at, name, is_it)) = &self.facts[*id].asks_type else { return false };
+                call.args.get(*at).map(|value| (value, name, *is_it))
+            }
+            _ => self.asks_type(cond),
+        };
+        let Some((value, name, is_it)) = asked else { return false };
+        // Where it can be missing, "nil" is another type too.
+        if is_it == is_yes || !self.flow.value(value).is_some_and(|value| value.is(OTHER)) {
+            return false;
+        }
+        let Type::Object(class, _) = self.infer(value) else { return false };
+        **name == *if self.api.types[class].is_class { "Instance" } else { class }.as_bytes()
+    }
+
+    /// What is asked for its type, and whether it shall be this one: `typeof(signal) ~= "RBXScriptSignal"`.
+    fn asks_type<'e>(&self, cond: &'e Expr) -> Option<(&'e Expr, &'e Rc<[u8]>, bool)> {
+        let ExprKind::Binary(op @ (BinOp::Eq | BinOp::Ne), a, b) = &cond.ungrouped().kind else { return None };
+        let (a, b) = (a.ungrouped(), b.ungrouped());
+        let (asks, name) = if matches!(a.kind, ExprKind::Call(_)) { (a, b) } else { (b, a) };
+        let (ExprKind::Call(asks), ExprKind::Str(name)) = (&asks.kind, &name.kind) else { return None };
+        let [value] = &asks.args[..] else { return None };
+        self.builtin_path(&asks.func).filter(|path| path == "typeof").map(|_| (value, name, *op == BinOp::Eq))
+    }
+
     /// Takes back what was found in code that only runs in another program, because Roblox doesn't have the global that it
-    /// asks for.
+    /// asks for, or never gives such a value.
     fn forget_other_programs(&mut self) {
         let behind = std::mem::take(&mut self.behind);
         let is_missing = |name: &Rc<str>| !self.api.globals.contains_key(&**name) && !self.assigned.contains(name);
-        let never: Vec<Span> = behind.into_iter().filter(|(name, _)| is_missing(name)).map(|(_, span)| span).collect();
+        let mut never = std::mem::take(&mut self.stand_ins);
+        never.extend(behind.into_iter().filter(|(name, _)| is_missing(name)).map(|(_, span)| span));
         if !never.is_empty() {
             self.found.retain(|one| !never.iter().any(|at| at.start <= one.span.start && one.span.end <= at.end));
         }
@@ -1374,6 +1466,8 @@ impl<'a> Linter<'a> {
             .map(|global| &*global.name)
             .collect();
         let in_vain = self.asked_in_vain(&asked);
+        // Whoever asks for one knows that the others can be missing too.
+        let asks_executor = asked.iter().any(|name| OF_EXECUTORS.contains(name));
         let mut unknown = Unknown::default();
         for global in &uses {
             self.steps.tick();
@@ -1395,6 +1489,7 @@ impl<'a> Linter<'a> {
                 && !(name == "fail" && is_test)
                 && !asked.contains(name)
                 && !self.tried.contains(name)
+                && !(asks_executor && OF_EXECUTORS.contains(&name))
             {
                 self.unknown_global(global, &mut unknown);
             } else if in_vain.contains(name) && self.asks_if_there(global.span, false) {
@@ -1422,7 +1517,8 @@ impl<'a> Linter<'a> {
             self.api.globals.contains_key(name)
                 || self.assigned.contains(name)
                 || self.tried.contains(name)
-                || [&TEST_GLOBALS[..], &FOREIGN_GLOBALS, &ONLY_ELSEWHERE].iter().any(|names| names.contains(&name))
+                || [&TEST_GLOBALS[..], &FOREIGN_GLOBALS].iter().any(|names| names.contains(&name))
+                || is_only_elsewhere(name)
         };
         let is_service = |name: &str| self.api.types.get(name).is_some_and(|ty| ty.service);
         // "if not levels then" next to a "level" is a mistake too, but not "if Players then" next to a "Player".
@@ -1464,7 +1560,7 @@ impl<'a> Linter<'a> {
     /// The same for a script that gets names from somewhere else. One that it only has as a variable in another place was
     /// hardly meant to come from there, and neither was one with a wrong letter in it.
     fn finish_open(&mut self, uses: &[GlobalUse]) {
-        if uses.iter().any(|global| ONLY_ELSEWHERE.contains(&&*global.name)) {
+        if uses.iter().any(|global| is_only_elsewhere(&global.name)) {
             return;
         }
         let taken = self.taken_from_elsewhere();
