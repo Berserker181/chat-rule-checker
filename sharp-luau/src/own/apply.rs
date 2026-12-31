@@ -13,7 +13,7 @@ use super::rules::{self, Found, Rule};
 use super::settings::{self, Order, Origin, Settings, OWN_LABEL, OWN_LIMIT};
 use crate::budget::{self, Budget, Over, Steps};
 use crate::diag::LineMap;
-use crate::game::rules::{is_about_hiding, Label, RULES};
+use crate::game::rules::{is_about_cheating, is_about_hiding, Label, RULES};
 use crate::game::{on_all_cores, shorten, STACK};
 use crate::json::{map, Json};
 use crate::lint;
@@ -323,11 +323,8 @@ impl Own {
 
 type IsIt = fn(&str, &str) -> bool;
 /// What a person should never lose sight of by accident.
-const CRITICAL: [(&str, IsIt); 3] = [
-    ("Hackable", |_, label| label == "Hackable"),
-    ("Hidden code", is_about_hiding),
-    ("Broken scripts", |rule, _| rule == BROKEN),
-];
+const CRITICAL: [(&str, IsIt); 3] =
+    [("Hackable", is_about_cheating), ("Hidden code", is_about_hiding), ("Broken scripts", |rule, _| rule == BROKEN)];
 
 fn leads_to(load: &Load, library: &Library, game: &Game) -> bool {
     match game.module(&library.module) {

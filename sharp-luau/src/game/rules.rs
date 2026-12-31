@@ -113,6 +113,11 @@ pub fn is_about_hiding(rule: &str, label: &str) -> bool {
     label == Label::Hidden.name() || matches!(rule, "scrambled-code" | "unclear-names" | "off-screen-code")
 }
 
+/// Is this about what a player can cheat with? Some of these checks only say "Maybe".
+pub fn is_about_cheating(rule: &str, label: &str) -> bool {
+    label == Label::Hack.name() || matches!(rule, "client-amount" | "client-delete" | "free-item")
+}
+
 pub const RULES: &[Rule] = &[
     Rule {
         name: "unfiltered-text",

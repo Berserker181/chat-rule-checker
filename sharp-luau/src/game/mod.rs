@@ -408,6 +408,8 @@ struct Mistake {
     /// Whether only something that every program for Luau can have differently is missing: a global, or a function of a
     /// library.
     is_of_program: bool,
+    /// Whether Roblox's own list says that an object doesn't have this.
+    is_of_roblox: bool,
 }
 
 struct Cause {
@@ -456,7 +458,9 @@ fn mistakes(source: &str, tree: &parser::Parsed) -> Vec<Mistake> {
         let name = source.get(error.span.start as usize..error.span.end as usize);
         let unknown = name.filter(|_| error.rule == "UnknownGlobal").map(str::to_owned);
         let is_of_program = matches!(error.rule, "UnknownGlobal" | "UnknownMember");
-        found.push(Mistake { line, rule, message, because, unknown, is_of_program });
+        let class = message.split(' ').next().unwrap_or("");
+        let is_of_roblox = error.rule == "UnknownMember" && lint::roblox::api().types.contains_key(class);
+        found.push(Mistake { line, rule, message, because, unknown, is_of_program, is_of_roblox });
     }
     found
 }
@@ -475,8 +479,10 @@ fn check_one<'a>(
     let mut problems = checker::check(&parsed, file, Some(game.ask(asker)));
     // Who knows what the thing is has better words for the same mistake.
     let is_known = |line: u32| mistakes.iter().any(|mistake| mistake.rule == "failing-line" && mistake.line == line);
-    let is_same = |rule: &str| matches!(rule, "failing-line" | "missing-function");
-    problems.retain(|problem| !is_same(problem.rule) || !is_known(problem.line));
+    problems.retain(|problem| problem.rule != "failing-line" || !is_known(problem.line));
+    // "Player has no method 'Kik'" is certain, and says more than that nothing in the game has one.
+    let of_roblox = |line: u32| mistakes.iter().any(|mistake| mistake.is_of_roblox && mistake.line == line);
+    problems.retain(|problem| problem.rule != "missing-function" || !of_roblox(problem.line));
     let _timer = timings::part(Part::Tell);
     let (mut lines, mut lines_of) = (Lines::default(), Lines::default());
     let steps = Steps::default();

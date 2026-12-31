@@ -23,6 +23,7 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Unfiltered text is only reported if a player can have typed it and others can see it.**
 - **Corrected:** joints, limits, amounts and messages that belong to the game itself are no longer reported, and a call behind a text of several lines no longer counts as a broken script.
 - **Without a project file:** `sharp-luau check FOLDER` reads the scripts of a small folder together, so it also finds what is wrong between them.
+- **Corrected:** the panel still tells you if your settings hide a check about cheating that now only says "Maybe".
 - **Finds more in lists:** the checker goes through a loop with up to 64 rounds one by one. So it knows what a list has after `for i = 1, 10 do list[i] = i end`, what `table.remove` leaves, and that a search such as `find(items, "moon")` gives nothing.
 - **Finds more across scripts:** what is missing because a switch in another script is off, as in `if Config.Extra then sizes = Config.Sizes end` and then `sizes[1]`.
 - **Finds more:** wrong values for Roblox's own properties and methods, such as a camera where `Raycast` needs RaycastParams, `event:FireClient(player.Name)`, or a text as the parent. This comes from Roblox's own list of 1,360 methods.

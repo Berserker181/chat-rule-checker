@@ -188,7 +188,7 @@ weigh!(Learned<'_> { file, protected, handed, before, dispatch, links } closes);
 weigh!(Place { code, says } script, line);
 weigh!(Edit { text, old } start, end, line);
 weigh!(Finding { why, todo, place, note, path, edits } rule);
-weigh!(Mistake { message, because, unknown } line, rule, is_of_program);
+weigh!(Mistake { message, because, unknown } line, rule, is_of_program, is_of_roblox);
 weigh!(Cause { says } script, line);
 
 impl Weigh for Requires<'_> {

@@ -724,10 +724,10 @@ elseif marker then
 			bad.Name = 'Bad "shop"'
 			bad.Parent = shops
 			local own = { name = "sign", title = "A shop has a sign", where = { all = { { path = "Workspace.CheckerShops.*" }, { class = "Model" } } }, must = { child = { name = "Sign" } } }
-			changeGame({ rules = { { rule = "freezing-loop", show = false }, { rule = "own-sign", order = "first" } }, own = { own } }, "Changed.")
+			changeGame({ rules = { { rule = "client-amount", show = false }, { rule = "own-sign", order = "first" } }, own = { own } }, "Changed.")
 			idle()
 			local first = has("own-sign")
-			local isHidden = not has("freezing-loop") and onScreen("Your settings hide") ~= nil
+			local isHidden = not has("client-amount") and onScreen("Your settings hide") ~= nil
 			local kept = Settings.new(plugin, tostring(string.match(settingsStore.gameKey, "Game_(.*)$"))).game
 			local sign = Instance.new("Part")
 			sign.Name = "Sign"
@@ -740,7 +740,7 @@ elseif marker then
 			assert(first and first.target == bad and first.order == "first" and first.label == "Your rule", "the own rule")
 			assert(isHidden, "nothing was hidden")
 			equal(kept.own, { own })
-			assert(has("freezing-loop"), "it didn't come back")
+			assert(has("client-amount"), "it didn't come back")
 			return first.note
 		end)
 		step("the page Project answers, and new names are one step for Studio's undo", function()
