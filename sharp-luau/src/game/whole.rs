@@ -26,9 +26,11 @@ use super::learn::Learned;
 use super::links::{mention, Heard, Module, Typed};
 use super::places::{is_in, Aims};
 use super::shape::{self, print};
+use super::side::Side;
 use super::timings::{self, Part};
 use super::util::{Map, Ordered, Quick, Set};
 use super::weigh::{weigh, Seen, Weigh};
+use crate::messages::Message;
 use crate::picture::Sort;
 use crate::sources::{Given as Gives, Kind as Thing};
 
@@ -221,7 +223,7 @@ weigh!(Methods<'_> { owners, lower_owners } has_other, most);
 weigh!(Derived { known, safe, knots });
 weigh!(Game<'_> { scripts, numbers, starts, by_name, methods, by_module, modules, lower_names, listeners, readers,
     protected, before, asset_numbers, registrars, required, needed_by, dispatch, children, reducers, cleaned, patched,
-    heard, lenders, derived } size, closes);
+    heard, sends, lenders, derived } size, closes);
 
 impl<'a> Methods<'a> {
     fn add(&mut self, record: &Record<'a>) {
@@ -290,6 +292,8 @@ pub struct Game<'a> {
     patched: Map<(&'a str, &'a str), Vec<Which>>,
     /// The script, and the position in its list.
     heard: Map<&'a str, (FileId, usize)>,
+    /// The messages to the server through each remote: the script, and the position in its list.
+    sends: Map<&'a str, Vec<(FileId, usize)>>,
     /// The scripts that change which names another function knows.
     lenders: Vec<FileId>,
     derived: Derived,
@@ -390,6 +394,9 @@ impl<'a> Game<'a> {
         for (module, function) in &script.links.patched {
             self.patched.entry((module.name, function)).or_default().push(module.which);
         }
+        for (index, (remote, _)) in script.links.sends.iter().enumerate() {
+            self.sends.entry(remote).or_default().push((id, index));
+        }
         self.heard.extend(script.links.heard.iter().enumerate().map(|(index, (name, _))| (*name, (id, index))));
     }
 
@@ -481,13 +488,14 @@ pub struct Head<'w, 'a> {
     pub limited: bool,
     pub reduces: bool,
     pub watches: bool,
+    pub side: Side,
     pub requires: &'w Requires<'a>,
 }
 
 impl<'w, 'a> Head<'w, 'a> {
     pub fn new(file: &'w File<'a>) -> Self {
-        let File { module, number, limited, reduces, watches, ref requires, .. } = *file;
-        Self { module, number, limited, reduces, watches, requires }
+        let File { module, number, limited, reduces, watches, side, ref requires, .. } = *file;
+        Self { module, number, limited, reduces, watches, side, requires }
     }
 }
 
@@ -907,6 +915,17 @@ impl<'w, 'a> Ask<'w, 'a> {
         let (file, index) = *self.game.heard.get(remote)?;
         Some((file, &self.game.scripts[file as usize].links.heard[index].1))
     }
+    /// Whether the scripts of the players are here too, or at least one that sends something to the server.
+    pub fn has_senders(self) -> bool {
+        self.asker.note(HEARD, ());
+        !self.game.sends.is_empty()
+    }
+    /// What the scripts of the game send to the server through this remote.
+    pub fn sent(self, remote: &str) -> impl Iterator<Item = &'w Arc<Message>> {
+        self.asker.note(HEARD, remote);
+        let all = self.game.sends.get(remote).into_iter().flatten();
+        all.map(|(file, index)| &self.game.scripts[*file as usize].links.sends[*index].1)
+    }
     /// Whether a listener that doesn't say its name could hear this remote.
     pub fn hears(self, remote: &str, way: Option<&[Arc<str>]>) -> bool {
         self.asker.note(HEARD, ());
@@ -1272,6 +1291,12 @@ fn parts(script: &Learned, number: usize, marks: &[u32]) -> Vec<(Cell, u64)> {
     }
     for (remote, heard) in &links.heard {
         put!(HEARD, remote, print(heard));
+    }
+    if !links.sends.is_empty() {
+        put!(HEARD, (), 0);
+    }
+    for (remote, message) in &links.sends {
+        put!(HEARD, remote, print(&(&message.given, message.rest)));
     }
     for (remote, name) in &links.renamed {
         put!(HEARD, remote, print(name));

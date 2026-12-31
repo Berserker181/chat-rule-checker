@@ -10,6 +10,7 @@ use super::facts::{
 };
 use super::known::{call_does, seems_to};
 use super::parse::last_word;
+use super::side::Side;
 use super::trace::{bit, names_choice, names_text, Params, OWN_TEXT};
 use super::util::{has_any, is_money, Set};
 use super::whole::{Ask, Head};
@@ -88,6 +89,10 @@ pub struct Seen<'a> {
     /// Just the functions with these names can do harm: `checks.Sell` forgets something, so `handlers.Sell`.
     pub only: Option<Arc<Set<&'a str>>>,
     pub matched: bool,
+    /// Which parts of the value the last way that was found is about: nothing or "*" if that isn't known.
+    pub fields: Vec<&'a str>,
+    /// The variables that hold it at the end of that way are called a text.
+    pub says: bool,
     cleaned: Option<Cleaned<'a>>,
     stores: Set<(Key, Harm)>,
     params: Set<(Id, At, Harm, Params)>,
@@ -192,12 +197,18 @@ pub fn says_little(key: &str) -> bool {
 
 /// Two scripts can only share a stored value if one uses the other, or both use the same third script.
 pub fn related(from: Head, to: Head, key: &str, closely: bool) -> bool {
-    if is_for_all(key) || from.reduces && to.watches {
+    if key.starts_with('$') {
+        return false; // A variable of the other script.
+    } else if is_for_all(key) || from.reduces && to.watches {
         // What a module hands back goes to those who use it, and not to those who use another one with its name.
         let others = from.module.filter(|_| key.starts_with("()")).map_or(&[][..], |module| to.requires.of(module));
         return others.is_empty() || others.iter().any(|target| target.which.meets(Which::Is(from.number)));
     } else if let Some(holder) = key.strip_suffix(".Value") {
         return !is_common(holder);
+    }
+    // What the server has in a table, the computer of a player only has if it is sent, and then it is another table.
+    if matches!((from.side, to.side), (Side::Server, Side::Client) | (Side::Client, Side::Server)) {
+        return false;
     }
     let uses =
         |one: Head, other: Head| other.module.is_some_and(|module| one.requires.has(module, Which::Is(other.number)));
@@ -785,6 +796,8 @@ impl<'w, 'a> World<'w, 'a> {
                 && !self.cleaned(&end.through, file, harm, Some(end.need))
                 && !self.is_proven(end.proven.as_ref(), file)
             {
+                seen.fields.clone_from(&end.fields);
+                seen.says = end.says;
                 return Some((end.need, vec![Step { file, line: end.line }]));
             }
         }
@@ -811,6 +824,9 @@ impl<'w, 'a> World<'w, 'a> {
             if let Some((need, mut trail)) = way {
                 if !pass.checks.covers(need) && !self.cleaned(&pass.through, file, harm, Some(need)) {
                     trail.insert(0, Step { file, line: pass.line });
+                    if !is_whole {
+                        seen.fields.clone_from(&pass.fields);
+                    }
                     return Some((need, trail));
                 }
             }
@@ -838,6 +854,8 @@ impl<'w, 'a> World<'w, 'a> {
             if let Some((need, mut trail)) = way {
                 if !self.cleaned(&store.through, file, harm, Some(need)) {
                     trail.insert(0, Step { file, line: store.line });
+                    seen.fields.clone_from(&store.fields);
+                    seen.says = false;
                     return Some((need, trail));
                 }
             }

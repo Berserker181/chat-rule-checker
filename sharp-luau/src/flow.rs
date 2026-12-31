@@ -585,12 +585,12 @@ impl Flow {
         self.reads.get(&at)
     }
 
-    /// Where the variables and fields end that can only be text where they are read, with a yes, and those that can only
-    /// be a number, true, false or nil, with a no.
+    /// Where the variables and fields end that can only be text where they are read, with a yes, and those that can't be
+    /// text or have one in them, with a no.
     pub fn texts(&self, ast: &Ast) -> Vec<(u32, bool)> {
         let is_text = |value: &Value| match value.kinds {
             TEXT => Some(true),
-            kinds if kinds != 0 && kinds & !(NUMBER | TRUE | FALSE | NILS) == 0 => Some(false),
+            kinds if kinds != 0 && kinds & (TEXT | TABLE) == 0 => Some(false),
             _ => None,
         };
         let reads = ast.locals.iter().flat_map(|local| &local.reads).filter_map(|place| {

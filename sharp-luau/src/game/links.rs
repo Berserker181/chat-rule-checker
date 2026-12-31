@@ -16,6 +16,7 @@ use super::util::{has_any, Map, Set};
 use super::whole::Ask;
 use crate::budget;
 use crate::lint::roblox::{self, api};
+use crate::messages::Message;
 use crate::picture::Sort;
 use crate::remotes::Reach;
 use crate::sources::{makes_store, Given, Kind as Thing};
@@ -102,6 +103,8 @@ pub struct Learned<'a> {
     /// Functions that this script adds to a module. "" is any name.
     pub patched: Vec<(Target<'a>, &'a str)>,
     pub heard: Vec<(&'a str, Heard<'a>)>,
+    /// What it sends to the server, with each name that the remote has here.
+    pub sends: Vec<(&'a str, Arc<Message>)>,
     /// The remotes that it makes and gives out under another name: `{ ask = remote("Ask") }`.
     pub renamed: Vec<(&'a str, &'a str)>,
     /// What it can hear without saying the name.
@@ -414,7 +417,7 @@ fn is_called_otherwise(p: &Parsed, field: &str) -> bool {
     (1..p.size()).any(|at| gives(at) && another(at))
 }
 /// Is it said which remote ends at `index`, and not only how a variable is called?
-fn is_known(p: &Parsed, index: At) -> bool {
+pub(super) fn is_known(p: &Parsed, index: At) -> bool {
     !is_bare(p, index) || p.paths.contains(p.name(index)) || remote_from(p, index).is_some()
 }
 /// Is the thing that ends at `index` just a name, not part of a path?
@@ -653,6 +656,9 @@ pub fn learn<'a>(p: &Parsed<'a>, file: &File<'a>) -> Learned<'a> {
         if let Some(name) = fires_at(p, index) {
             fired.insert(name);
             fired.extend(p.name_ending(index - 2));
+            if let Some(message) = p.remotes.messages.iter().find(|message| p.index_of(message.at) == Some(index)) {
+                all.sends.extend(names_at(p, index - 2).into_iter().map(|name| (name, message.clone())));
+            }
         } else if matches!(value, "OnServerEvent" | "OnServerInvoke") && p.code(index - 1) == "." {
             learn_listener(p, index, &mut all);
         } else if value == "OnServer" && p.code(index - 1) == ":" && p.code(index + 1) == "(" {
@@ -752,6 +758,13 @@ fn learn_listener<'a>(p: &Parsed<'a>, index: At, all: &mut Learned<'a>) {
     let field = p.name_ending(index - 2).filter(|field| *field != remote);
     all.heard.extend(last_name(remote).into_iter().chain(field).map(|name| (name, heard.clone())));
     all.heard.push((remote, heard));
+}
+
+/// All names that the remote at `index` has in this script.
+pub fn names_at<'a>(p: &Parsed<'a>, index: At) -> Vec<&'a str> {
+    let remote = remote_at(p, index);
+    let field = p.name_ending(index).filter(|field| Some(*field) != remote);
+    remote.into_iter().chain(remote.and_then(last_name)).chain(field).collect()
 }
 
 /// The remote at the end of a way that is one text: "Buy" in "Shop.Buy".

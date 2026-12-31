@@ -1,6 +1,6 @@
 //! Reads one script: its functions, its names, and simple facts about them.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::sync::Arc;
 
 use super::checks::Checked;
@@ -213,6 +213,8 @@ pub struct Parsed<'a> {
     pub top_locals: Names<'a, ()>,
     /// Names of tables that values are put into.
     pub fills: Names<'a, ()>,
+    /// The variables that are parameters, once somebody asks.
+    params: OnceCell<Set<u32>>,
     pub assigned: Names<'a, Range>,
     /// "local move = Moves[name]" and "routes = { Buy = Shop.buy }": which table a function comes out of.
     pub picked_from: Names<'a, Name<'a>>,
@@ -793,6 +795,7 @@ impl<'a> Parsed<'a> {
             loop_table: Names::default(),
             top_locals: Names::default(),
             fills: Names::default(),
+            params: OnceCell::new(),
             assigned: Names::default(),
             picked_from: Names::default(),
             refs: Names::default(),
@@ -1402,7 +1405,11 @@ impl<'a> Parsed<'a> {
     }
 
     pub fn is_param(&self, name: Name) -> bool {
-        self.functions.iter().any(|func| func.has_param(name).is_some())
+        if name.variable == 0 {
+            return self.functions.iter().any(|func| func.has_param(name).is_some());
+        }
+        let params = || self.functions.iter().flat_map(|func| &func.names).map(|name| name.variable).collect();
+        self.params.get_or_init(params).contains(&name.variable)
     }
 
     fn find_require(&mut self, index: At, file: &mut File<'a>) {

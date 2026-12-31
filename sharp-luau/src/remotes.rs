@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::ast::{Ast, BinOp, Call, Expr, ExprKind, LocalId, Stat, StatKind};
 use crate::flow::Flow;
+use crate::messages::{messages, Message};
 use crate::ways::{self, Base, Ways};
 
 /// Values of values further than this aren't followed.
@@ -35,6 +36,8 @@ pub struct Remotes {
     /// be a remote that nobody else knows.
     pub heard: Vec<(u32, Vec<Reach>)>,
     pub sent: Vec<Sent>,
+    /// Every message to the server, and who wrote what is in it.
+    pub messages: Vec<Arc<Message>>,
 }
 
 /// What a variable gets.
@@ -59,7 +62,7 @@ struct Script<'t> {
 impl Remotes {
     pub fn new<'t>(ast: &'t Ast, flow: &Flow, value: &dyn Fn(LocalId) -> Option<&'t Expr>) -> Self {
         let ways = Ways { value, name: &|expr| ways::name(expr, flow) };
-        let mut all = Self::default();
+        let mut all = Self { messages: messages(ast), ..Self::default() };
         let mut listeners = Vec::new();
         ast.main.body.each_expr(&mut |expr| match &expr.kind {
             ExprKind::Field(object, name, span) if matches!(&**name, "OnServerEvent" | "OnServerInvoke") => {

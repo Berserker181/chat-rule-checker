@@ -77,8 +77,8 @@ impl Hash for How<'_> {
 
 impl Hash for End<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let Self { harm, param, need, line: _, keyed, through, maybe, fields, proven, to } = self;
-        (harm, param, need, keyed, through, maybe, fields, proven, to).hash(state);
+        let Self { harm, param, need, line: _, keyed, through, maybe, says, fields, proven, to } = self;
+        (harm, param, need, keyed, through, maybe, says, fields, proven, to).hash(state);
     }
 }
 
@@ -176,12 +176,12 @@ pub fn head(file: &File) -> u64 {
         whole: _,
         hears_players: _, // Only the script itself uses it, and where it runs.
         limited,
-        side: _,
+        side,
         is_started: _,
         has_unseen: _,
         is_in_place: _,
     } = file;
-    print(&(module, requires, reduces, watches, limited))
+    print(&(module, requires, reduces, watches, limited, side))
 }
 
 /// Without the lines, and without a function that is only a position. `function` makes a number for it.

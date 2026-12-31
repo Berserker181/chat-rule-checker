@@ -33,6 +33,7 @@ pub mod lint;
 pub mod lookups;
 pub mod loops;
 pub mod measure;
+pub mod messages;
 mod needs;
 pub mod notes;
 mod number;

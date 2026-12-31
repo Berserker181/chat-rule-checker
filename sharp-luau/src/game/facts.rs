@@ -276,6 +276,8 @@ pub struct End<'a> {
     pub through: Calls<'a>,
     /// Only a problem if the value is certainly text.
     pub maybe: bool,
+    /// The variables that hold it here are called a text.
+    pub says: bool,
     pub proven: Option<Proven<'a>>,
     /// The parts of a table that end up here: action.name is "name", and "*" means all of it.
     pub fields: Vec<&'a str>,

@@ -121,6 +121,27 @@ fn a_problem_through_three_scripts_comes_and_goes_with_the_last_one() {
     assert_eq!(rules(&game.compare("without it again")), [(3, "unfiltered-text")]);
 }
 
+/// What the client sends says whether the server shows a text that somebody typed.
+#[test]
+fn a_problem_of_the_server_comes_and_goes_with_what_the_client_sends() {
+    let server = "game.ReplicatedStorage.Say.OnServerEvent:Connect(function(player, words)\n\tworkspace.Sign.Label.Text = words\nend)";
+    let client = |sent: &str| format!("game.ReplicatedStorage.Say:FireServer({sent})");
+    let mut game = Followed::new(&[("Server", server), ("Client", &client("script.Parent.Box.Text"))]);
+    let texts = |answer: &Answer| rules(answer).iter().filter(|(_, rule)| *rule == "unfiltered-text").count();
+    assert_eq!(texts(&game.compare("a box")), 1);
+    game.items[1].source = client("script.Parent.Name").into();
+    assert_eq!(texts(&game.compare("the name of a thing")), 0);
+    game.items[1].source = client("script.Parent.Box.Text").into();
+    assert_eq!(texts(&game.compare("the box again")), 1);
+    // Nobody sends anything, but another script hands the remote on.
+    game.items[1].source = "require(game.Send)(game.ReplicatedStorage.Say)".into();
+    game.compare("a function sends it");
+    game.items.push(item(3, "Other", "game.ReplicatedStorage.Buy:FireServer(1)"));
+    game.compare("another remote");
+    game.items.remove(1);
+    assert_eq!(texts(&game.compare("no script with this remote")), 1);
+}
+
 #[test]
 fn nothing_is_done_when_nothing_changed() {
     let mut game = signs();

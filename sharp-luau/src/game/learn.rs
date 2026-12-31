@@ -11,6 +11,7 @@ use super::follow::World;
 use super::parse::{is_store_call, Parsed, Range};
 use super::timings::{self, Part};
 use super::trace::{each_param, trace, Harmed};
+use super::typed::calls_it_text;
 use super::util::{self, is_player_name, Set};
 use super::whole::Ask;
 use super::work;
@@ -63,6 +64,7 @@ fn record_flow<'a>(
                 keyed: false,
                 through: known.through.clone(),
                 maybe: sink.maybe,
+                says: known.names.iter().any(|name| calls_it_text(name.text)),
                 fields: known.fields.clone(),
                 proven: known.proven.clone(),
                 to: sink.to,
@@ -89,6 +91,7 @@ fn record_flow<'a>(
                 keyed: sink.keyed,
                 through: known.through.clone(),
                 maybe: false,
+                says: false,
                 fields: known.fields.clone(),
                 proven: None,
                 to: None,
@@ -118,6 +121,7 @@ fn record_flow<'a>(
                     keyed: false,
                     through: picked.through.clone(),
                     maybe: false,
+                    says: false,
                     fields: Vec::new(),
                     proven: None,
                     to: None,

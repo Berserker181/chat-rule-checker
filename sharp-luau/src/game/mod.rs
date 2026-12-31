@@ -32,6 +32,7 @@ pub mod side;
 pub mod timings;
 mod token;
 mod trace;
+mod typed;
 mod util;
 mod weigh;
 mod whole;

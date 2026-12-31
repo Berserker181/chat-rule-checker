@@ -9,7 +9,8 @@ use super::rules;
 use super::side::Side;
 use super::timings::{self, Part};
 use super::token::Kind;
-use super::trace::{is_ours, own, sort_of, trace, Harmed};
+use super::trace::{names_text, own, sort_of, trace, Harmed};
+use super::typed::{without, Rows};
 use super::util::{self, add, has_any, is_player_name, Map, Set};
 use super::whole::Ask;
 use crate::loops::Act;
@@ -118,6 +119,8 @@ pub struct Checking<'t, 'a> {
     /// What a call of each function does, for those that a loop asked about.
     pub(super) acts: RefCell<Map<usize, Option<Act>>>,
     handled: Set<usize>,
+    /// What each handler gets: see [`super::typed`]. Those of other scripts go by the place that names them.
+    pub(super) rows: Map<(bool, At), Option<Rows>>,
     problems: Vec<Problem>,
 }
 
@@ -159,6 +162,7 @@ impl<'w, 'a> Checking<'w, 'a> {
             acts: RefCell::default(),
             seen: Set::default(),
             handled: Set::default(),
+            rows: Map::default(),
             problems: Vec::new(),
         }
     }
@@ -269,7 +273,11 @@ impl<'a> Checking<'_, 'a> {
     fn check_elsewhere(&mut self, index: At, call: &Call<'a>) {
         for argument in 2..=8 {
             for harm in HARMS {
-                let way = self.world().reaches(call, argument, harm, OWN, &mut Seen::default());
+                let way = if harm == Harm::Text {
+                    self.text_elsewhere(index, call, argument)
+                } else {
+                    self.world().reaches(call, argument, harm, OWN, &mut Seen::default())
+                };
                 let Some((need, trail)) = way else { continue };
                 if harm == Harm::Amount {
                     self.report_amount(index, need, Some(trail));
@@ -298,19 +306,37 @@ impl<'a> Checking<'_, 'a> {
         let found = trace(p, self.file, number, trust.skip, self.game, false);
         // Where text is shown: the place, what is known about it, and the way there.
         let mut shows = Vec::new();
+        let mut is_ours = false;
         for sink in &found.shows {
             if sink.known.params != 0 && sink.known.given != Text::No && !sink.maybe {
-                shows.push((sink.index, &sink.known, sink.known.leak.into_iter().collect()));
+                if self.is_typed(number, trust.skip, &sink.known, &sink.known.fields, sink.index, false) {
+                    shows.push((sink.index, &sink.known, sink.known.leak.into_iter().collect()));
+                } else {
+                    is_ours = true;
+                }
             }
         }
         for pass in found.passes.iter().filter(|pass| pass.known.params != 0) {
             let known = &pass.known;
             if known.given != Text::No {
-                let seen = Seen::new(known.given == Text::Yes, known.cleaned.clone());
-                let mut seen = seen.with_theirs(&pass.whose);
-                let way = self.world().reaches(&pass.call, pass.argument, Harm::Text, OWN, &mut seen);
-                if let Some((_, trail)) = way {
-                    shows.push((pass.index, known, trail));
+                let is_whole = known.fields.contains(&"*");
+                let mut cleaned = known.cleaned.clone();
+                loop {
+                    let seen = Seen::new(known.given == Text::Yes, cleaned.clone());
+                    let mut seen = seen.with_theirs(&pass.whose);
+                    let way = self.world().reaches(&pass.call, pass.argument, Harm::Text, OWN, &mut seen);
+                    let Some((_, trail)) = way else { break };
+                    let is_part = is_whole && !seen.fields.is_empty() && !seen.fields.contains(&"*");
+                    let fields = if is_part { &seen.fields } else { &known.fields };
+                    if self.is_typed(number, trust.skip, known, fields, pass.index, seen.says) {
+                        shows.push((pass.index, known, trail));
+                        break;
+                    }
+                    is_ours = true;
+                    // That part is the game's own, but another one can still be somebody's.
+                    if !is_part || !without(&mut cleaned, &seen.fields) {
+                        break;
+                    }
                 }
             }
             if known.counts && !only_text {
@@ -338,7 +364,14 @@ impl<'a> Checking<'_, 'a> {
                 let place = stored(&store.place.key, harm, store.checks.clone());
                 let way = self.store_reaches(&place, harm);
                 match way {
-                    Some((_, trail)) if is_text => shows.push((store.index, &store.known, trail)),
+                    Some((_, trail)) if is_text => {
+                        let (known, says) = (&store.known, names_text(&store.place.key));
+                        if self.is_typed(number, trust.skip, known, &known.fields, store.index, says) {
+                            shows.push((store.index, known, trail));
+                        } else {
+                            is_ours = true;
+                        }
+                    }
                     Some((need, trail)) => self.report_amount(store.index, need, Some(trail)),
                     None => {}
                 }
@@ -401,7 +434,10 @@ impl<'a> Checking<'_, 'a> {
             return;
         }
         if shows.is_empty() {
-            self.check_limit(number, trust);
+            // Nobody types what isn't filtered here.
+            if !is_ours {
+                self.check_limit(number, trust);
+            }
             return;
         }
         // Only fix the simple case: one parameter that holds the text itself.
@@ -481,6 +517,9 @@ impl<'a> Checking<'_, 'a> {
                         "self" => 2,
                         first => At::from(is_player_name(first) || gets_ours(self)),
                     };
+                    if looped.is_none() {
+                        self.note_rows_of_table((number, trust.skip), index, (other, skip));
+                    }
                     let world = self.world();
                     let limited = trust.limited || world.has(own(number), facts::LIMITS);
                     let is_admin = trust.is_admin || world.proves(own(number), Harm::Kick);
@@ -513,7 +552,9 @@ impl<'a> Checking<'_, 'a> {
             }
         });
         let is_ours = |first: Option<Range>| {
-            first.is_some_and(|first| first.first == first.last && is_ours(p, func, skip, first.first, false))
+            first.is_some_and(|first| {
+                first.first == first.last && super::trace::is_ours(p, func, skip, first.first, false)
+            })
         };
         given.next().is_some_and(is_ours) && given.all(is_ours)
     }
@@ -615,8 +656,13 @@ impl<'a> Checking<'_, 'a> {
 
     /// Finds the functions given to an event or callback, such as OnServerEvent:Connect(f).
     pub fn handlers_of(&self, event: &str) -> Vec<Handler> {
+        self.events_of(event).into_iter().flat_map(|(_, handlers)| handlers).collect()
+    }
+
+    /// The same, each time with the place where the event is taken from its object.
+    fn events_of(&self, event: &str) -> Vec<(Option<At>, Vec<Handler>)> {
         let (p, mut all) = (self.p, Vec::new());
-        let mut aliases: Set<&str> = Set::default();
+        let mut aliases: Map<&str, Option<At>> = Map::default();
         for index in 1..=if p.mentions.contains(event) { p.size() } else { 0 } {
             let is_event = p.code(index) == event && p.code(index - 1) == ".";
             let next = p.code(index + 1);
@@ -624,14 +670,18 @@ impl<'a> Checking<'_, 'a> {
                 // local event = remote.OnServerEvent
                 let first = p.chain_start(index);
                 if p.code(first - 1) == "=" && p.is_name(first - 2) {
-                    aliases.insert(p.code(first - 2));
+                    // One name can stand for the events of two remotes.
+                    aliases.entry(p.code(first - 2)).and_modify(|at| *at = None).or_insert(Some(index));
                 }
-            } else if is_event || p.is_name(index) && aliases.contains(p.code(index)) {
+            } else if is_event || p.is_name(index) && aliases.contains_key(p.code(index)) {
+                let at = if is_event { Some(index) } else { aliases[p.code(index)] };
+                let mut handlers = Vec::new();
                 if next == ":" && p.code(index + 3) == "(" {
-                    self.handlers_at(index + 4, &mut all);
+                    self.handlers_at(index + 4, &mut handlers);
                 } else if is_event && next == "=" {
-                    self.handlers_at(index + 2, &mut all);
+                    self.handlers_at(index + 2, &mut handlers);
                 }
+                all.push((at, handlers));
             }
         }
         all
@@ -660,9 +710,11 @@ impl<'a> Checking<'_, 'a> {
             Side::Server => false,
             Side::Unknown => p.mentions.contains("LocalPlayer"),
         };
-        for event in ["OnServerEvent", "OnServerInvoke"] {
-            if self.file.side != Side::Client {
-                let handlers = self.handlers_of(event);
+        if self.file.side != Side::Client {
+            let events = ["OnServerEvent", "OnServerInvoke"].into_iter().flat_map(|event| self.events_of(event));
+            let events: Vec<_> = events.collect();
+            events.iter().for_each(|(event, handlers)| self.note_rows(*event, handlers));
+            for (_, handlers) in events {
                 self.check_all(handlers, NO_TRUST);
             }
         }
