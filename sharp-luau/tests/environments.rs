@@ -106,3 +106,12 @@ fn the_functions_for_text_lists_and_numbers_stay() {
     given("return string.trim(Vargs.Name), table.merge(Vargs, Vargs)", &[]);
     given("return game:HttpGet(Vargs.Url), Instance.new(\"Prt\"), debug.getinfo(1)", &[]);
 }
+
+#[test]
+fn whoever_needs_the_environment_has_nothing_better() {
+    let told =
+        |source: &str| -> Vec<String> { lint::check(source.as_bytes()).into_iter().map(|one| one.message).collect() };
+    // "debug.info" does not give it.
+    assert_eq!(told("print(getfenv().script)"), [""; 0]);
+    assert_eq!(told("print(getfenv().script)\nwait(1)"), ["'wait' is deprecated, use 'task.wait' instead"]);
+}

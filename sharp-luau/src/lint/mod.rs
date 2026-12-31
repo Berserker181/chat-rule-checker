@@ -1371,7 +1371,8 @@ impl<'a> Linter<'a> {
                         "This replaces the built-in '{name}' for the whole script; use another name or 'local'"
                     );
                     self.warn("BuiltinGlobalWrite", global.span, message);
-                } else if let (Some(replacement), false) = (deprecated, self.assigned.contains(name)) {
+                } else if let (Some(replacement), false) = (deprecated, self.assigned.contains(name) || is_opener(name))
+                {
                     self.warn("DeprecatedGlobal", global.span, deprecation(name, replacement));
                 }
             } else if !self.assigned.contains(name)
