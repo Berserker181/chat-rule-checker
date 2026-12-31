@@ -16,3 +16,6 @@ wrong-call	1	0
 broken-script	2	0
 failing-line	12	13
 missing-function	1	0
+== 2026-12-31, version 2af27b2: 21 corrections in other public projects with an open licence
+broken-script	4	0
+failing-line	9	8

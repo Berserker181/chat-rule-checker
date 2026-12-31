@@ -206,3 +206,12 @@ stacking-loop	1	0	1
 unfiltered-text	1	2	1
 unheard-remote	1	1	0
 unprotected-save	7	0	0
+== later, only the general rules (no rule about security) and what "sharp-luau game" checks, version 2af27b2: 70 other games with an open licence, 15 of them with such warnings (19 warnings, one for each rule and game)
+failing-line	5	1	1
+feb-2027	2	0	0
+ignored-load-error	2	0	0
+invoke-client	0	1	0
+may-2027	2	0	0
+missing-function	0	1	0
+no-shutdown-save	3	0	0
+unfiltered-text	0	1	0
