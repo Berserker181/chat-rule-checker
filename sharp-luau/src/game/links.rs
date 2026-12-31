@@ -737,7 +737,23 @@ fn renamed<'a>(p: &Parsed<'a>) -> Vec<(&'a str, &'a str)> {
     all
 }
 
+/// Is this the thing that the script is in? "script.Parent", or a variable with it.
+fn is_around_script(p: &Parsed, at: At) -> bool {
+    let is_it = |at: At| {
+        p.code(at) == "Parent" && p.code(at - 1) == "." && p.code(at - 2) == "script" && !p.is_part(at - 2)
+    };
+    let is_variable = || {
+        let value = p.assigned.get(p.name(at)).filter(|_| is_bare(p, at));
+        value.is_some_and(|value| value.last == value.first + 2 && is_it(value.last))
+    };
+    at > 2 && is_it(at) || is_variable()
+}
+
 fn learn_listener<'a>(p: &Parsed<'a>, index: At, all: &mut Learned<'a>) {
+    // Only the place of the script says what this one is called.
+    if let Some(around) = p.aims.path().rsplit('.').nth(1).filter(|_| is_around_script(p, index - 2)) {
+        all.hears.push(Reach::Named(around.into()));
+    }
     // for name, handler in handlers do folder[name].OnServerEvent:Connect(handler) end
     let open = p.open_of(index - 2).filter(|open| p.is_name(open + 1) && p.end_of(*open) == open + 2);
     if let Some(holder) = open.and_then(|open| p.loop_table.get(p.name(open + 1))) {

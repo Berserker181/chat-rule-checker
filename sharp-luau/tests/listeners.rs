@@ -61,6 +61,30 @@ fn a_name_that_is_worked_out_can_only_be_in_its_folder() {
 }
 
 #[test]
+fn a_script_inside_a_remote_hears_it() {
+    let unheard = |inside: &str| {
+        let script = |path: &'static str, source| Script {
+            name: path.rsplit('.').next(),
+            path: Some(path),
+            source,
+            ..Script::default()
+        };
+        let all = [
+            script("StarterPlayer.StarterPlayerScripts.Client", CLIENT),
+            script("ReplicatedStorage.Shop.Buy.Server", inside),
+        ];
+        let found = check(&all, &[]);
+        found.iter().filter(|one| one.rule.name == "unheard-remote").map(|one| one.place.line).collect::<Vec<_>>()
+    };
+    assert_eq!(unheard("script.Parent.OnServerEvent:Connect(print)"), [4]);
+    assert_eq!(unheard("script.Parent.OnServerEvent:connect(function(player, value)\n\tprint(value)\nend)"), [4]);
+    assert_eq!(unheard("local remote = script.Parent\nremote.OnServerEvent:Connect(print)"), [4]);
+    // This is about the thing around it.
+    assert_eq!(unheard("script.Parent.Parent.OnServerEvent:Connect(print)"), [3, 4]);
+    assert_eq!(unheard("print(script.Parent)"), [3, 4]);
+}
+
+#[test]
 fn a_remote_that_the_script_makes_has_the_name_that_it_gets() {
     let made = "local remote = Instance.new('RemoteEvent')";
     assert_eq!(unheard(CLIENT, &listens(made)), [3, 4]);

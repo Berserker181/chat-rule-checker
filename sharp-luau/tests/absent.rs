@@ -296,7 +296,28 @@ fn what_is_beside_a_package() {
     assert_eq!(told("beside-none", &[project, handle, ("src/init.luau", SHOP), folder[0]]), [""; 0]);
 }
 
-/// Each folder in "shared" is a package of its own, and a tool puts what they need beside them.
+/// Many keep several packages in one repository, and try them in one place. In a game, a tool puts what a package needs
+/// beside its folder "src".
+#[test]
+fn a_package_beside_others() {
+    let list = "[package]\nname = \"a/bank\"\nversion = \"0.1.0\"\n[dependencies]\nTill = \"a/till@1\"\n";
+    let bank = |script: &'static str| {
+        [
+            ("shared/bank/wally.toml", list),
+            ("shared/bank/src/init.luau", script),
+            ("shared/bank/src/Safe.luau", SHOP),
+            ("shared/till/src/Till.luau", SHOP),
+        ]
+    };
+    let hello = "print('hello')";
+    assert_eq!(required("several", hello, &bank("return require(script.Parent.Till).open(1)")), [""; 0]);
+    assert_eq!(required("several-text", hello, &bank("return require('../Till').open(1)")), [""; 0]);
+    // The list doesn't name this one, or the way ends in the package itself.
+    let wrong = |name: &str, script| required(name, hello, &bank(script)).len();
+    assert_eq!(wrong("several-other", "return require(script.Parent.Prices).open(1)"), 1);
+    assert_eq!(wrong("several-inside", "return require(script.Parent.src.Till).open(1)"), 1);
+}
+
 #[test]
 fn a_folder_of_packages_is_filled_by_a_tool() {
     let script = format!("{SHARED}require(Shared.Dev.Sword)");
