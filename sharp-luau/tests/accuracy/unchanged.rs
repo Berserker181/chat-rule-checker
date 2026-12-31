@@ -74,7 +74,7 @@ fn stays_the_same(what: &str, mut change: impl FnMut(&str, &mut Random) -> Optio
 
 /// Puts a line in front of some of the others. Not in scripts with texts or notes of more than one line.
 fn with_lines(source: &str, line: &str, random: &mut Random) -> Option<String> {
-    if source.contains("[[") || source.contains("[=") {
+    if ["[[", "[=", "\\z\n", "\\\n"].iter().any(|text| source.contains(text)) {
         return None;
     }
     let mut new = String::new();

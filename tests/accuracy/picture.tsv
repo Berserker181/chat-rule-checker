@@ -5,6 +5,8 @@ regressions/both-joints	feb-2027	StarterPlayer.StarterCharacterScripts.Arms:21	h
 regressions/both-joints	feb-2027	ReplicatedStorage.Rig:16	if arm.driver:IsA("Motor6D") then
 regressions/both-joints	feb-2027	ReplicatedStorage.Aim:13	if joint and joint:IsA("Motor6D") then
 regressions/both-joints	feb-2027	ReplicatedStorage.Body:11	if not neck:IsA("Motor6D") then
+regressions/both-joints	feb-2027	StarterPlayer.StarterPlayerScripts.Lean:7	local turn = if waist and waist:IsA("Motor6D") then waist.C0 else nil
+regressions/both-joints	feb-2027	StarterPlayer.StarterPlayerScripts.Lean:9	local move = if first and first:IsA("Motor6D") then first.C0 else nil
 regressions/checks-on-every-path	client-amount	ServerScriptService.OnePath:7	player.leaderstats.Coins.Value += amount
 regressions/checks-on-every-path	client-amount	ServerScriptService.OtherBranch:9	player.leaderstats.Coins.Value += amount
 regressions/checks-on-every-path	client-amount	ServerScriptService.TooLate:2	player.leaderstats.Coins.Value += amount

@@ -118,3 +118,16 @@ return function(character, object)
 	joint.Part1 = object
 	return joint
 end
+--@@ StarterPlayer.StarterPlayerScripts.Lean (LocalScript)
+local character = game:GetService("Players").LocalPlayer.Character
+local root = character and character:FindFirstChild("HumanoidRootPart")
+local options = require(script.Options)
+local joint = if options.lean and root then root:FindFirstChild("RootJoint") else nil
+local start = if joint and joint:IsA("Motor6D") then joint.C0 else nil --! feb-2027: fine | only the old avatars have a RootJoint
+local waist = if options.lean then character:FindFirstChild("Waist", true) else nil
+local turn = if waist and waist:IsA("Motor6D") then waist.C0 else nil --! feb-2027: confirmed | the waist is a joint of the new ones
+local first = if options.old then root:FindFirstChild("RootJoint") else character:FindFirstChild("Root", true)
+local move = if first and first:IsA("Motor6D") then first.C0 else nil --! feb-2027: confirmed | it can be either of the two
+print(start, turn, move)
+--@@ StarterPlayer.StarterPlayerScripts.Lean.Options (ModuleScript)
+return { lean = true, old = false }

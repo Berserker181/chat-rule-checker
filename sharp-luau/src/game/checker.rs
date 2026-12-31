@@ -1017,8 +1017,11 @@ impl<'a> Checking<'_, 'a> {
         let asks = |open: At| {
             matches!(p.code(open - 1), "FindFirstChild" | "WaitForChild") && p.text(open + 1).is_some_and(is_r6_joint)
         };
-        p.open_of(found.last).is_some_and(asks)
-            && !(found.first..=found.last).any(|index| p.code(index) == "or")
+        // local joint = if root then root:FindFirstChild("RootJoint") else nil
+        let is_or_nil = p.code(found.first) == "if" && p.code(found.last - 1) == "else" && p.code(found.last) == "nil";
+        let last = if is_or_nil { found.last - 2 } else { found.last };
+        p.open_of(last).is_some_and(asks)
+            && !(found.first..last).any(|index| matches!(p.code(index), "or" | "else" | "elseif"))
             && (1..=p.size()).filter(|index| p.name(*index) == name && p.code(index + 1) == "=").count() == 1
     }
 
