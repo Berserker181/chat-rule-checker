@@ -652,7 +652,8 @@ impl Linter<'_> {
 
     /// Roblox still knows some old names that start with a small letter, and doesn't list them all.
     fn is_old_name(&self, name: &str) -> bool {
-        self.api.types.values().any(|ty| ty.members.keys().any(|member| member.eq_ignore_ascii_case(name)))
+        let is_old = |member: &str| member != name && member.eq_ignore_ascii_case(name);
+        self.api.types.values().any(|ty| ty.members.keys().any(|member| is_old(member)))
     }
 
     /// Checks the name that "GetPropertyChangedSignal" gets.

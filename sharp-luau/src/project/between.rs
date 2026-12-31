@@ -35,18 +35,19 @@ pub fn between(folder: &Path, mode: Mode) -> Vec<Between> {
     // Without a script in it, there is nothing between them.
     let Ok(mut tree) = read_folder(folder) else { return Vec::new() };
     let mut left: Vec<&mut Thing> = tree.things.iter_mut().collect();
-    let (mut is_game, mut size) = (false, 0);
+    let (mut is_game, mut is_linked, mut size) = (false, false, 0);
     while let Some(thing) = left.pop() {
         // What a module without a text gives is unknown.
         thing.source.take_if(|source| source.len() > LARGE);
         if let Some(source) = &thing.source {
             is_game |= is_of_roblox(source);
+            is_linked |= loads_another(source);
             size += source.len();
         }
         left.extend(&mut thing.children);
     }
-    // Other programs load their scripts in other ways.
-    if !is_game || size > MOST {
+    // Other programs load their scripts in other ways. And where no script loads another, there is nothing between them.
+    if !is_game || !is_linked || size > MOST {
         return Vec::new();
     }
     let checked = check(tree, &Wishes { mode, ..Wishes::default() });
@@ -58,6 +59,15 @@ fn is_of_roblox(source: &str) -> bool {
     let is_word =
         |at: usize| !source[..at].ends_with(|before: char| before.is_alphanumeric() || "_.:".contains(before));
     ["script.", "script:", "game:GetService"].iter().any(|word| source.match_indices(word).any(|(at, _)| is_word(at)))
+}
+
+/// Whether a script loads a module by its place, not by the number of an asset.
+fn loads_another(source: &str) -> bool {
+    source.match_indices("require").any(|(at, word)| {
+        let after = source[at + word.len()..].trim_start();
+        let named = after.strip_prefix('(').unwrap_or(after).trim_start();
+        named.starts_with(|first: char| first.is_alphabetic() || "_\"'".contains(first))
+    })
 }
 
 fn as_one(finding: &Finding) -> Option<Between> {

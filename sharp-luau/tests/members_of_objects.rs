@@ -37,6 +37,17 @@ fn a_misspelled_event() {
 }
 
 #[test]
+fn an_event_of_another_class() {
+    is_wrong(
+        "local storage = game:GetService(\"ReplicatedStorage\")\nstorage.Heartbeat:Connect(print)",
+        2,
+        "ReplicatedStorage has no 'Heartbeat', and a child has no function 'Connect'",
+    );
+    // An old name of an event, which still works, on an object that the script names otherwise.
+    is_right("local storage = game:GetService(\"ReplicatedStorage\")\nstorage.onServerEvent:Connect(print)");
+}
+
+#[test]
 fn a_module_that_nobody_loaded() {
     is_wrong(
         "local storage = game:GetService(\"ReplicatedStorage\")\nstorage.Shop:OpenWindow()",
