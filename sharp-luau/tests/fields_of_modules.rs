@@ -136,3 +136,102 @@ fn somebody_can_put_it_into_the_object() {
     let main = "local Zone = require(script.Parent.Zone)\nlocal zone = Zone.new(3)\nrequire(script.Parent.Paint)(zone)\nprint(zone.color.r)";
     assert_eq!(stops(&[("Zone", ZONE), ("Paint", painter), ("Main", main)]), []);
 }
+
+const SIGNAL: &str = "local Signal = {}\nSignal.__index = Signal\nfunction Signal.new()\n\treturn setmetatable({ all = {} }, Signal)\nend\nfunction Signal:Connect(call)\n\ttable.insert(self.all, call)\nend\nreturn Signal";
+
+fn with_signal(source: &str) -> Vec<u32> {
+    stops(&[("Signal", SIGNAL), ("Main", &format!("local Signal = require(script.Parent.Signal)\n{source}"))])
+}
+
+#[test]
+fn the_things_in_a_table_are_all_made_alike() {
+    let hooks = "local hooks = {}\nlocal function add(id)\n\thooks[id] = Signal.new()\nend\n";
+    let one = |last: &str| {
+        format!("{hooks}local function close(id)\n\tlocal hook = hooks[id]\n\tif hook then\n\t\t{last}\n\tend\nend\nadd(1)\nclose(1)")
+    };
+    assert_eq!(with_signal(&one("hook:DisconnectAll()")), [9]);
+    assert_eq!(with_signal(&one("hook:Connect(print)")), []);
+    let each = |head: &str| format!("{hooks}add(1)\n{head} do\n\thook:DisconnectAll()\nend");
+    for head in ["for _, hook in hooks", "for id, hook in pairs(hooks)", "for _, hook in next, hooks"] {
+        assert_eq!(with_signal(&each(head)), [8], "{head}");
+    }
+    let field = "local Door = {}\nDoor.__index = Door\nfunction Door.new()\n\tlocal self = setmetatable({}, Door)\n\tself.hooks = {}\n\treturn self\nend\nfunction Door:add(id)\n\tself.hooks[id] = Signal.new()\nend\nfunction Door:close(id)\n\tself.hooks[id]:DisconnectAll()\nend\nreturn Door";
+    assert_eq!(with_signal(field), [13]);
+}
+
+#[test]
+fn a_table_that_can_hold_something_else() {
+    let main = |fills: &str| {
+        with_signal(&format!("local hooks = {{}}\nscript.Parent.Touched:Connect(function(part) hooks[part] = Signal.new() end)\n{fills}\nfor _, hook in hooks do\n\thook:Fire()\nend"))
+    };
+    // Roblox has a "Fire" too, so the name alone says nothing.
+    assert_eq!(main(""), [6]);
+    assert_eq!(main("hooks[2] = script.Parent.Hook"), []);
+    assert_eq!(main("table.insert(hooks, game.Players)"), []);
+    // Somebody else has the table too.
+    assert_eq!(main("shared.hooks = hooks"), []);
+    assert_eq!(main("script.Parent.Fill:Invoke(hooks)"), []);
+    assert_eq!(main("setmetatable(hooks, { __newindex = print })"), []);
+    // What comes back isn't what "new" makes.
+    let chain = "local hooks = {}\nscript.Parent.Touched:Connect(function(part) hooks[part] = Signal.new():Connect(print) end)\nfor _, hook in hooks do\n\thook:Fire()\nend";
+    assert_eq!(with_signal(chain), []);
+}
+
+#[test]
+fn an_object_that_becomes_one_of_another_class() {
+    let main = |makes: &str| {
+        with_signal(&format!("local Late = setmetatable({{}}, Signal)\nLate.__index = Late\nfunction Late.new()\n\tlocal self = {makes}\n\tself:DisconnectAll()\n\treturn self\nend\nfunction Late:DisconnectAll()\nend\nLate.new()"))
+    };
+    assert_eq!(main("setmetatable(Signal.new(), Late)"), []);
+}
+
+#[test]
+fn a_function_that_an_object_gets_when_it_is_made() {
+    let signal = SIGNAL.replace(
+        "\treturn setmetatable({ all = {} }, Signal)",
+        "\tlocal self = setmetatable({ all = {} }, Signal)\n\tfunction self:DisconnectAll() end\n\treturn self",
+    );
+    let main = "local Signal = require(script.Parent.Signal)\nlocal signal = Signal.new()\nsignal:DisconnectAll()\nsignal:DisconnectAny()";
+    assert_eq!(stops(&[("Signal", &signal), ("Main", main)]), [4]);
+}
+
+#[test]
+fn what_is_in_the_table_or_made_if_it_is_not() {
+    let main = |gets: &str, last: &str| {
+        with_signal(&format!("local hooks = {{}}\nlocal function wait(id)\n\t{gets}\n\t{last}\nend\nwait(1)\nscript.Parent.Touched:Connect(function(part)\n\tlocal hook = hooks[part]\n\tif hook then hook:DisconnectAll() end\nend)"))
+    };
+    let twice = "local hook = hooks[id] if not hook then hook = Signal.new() hooks[id] = hook end";
+    let once = "local hook = hooks[id] or Signal.new() hooks[id] = hook";
+    for gets in [twice, once] {
+        assert_eq!(main(gets, "hook:Connect(print)"), [10], "{gets}");
+        assert_eq!(main(gets, "hook:Fire()"), [5, 10], "{gets}");
+    }
+    let other = "local hook = hooks[id] if not hook then hook = script.Parent.Hook:Clone() hooks[id] = hook end";
+    assert_eq!(main(other, "hook:Fire()"), []);
+}
+
+#[test]
+fn another_script_that_gives_more_functions_to_what_it_gets() {
+    let main = "local Signal = require(script.Parent.Signal)\nlocal kept = { signal = Signal.new() }\nrequire(script.Parent.Fill)(kept.signal)\nkept.signal:DisconnectAll()";
+    let fill = |body: &str| format!("return function(signal)\n\t{body}\nend");
+    let with = |body: &str| stops(&[("Signal", SIGNAL), ("Fill", &fill(body)), ("Main", main)]);
+    assert_eq!(with("print(signal)"), [4]);
+    assert_eq!(with("function signal:DisconnectAll() end"), []);
+}
+
+#[test]
+fn a_module_with_a_second_class() {
+    let signal = SIGNAL.replace(
+        "function Signal.new()",
+        "local Link = {}\nLink.__index = Link\nlocal function link(signal)\n\treturn setmetatable({ signal = signal }, Link)\nend\nfunction Link:Cut() end\nfunction Signal.new()",
+    );
+    let main = |call: &str| {
+        let source = format!("local Signal = require(script.Parent.Signal)\nlocal signal = Signal.new()\n{call}");
+        stops(&[("Signal", &signal), ("Main", &source)])
+    };
+    assert_eq!(main("signal:DisconnectAll()"), [3]);
+    assert_eq!(main("signal:Connect(print)"), []);
+    let other = signal.replace("return setmetatable({ all = {} }, Signal)", "return setmetatable({ all = {} }, Link)");
+    let source = "local Signal = require(script.Parent.Signal)\nlocal signal = Signal.new()\nsignal:Cut()";
+    assert_eq!(stops(&[("Signal", &other), ("Main", source)]), []);
+}

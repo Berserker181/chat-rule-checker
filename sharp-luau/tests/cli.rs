@@ -86,6 +86,8 @@ fn check_connects_the_scripts_of_a_folder_without_a_project() {
     ];
     let folder = Folder::new("between", &files);
     let (status, out, err) = folder.run(&["check", "--errors", "src"]);
+    // Windows writes the paths inside of a folder with "\\".
+    let out = out.replace('\\', "/");
     assert_eq!(status, 1, "{out}{err}");
     let line = "src/user.server.luau:3:2: error: Shop has no function called \"opne\"";
     assert!(out.contains(line) && out.contains("Did you mean \"open\"?"), "{out}");

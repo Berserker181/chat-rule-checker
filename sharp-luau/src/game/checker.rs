@@ -39,10 +39,12 @@ pub struct Problem {
     pub edits: Vec<Edit>,
     /// The way the problem travels, when it goes through more than one place.
     pub trail: Vec<Step>,
+    /// Who knows the value itself has better words for it.
+    pub yields: bool,
 }
 impl Problem {
     pub fn new(rule: &'static str, line: u32) -> Self {
-        Self { rule, line, why: None, todo: None, edits: Vec::new(), trail: Vec::new() }
+        Self { rule, line, why: None, todo: None, edits: Vec::new(), trail: Vec::new(), yields: false }
     }
 }
 
@@ -121,7 +123,7 @@ pub struct Checking<'t, 'a> {
     handled: Set<usize>,
     /// What each handler gets: see [`super::typed`]. Those of other scripts go by the place that names them.
     pub(super) rows: Map<(bool, At), Option<Rows>>,
-    problems: Vec<Problem>,
+    pub(super) problems: Vec<Problem>,
 }
 
 /// Checks one script. `file` must be fresh: nothing may have been recorded in it yet.

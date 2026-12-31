@@ -27,7 +27,9 @@ impl<'a> Around<'a> for Linter<'a> {
         self.flow
     }
     fn callee(&self, call: &Call) -> Option<(&'a Function, usize)> {
-        let Some((name, at)) = &call.method else { return Some((self.function_of(&call.func)?, 0)) };
+        let Some((name, at)) = &call.method else {
+            return Some((self.function_of(&call.func)?, 0));
+        };
         // "door:open()" after "local door = Door.new()"
         if let Some(What::Function(id)) = self.flow.method_at(*at).map(|value| &value.what) {
             return Some((self.numbered.get(*id as usize).copied().flatten()?, 1));
@@ -39,6 +41,9 @@ impl<'a> Around<'a> for Linter<'a> {
     }
     fn is_signal(&self, expr: &Expr) -> bool {
         matches!(self.infer(expr), Type::Object("RBXScriptSignal", _))
+    }
+    fn kinds(&self, expr: &Expr) -> Kinds {
+        self.kinds_of(expr)
     }
 }
 
@@ -65,6 +70,8 @@ struct Later<'a> {
     by: String,
     /// Nobody knows what has the event, only that Roblox has one with this name.
     is_guess: bool,
+    /// "pcall" catches the error. People also do that to see that something fails, but then they don't forget the object.
+    is_caught: bool,
 }
 
 /// Functions of Luau that give exactly one value.
@@ -155,6 +162,15 @@ impl<'a> Linter<'a> {
     /// The function of this script that a value certainly is: "open", "Door.open", and "self.open" in a function of
     /// "Door".
     fn function_of(&self, value: &Expr) -> Option<&'a Function> {
+        // "door.open" after "local door = Door.new()"
+        let by_flow = || match self.flow.value(value).filter(|value| value.is(FUNCTION))?.what {
+            What::Function(id) => self.numbered.get(id as usize).copied().flatten(),
+            _ => None,
+        };
+        self.named_function(value).or_else(by_flow)
+    }
+
+    fn named_function(&self, value: &Expr) -> Option<&'a Function> {
         match &value.ungrouped().kind {
             ExprKind::Local(id) => self.local_functions.get(id).copied(),
             ExprKind::Field(object, name, _) => match object.kind {
@@ -223,7 +239,7 @@ impl<'a> Linter<'a> {
             (gets.collect(), args.last().is_some_and(Expr::is_multi))
         };
         let from = |function: &'a Expr, (gets, is_open): (Vec<Got>, bool), by: &str| {
-            Some(Later { function, gets, is_open, by: by.to_owned(), is_guess: false })
+            Some(Later { function, gets, is_open, by: by.to_owned(), is_guess: false, is_caught: false })
         };
         let args = &call.args[..];
         if let Some((method, _)) = &call.method {
@@ -233,7 +249,7 @@ impl<'a> Linter<'a> {
                     let is_guess = known.is_none();
                     let (gets, is_open, name) = known.or_else(|| self.first_given_by(&call.func))?;
                     let by = format!("the event '{name}'");
-                    Some(Later { function, gets, is_open, by, is_guess })
+                    Some(Later { function, gets, is_open, by, is_guess, is_caught: false })
                 }
                 ("BindToRenderStep", [_, _, function]) if self.is_object(&call.func, "RunService") => {
                     from(function, (vec![Got::COUNT], false), "'BindToRenderStep'")
@@ -252,7 +268,7 @@ impl<'a> Linter<'a> {
         }
         // Every call comes here, and putting a path together takes longer than a look at its last name.
         let (ExprKind::Global(name) | ExprKind::Field(_, name, _)) = &call.func.kind else { return None };
-        if !matches!(&**name, "spawn" | "defer" | "delay") {
+        if !matches!(&**name, "spawn" | "defer" | "delay" | "pcall" | "xpcall") {
             return None;
         }
         let path = self.builtin_path(&call.func)?;
@@ -261,6 +277,9 @@ impl<'a> Linter<'a> {
         match (&*path, args) {
             ("task.spawn" | "task.defer", [function, rest @ ..]) => from(function, given(rest), &format!("'{path}'")),
             ("task.delay", [_, function, rest @ ..]) => from(function, given(rest), &format!("'{path}'")),
+            ("pcall", [function, rest @ ..]) | ("xpcall", [function, _, rest @ ..]) => {
+                Some(Later { is_caught: true, ..from(function, given(rest), &format!("'{path}'"))? })
+            }
             ("spawn", [function]) | ("delay", [_, function]) => from(function, times(), &format!("'{path}'")),
             _ => None,
         }
@@ -294,7 +313,7 @@ impl<'a> Linter<'a> {
             _ => "This function".to_owned(),
         };
         let Some(function) = function else {
-            if later.is_guess {
+            if later.is_guess || later.is_caught {
                 return None;
             }
             // One of another module
@@ -312,6 +331,9 @@ impl<'a> Linter<'a> {
             let param = self.name(function.params[at]);
             let line = self.lines.line(need.at.start);
             let is_object = at == 0 && (function.is_method || &*param == "self");
+            if later.is_caught && !is_object {
+                continue;
+            }
             let is_own = |member: &Rc<str>| self.given.contains(member) || self.fields.contains(member);
             // Something that isn't of Roblox can have such an event too, but hardly gives the right object by itself.
             if later.is_guess && !(is_object && need.member.as_ref().is_some_and(is_own)) {
@@ -340,6 +362,34 @@ impl<'a> Linter<'a> {
             }
         }
         None
+    }
+
+    /// "pcall(store.GetAsync, key)": a function of Roblox that gets something else as its object.
+    fn lost_object(&self, later: &Later<'a>) -> Option<(Span, String)> {
+        let ExprKind::Field(object, name, _) = &later.function.ungrouped().kind else { return None };
+        let Type::Object(ty, _) = self.infer(object) else { return None };
+        self.api.member(ty, name).filter(|member| member.kind == MemberKind::Method)?;
+        let got = match later.gets.first() {
+            Some(got) => got,
+            None if later.is_open => return None,
+            None => &Got::NOTHING,
+        };
+        (got.kinds & (OTHER | TABLE) == 0).then(|| {
+            let (by, given, hint) = (&later.by, given_as(got), self.with_object(later.function));
+            (
+                later.function.span,
+                format!("'{name}' needs its object as its first value, but {by} gives it {given}{hint}"),
+            )
+        })
+    }
+
+    /// "self.Jump:Fire()" where "Jump" is a function of the class, and not the event.
+    fn asks_function(&self, call: &Call) -> Option<(Span, String)> {
+        let ((method, _), ExprKind::Field(_, name, _)) = (call.method.as_ref()?, &call.func.kind) else { return None };
+        let function = self.named_function(&call.func)?;
+        let line = self.lines.line(function.span.start);
+        let message = format!("'{name}' is the function from line {line}, so getting '{method}' from it fails");
+        Some((call.func.span, message))
     }
 
     /// How to hand over a method together with its object.
@@ -547,8 +597,9 @@ impl<'a> Linter<'a> {
                 continue;
             }
             if let Some(later) = self.later(call) {
-                problems.extend(self.handed_over(&later, &mut look));
+                problems.extend(self.lost_object(&later).or_else(|| self.handed_over(&later, &mut look)));
             }
+            problems.extend(self.asks_function(call));
             problems.extend(self.too_few_to_format(call));
             let Some((callee, skip)) = self.callee(call) else {
                 self.elsewhere(call, span, &mut problems, &mut needed);
@@ -562,19 +613,29 @@ impl<'a> Linter<'a> {
                 if let Some(arg) = arg {
                     needed.push((arg, need.kinds));
                 }
-                if kinds & need.kinds != 0 {
-                    continue;
-                }
                 let name = match (&call.method, &call.func.kind) {
                     (Some((name, _)), _) | (None, ExprKind::Field(_, name, _)) => name.clone(),
                     (None, ExprKind::Local(id)) => self.name(*id),
                     _ => continue,
                 };
+                if kinds & need.kinds != 0 {
+                    // "self:each(self.open)" where "each" calls it without the object
+                    if let (Some(called), Some(function)) = (&need.called, arg) {
+                        let gets = called.gets.iter().map(|kinds| Got { kinds: *kinds, class: None }).collect();
+                        let (is_open, by) = (called.is_open, format!("'{name}'"));
+                        let later = Later { function, gets, is_open, by, is_guess: false, is_caught: false };
+                        problems.extend(self.handed_over(&later, &mut look));
+                    }
+                    continue;
+                }
                 let param = self.name(callee.params[at + skip]);
                 let line = self.lines.line(need.at.start);
                 let given = arg.map_or("nothing".into(), |_| described(kinds).to_owned());
+                // "door.open()" for "door:open()"
+                let is_dot = at + skip == 0 && (callee.is_method || &*param == "self") && call.method.is_none();
+                let hint = if is_dot { "; write ':' instead of '.'" } else { "" };
                 let message = format!(
-                    "'{name}' needs {} as its '{param}' because of line {line}, but gets {given}",
+                    "'{name}' needs {} as its '{param}' because of line {line}, but gets {given}{hint}",
                     wanted(need.kinds)
                 );
                 problems.push((arg.map_or(call.func.span, |arg| arg.span), message));

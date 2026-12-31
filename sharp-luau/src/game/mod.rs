@@ -479,7 +479,7 @@ fn check_one<'a>(
     let mut problems = checker::check(&parsed, file, Some(game.ask(asker)));
     // Who knows what the thing is has better words for the same mistake.
     let is_known = |line: u32| mistakes.iter().any(|mistake| mistake.rule == "failing-line" && mistake.line == line);
-    problems.retain(|problem| problem.rule != "failing-line" || !is_known(problem.line));
+    problems.retain(|problem| problem.rule != "failing-line" && !problem.yields || !is_known(problem.line));
     // "Player has no method 'Kik'" is certain, and says more than that nothing in the game has one.
     let of_roblox = |line: u32| mistakes.iter().any(|mistake| mistake.is_of_roblox && mistake.line == line);
     problems.retain(|problem| problem.rule != "missing-function" || !of_roblox(problem.line));

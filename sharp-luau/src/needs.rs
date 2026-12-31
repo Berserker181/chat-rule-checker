@@ -158,6 +158,7 @@ pub(crate) fn wanted(kinds: Kinds) -> &'static str {
     match kinds & !NILS {
         COUNTED => "a value that isn't nil",
         FIELDS => "something with members",
+        some if some == TABLE | OTHER => "a table or an object",
         some if some & NUMBER != 0 => "a number",
         TABLE => "a table",
         FUNCTION | CALLED => "a function",
@@ -189,6 +190,15 @@ pub(crate) struct Need {
     pub at: Span,
     /// The first member that it has to have, if the function certainly asks for one: "queue" in "self.queue[1]".
     pub member: Option<Rc<str>>,
+    /// How the function calls it, if it certainly does.
+    pub called: Option<Rc<Called>>,
+}
+
+/// What a function gives to one that it got: "use(item, 1)".
+pub(crate) struct Called {
+    pub gets: Vec<Kinds>,
+    /// Whether more can come after that.
+    pub is_open: bool,
 }
 
 type Needs = Rc<[Option<Need>]>;
@@ -204,6 +214,10 @@ pub(crate) trait Around<'a> {
     fn builtin(&self, func: &Expr) -> Option<String>;
     fn is_signal(&self, _: &Expr) -> bool {
         false
+    }
+    /// All kinds that a value can have.
+    fn kinds(&self, _: &Expr) -> Kinds {
+        ANY
     }
 }
 
@@ -321,7 +335,7 @@ impl<'l, 'a, A: Around<'a>> Look<'l, 'a, A> {
 
     fn call(&mut self, call: &'a Call, func: &'a Function, needs: &mut [Option<Need>]) {
         if let Some((method, _)) = &call.method {
-            self.note(&call.func, FIELDS, func, needs);
+            self.note(&call.func, if is_of_text(method) { FIELDS } else { TABLE | OTHER }, func, needs);
             let is_signal =
                 matches!(&**method, "Connect" | "Once" | "ConnectParallel") && self.script.is_signal(&call.func);
             if let (true, Some(callback)) = (is_signal, call.args.first()) {
@@ -329,6 +343,7 @@ impl<'l, 'a, A: Around<'a>> Look<'l, 'a, A> {
             }
         } else {
             self.note(&call.func, FUNCTION | TABLE | OTHER, func, needs);
+            self.note_call(call, func, needs);
         }
         if let Some(path) = self.script.builtin(&call.func).filter(|_| call.method.is_none()) {
             for (at, arg) in call.args.iter().enumerate() {
@@ -370,20 +385,60 @@ impl<'l, 'a, A: Around<'a>> Look<'l, 'a, A> {
         if kinds == ANY {
             return;
         }
-        let ExprKind::Local(id) = expr.ungrouped().kind else { return };
-        let Some(at) = func.params.iter().position(|param| *param == id) else { return };
-        // Whoever gives it another value first has a reason for that.
-        let is_first = |place: &crate::ast::Use| place.function != func.id || place.span.start < expr.span.start;
-        if self.script.ast().locals[id].writes.iter().any(is_first)
-            || !self.script.flow().paths.is_reached(expr.span.start)
-        {
+        // "self.queue[1]": a text has only the functions of "string".
+        if let ExprKind::Field(object, name, _) = &expr.ungrouped().kind {
+            if kinds & NILS == 0 && !is_of_text(name) {
+                self.note(object, TABLE | OTHER, func, needs);
+            }
             return;
         }
-        let need = needs[at].get_or_insert(Need { kinds, at: expr.span, member: None });
+        let Some(at) = self.param(expr, func) else { return };
+        let need = needs[at].get_or_insert(Need { kinds, at: expr.span, member: None, called: None });
         if need.kinds & kinds != 0 {
             need.kinds &= kinds;
         }
     }
+
+    /// What a parameter gets when the function calls it.
+    fn note_call(&self, call: &Call, func: &Function, needs: &mut [Option<Need>]) {
+        let need = self.param(&call.func, func).and_then(|at| needs[at].as_mut());
+        if let Some(need) = need.filter(|need| need.called.is_none()) {
+            let is_open = call.args.last().is_some_and(Expr::is_multi);
+            // The last one can give nothing at all.
+            let sure = call.args.len() - usize::from(is_open);
+            let gets = call.args[..sure].iter().map(|arg| self.script.kinds(arg)).collect();
+            need.called = Some(Rc::new(Called { gets, is_open }));
+        }
+    }
+
+    /// Which parameter this is, if it still has the value that the function got.
+    fn param(&self, expr: &Expr, func: &Function) -> Option<usize> {
+        let ExprKind::Local(id) = expr.ungrouped().kind else { return None };
+        let at = func.params.iter().position(|param| *param == id)?;
+        // Whoever gives it another value first has a reason for that.
+        let is_first = |place: &crate::ast::Use| place.function != func.id || place.span.start < expr.span.start;
+        let is_changed = self.script.ast().locals[id].writes.iter().any(is_first);
+        (!is_changed && self.script.flow().paths.is_reached(expr.span.start)).then_some(at)
+    }
+}
+
+/// Whether a text has this: "name:upper()".
+fn is_of_text(name: &str) -> bool {
+    matches!(
+        name,
+        "byte"
+            | "char"
+            | "find"
+            | "format"
+            | "gmatch"
+            | "gsub"
+            | "len"
+            | "lower"
+            | "match"
+            | "pack"
+            | "packsize"
+            | "rep"
+    ) || matches!(name, "reverse" | "split" | "sub" | "unpack" | "upper")
 }
 
 /// "assert(...)" and "error(...)", which people use to tell what a function needs.

@@ -2421,8 +2421,17 @@ impl<'t, 'p> Walk<'t, 'p> {
                 }
                 _ => None,
             };
-            // Nobody follows this one any more.
-            let Some(shape) = shape else { return };
+            // Nobody follows this one any more, or never did: "self".
+            let Some(shape) = shape else {
+                if let Some(id) = self.acts.method_of(&call.func, name) {
+                    self.asked.borrow_mut().push(id);
+                    let returns = self.turns.borrow().get(id).map(|turn| turn.returns.clone());
+                    if let Some(returns) = returns {
+                        self.gave.borrow_mut().insert(end, returns.given());
+                    }
+                }
+                return;
+            };
             if value.can(TEXT | OTHER) {
                 return lost.extend(value.site());
             }

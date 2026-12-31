@@ -5,9 +5,10 @@
 //! It only answers if there is one answer. If something gets its value in two places, nobody knows which one counts.
 
 use crate::quick::Map as HashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
-use crate::ast::{Ast, BinOp, Call, Expr, ExprKind, Function, LocalId, Stat, StatKind, TableItem};
+use crate::ast::{Ast, BinOp, Call, Expr, ExprKind, Function, LocalId, Stat, StatKind, TableItem, UnOp};
 use crate::diag::Span;
 
 /// Values of values further than this aren't followed.
@@ -50,6 +51,8 @@ enum Get<'t> {
     Func(&'t Function),
     /// This parameter of a function.
     Param(usize, usize),
+    /// Each thing in this list, one after the other.
+    Round(&'t Expr),
     Several,
 }
 
@@ -63,6 +66,8 @@ enum End<'t> {
 struct Reader<'t> {
     ast: &'t Ast,
     gets: HashMap<LocalId, Get<'t>>,
+    /// All that a variable gets which has more than one value.
+    others: HashMap<LocalId, Vec<Get<'t>>>,
     /// What is written into the fields with each name: the object, and the value.
     sets: HashMap<&'t str, Vec<(&'t Expr, End<'t>)>>,
     /// The calls of each variable.
@@ -70,7 +75,38 @@ struct Reader<'t> {
     /// The variable that has each function, by the number of the function.
     names: HashMap<usize, LocalId>,
     used: Vec<&'t Expr>,
+    /// What is put into tables under names that nobody knows: `carts[player] = cart`, `table.insert(carts, cart)`.
+    puts: Vec<(&'t Expr, End<'t>)>,
+    /// How often each variable, and each field with a name, is used in a way that keeps its table where it is.
+    kept: HashMap<Holder<'t>, usize>,
+    /// How often each field is read at all.
+    reads: HashMap<&'t str, usize>,
+    /// What all things have in common that are in a table. The key is where the table is made.
+    parts: Option<HashMap<u32, Parts<'t>>>,
     steps: usize,
+}
+
+/// What has a table.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Holder<'t> {
+    Variable(LocalId),
+    Field(&'t str),
+}
+
+fn holder_of(expr: &Expr) -> Option<Holder<'_>> {
+    match &expr.ungrouped().kind {
+        ExprKind::Local(id) => Some(Holder::Variable(*id)),
+        ExprKind::Field(_, name, _) => Some(Holder::Field(name)),
+        _ => None,
+    }
+}
+
+/// The things in a table.
+#[derive(Clone, Copy)]
+enum Parts<'t> {
+    /// Each of them is made in this way.
+    Like(&'t Expr),
+    Different,
 }
 
 impl Sources {
@@ -122,10 +158,15 @@ impl<'t> Reader<'t> {
         let mut all = Self {
             ast,
             gets: HashMap::default(),
+            others: HashMap::default(),
             sets: HashMap::default(),
             calls: HashMap::default(),
             names: HashMap::default(),
             used: Vec::new(),
+            puts: Vec::new(),
+            kept: HashMap::default(),
+            reads: HashMap::default(),
+            parts: None,
             steps: 0,
         };
         ast.main.body.each_stat(&mut |stat| all.see_stat(stat));
@@ -134,7 +175,15 @@ impl<'t> Reader<'t> {
     }
 
     fn get(&mut self, id: LocalId, get: Get<'t>) {
-        self.gets.entry(id).and_modify(|old| *old = Get::Several).or_insert(get);
+        match self.gets.entry(id) {
+            Entry::Vacant(place) => _ = place.insert(get),
+            Entry::Occupied(mut place) => {
+                let old = place.insert(Get::Several);
+                let others = self.others.entry(id).or_default();
+                others.extend(Some(old).filter(|old| !matches!(old, Get::Several)));
+                others.push(get);
+            }
+        }
         if let Get::Func(func) = get {
             self.names.insert(func.id, id);
         }
@@ -184,7 +233,16 @@ impl<'t> Reader<'t> {
                 };
                 self.get_values(targets.iter().enumerate().filter_map(local), values);
                 for (at, target) in targets.iter().enumerate() {
+                    if let ExprKind::Index(object, _) = &target.kind {
+                        match values.get(at) {
+                            Some(Expr { kind: ExprKind::Nil, .. }) => {}
+                            Some(value) => self.puts.push((object, End::Expr(value))),
+                            None => self.puts.push((object, End::Expr(target))),
+                        }
+                    }
                     let ExprKind::Field(object, name, _) = &target.kind else { continue };
+                    // Writing a field doesn't read it.
+                    *self.kept.entry(Holder::Field(name)).or_default() += 1;
                     let value = match values.get(at) {
                         Some(Expr { kind: ExprKind::Nil, .. }) => continue,
                         Some(Expr { kind: ExprKind::Function(func), .. }) => End::Func(func),
@@ -197,12 +255,70 @@ impl<'t> Reader<'t> {
             }
             StatKind::Compound { target: Expr { kind: ExprKind::Local(id), .. }, .. } => self.get(*id, Get::Several),
             StatKind::NumericFor { var, .. } => self.get(*var, Get::Several),
-            StatKind::GenericFor { vars, .. } => vars.iter().for_each(|var| self.get(*var, Get::Several)),
+            StatKind::GenericFor { vars, values, .. } => {
+                let list = match &values[..] {
+                    [Expr { kind: ExprKind::Call(call), .. }] => {
+                        match (&call.method, &call.func.kind, &call.args[..]) {
+                            (None, ExprKind::Global(name), [list]) if matches!(&**name, "pairs" | "ipairs") => {
+                                Some(list)
+                            }
+                            _ => None,
+                        }
+                    }
+                    [Expr { kind: ExprKind::Global(name), .. }, list] if &**name == "next" => {
+                        self.keep(list);
+                        Some(list)
+                    }
+                    [list] => {
+                        self.keep(list);
+                        Some(list)
+                    }
+                    _ => None,
+                };
+                for (at, var) in vars.iter().enumerate() {
+                    self.get(*var, list.filter(|_| at == 1).map_or(Get::Several, Get::Round));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The table that this has stays where it is.
+    fn keep(&mut self, table: &'t Expr) {
+        if let Some(holder) = holder_of(table) {
+            *self.kept.entry(holder).or_default() += 1;
+        }
+    }
+
+    /// Functions of Luau that look at a table, or change what is in it.
+    fn see_table_call(&mut self, call: &'t Call) {
+        let (None, Some(first)) = (&call.method, call.args.first()) else { return };
+        let name = match &call.func.kind {
+            ExprKind::Global(name) if matches!(&**name, "pairs" | "ipairs" | "next") => return self.keep(first),
+            ExprKind::Field(library, name, _) => match &library.kind {
+                ExprKind::Global(library) if &**library == "table" => &**name,
+                _ => return,
+            },
+            _ => return,
+        };
+        match (name, &call.args[1..]) {
+            ("insert", [value] | [_, value]) => {
+                self.keep(first);
+                self.puts.push((first, End::Expr(value)));
+            }
+            ("remove" | "find" | "clear" | "sort", _) => self.keep(first),
             _ => {}
         }
     }
 
     fn see_expr(&mut self, expr: &'t Expr) {
+        match &expr.kind {
+            ExprKind::Index(object, _) => self.keep(object),
+            ExprKind::Unary(UnOp::Len, object) => self.keep(object),
+            ExprKind::Field(_, name, _) => *self.reads.entry(name).or_default() += 1,
+            ExprKind::Call(call) => self.see_table_call(call),
+            _ => {}
+        }
         match &expr.kind {
             ExprKind::Call(call) => match (&call.method, &call.func.kind) {
                 (None, ExprKind::Local(id)) => self.calls.entry(*id).or_default().push(call),
@@ -251,8 +367,12 @@ impl<'t> Reader<'t> {
                 }
                 Some(Get::Func(func)) => Some(End::Func(func)),
                 Some(Get::Param(func, at)) => self.argument(func, at, depth + 1),
-                Some(Get::Several) | None => None,
+                Some(Get::Round(list)) => self.part(list, depth + 1).map(End::Expr),
+                Some(Get::Several) => self.kept(expr, depth + 1),
+                None => None,
             },
+            ExprKind::Binary(BinOp::Or, ..) => Some(self.kept(expr, depth + 1).unwrap_or(End::Expr(expr))),
+            ExprKind::Index(table, _) => Some(End::Expr(self.part(table, depth + 1).unwrap_or(expr))),
             ExprKind::Field(object, name, _) => {
                 let value = self.field(object, name, depth + 1);
                 match value {
@@ -271,7 +391,15 @@ impl<'t> Reader<'t> {
                     _ => None,
                 };
                 match same {
-                    Some(value) => self.follow(value, depth + 1),
+                    // "setmetatable(Base.new(), Cart)" makes a "Cart" of it.
+                    Some(value) => match self.follow(value, depth + 1) {
+                        Some(End::Expr(Expr { kind: ExprKind::Call(_), .. }))
+                            if call.args.len() > 1 && is_classed(call) =>
+                        {
+                            Some(End::Expr(expr))
+                        }
+                        end => end,
+                    },
                     None => self.result(call, 0, depth + 1).or(Some(End::Expr(expr))),
                 }
             }
@@ -389,6 +517,102 @@ impl<'t> Reader<'t> {
         }
     }
 
+    /// How each thing is made that is in this table: `Cart.new(player)`. Nothing if nobody knows all of them, because
+    /// somebody else has the table too, or if there are different ones.
+    fn part(&mut self, table: &'t Expr, depth: usize) -> Option<&'t Expr> {
+        let holder = holder_of(table)?;
+        let End::Expr(made) = self.follow(table, depth)? else { return None };
+        if !matches!(made.kind, ExprKind::Table(_)) || self.is_handed_on(holder) {
+            return None;
+        }
+        if self.parts.is_none() {
+            // What is asked while this is worked out has no answer yet.
+            self.parts = Some(HashMap::default());
+            let all = self.find_parts();
+            self.parts = Some(all);
+        }
+        match self.parts.as_ref()?.get(&made.span.start)? {
+            Parts::Like(value) => Some(value),
+            Parts::Different => None,
+        }
+    }
+
+    /// The call, if what is in the table is made in the same way.
+    fn kept(&mut self, value: &'t Expr, depth: usize) -> Option<End<'t>> {
+        let (table, made) = self.kept_or_made(value)?;
+        let part = self.part(table, depth)?;
+        is_made_alike(part, made).then_some(End::Expr(made))
+    }
+
+    /// The table and the call of something that is taken out of a table, or made if it isn't there yet:
+    /// "hooks[id] or Signal.new()", and
+    /// local hook = hooks[id]
+    /// if not hook then hook = Signal.new() hooks[id] = hook end
+    fn kept_or_made(&self, value: &'t Expr) -> Option<(&'t Expr, &'t Expr)> {
+        let (old, new) = match &value.ungrouped().kind {
+            ExprKind::Binary(BinOp::Or, old, new) => (&**old, &**new),
+            ExprKind::Local(id) => match (self.gets.get(id)?, self.others.get(id).map(Vec::as_slice)) {
+                (Get::Value(value, 0), _) if matches!(value.kind, ExprKind::Binary(BinOp::Or, ..)) => {
+                    return self.kept_or_made(value);
+                }
+                (Get::Several, Some([Get::Value(old, 0), Get::Value(new, 0)])) => (*old, *new),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        match (&old.ungrouped().kind, &new.ungrouped().kind) {
+            (ExprKind::Index(table, _), ExprKind::Call(_)) => Some((table, new.ungrouped())),
+            _ => None,
+        }
+    }
+
+    fn is_handed_on(&self, holder: Holder) -> bool {
+        let kept = self.kept.get(&holder).copied().unwrap_or(0);
+        match holder {
+            Holder::Variable(id) => {
+                let local = &self.ast.locals[id];
+                local.is_exported || local.reads.iter().filter(|place| !place.in_type).count() > kept
+            }
+            Holder::Field(name) => self.reads.get(name).copied().unwrap_or(0) > kept,
+        }
+    }
+
+    fn find_parts(&mut self) -> HashMap<u32, Parts<'t>> {
+        let mut all: HashMap<u32, Parts<'t>> = HashMap::default();
+        let puts = self.puts.clone();
+        let named: Vec<_> = self.sets.values().flatten().copied().collect();
+        for (table, value) in puts.into_iter().chain(named) {
+            let Some(End::Expr(made)) = self.follow(table, 1) else { continue };
+            let ExprKind::Table(items) = &made.kind else { continue };
+            let end = match value {
+                End::Expr(value) => {
+                    match self.kept_or_made(value) {
+                        // What was in there before is made in the same way, or another "put" says how.
+                        Some((table, new))
+                            if self.follow(table, 1).is_some_and(|end| is_same(end, End::Expr(made))) =>
+                        {
+                            Some(End::Expr(new))
+                        }
+                        _ => self.follow(value, 1),
+                    }
+                }
+                End::Func(_) => None,
+            };
+            let call = match end {
+                Some(End::Expr(end)) if items.is_empty() && matches!(end.kind, ExprKind::Call(_)) => Some(end),
+                _ => None,
+            };
+            all.entry(made.span.start)
+                .and_modify(|old| {
+                    if !matches!((&*old, call), (Parts::Like(one), Some(other)) if is_made_alike(one, other)) {
+                        *old = Parts::Different;
+                    }
+                })
+                .or_insert(call.map_or(Parts::Different, Parts::Like));
+        }
+        all
+    }
+
     /// The "self" of a method.
     fn is_self(&self, expr: &Expr) -> bool {
         matches!(expr.kind, ExprKind::Local(id) if &*self.ast.locals[id].name == "self")
@@ -448,6 +672,28 @@ impl<'t> Reader<'t> {
             }
         }
         all
+    }
+}
+
+/// `setmetatable(made, Class)`
+fn is_classed(call: &Call) -> bool {
+    matches!(&call.func.kind, ExprKind::Global(name) if &**name == "setmetatable")
+}
+
+/// Whether two calls call the same function: "Cart.new(player)" and "Cart.new(owner)".
+fn is_made_alike(one: &Expr, other: &Expr) -> bool {
+    fn is_path(one: &Expr, other: &Expr) -> bool {
+        match (&one.kind, &other.kind) {
+            (ExprKind::Local(one), ExprKind::Local(other)) => one == other,
+            (ExprKind::Field(one, name, _), ExprKind::Field(other, second, _)) => name == second && is_path(one, other),
+            _ => false,
+        }
+    }
+    match (&one.kind, &other.kind) {
+        (ExprKind::Call(one), ExprKind::Call(other)) => {
+            one.method.is_none() && other.method.is_none() && is_path(&one.func, &other.func)
+        }
+        _ => false,
     }
 }
 
