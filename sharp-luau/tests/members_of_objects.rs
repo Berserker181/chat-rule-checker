@@ -151,3 +151,42 @@ fn an_event_in_a_variable() {
     is_right("local remote = script.Parent.Remotes.Buy\nremote.OnServerEvent:Connect(print)\nremote:FireAllClients()");
     is_right("local changed = script.Parent.Changed\nchanged:Connect(print)");
 }
+
+#[test]
+fn a_table_of_properties() {
+    let element = |table: &str| {
+        format!("local Roact = require(script.Roact)\nlocal e = Roact.createElement\nreturn e(\"TextLabel\", {table})")
+    };
+    let missing = "TextLabel has no member 'Color3', according to Roblox's list";
+    is_wrong(&element("{ Color3 = Color3.new() }"), 3, missing);
+    is_wrong(&element("{ Color3 = Color3.new() }, { Child = e(\"Frame\") }"), 3, missing);
+    is_wrong(&element("{ AnchorPoint = UDim.new(1, 0.5) }"), 3, "'AnchorPoint' takes a Vector2, but this is a UDim");
+    is_wrong(&element("{ TextBounds = Vector2.new() }"), 3, "'TextBounds' of TextLabel cannot be changed by scripts");
+    is_right(&element("{ Text = \"Hi\", TextColor3 = Color3.new(), key = 1, ref = Roact.createRef() }"));
+    is_right(&element("{ [Roact.Event.Changed] = print, Text = script.Name, Size = Roact.createBinding(1) }"));
+    is_wrong(
+        "local Fusion = require(script.Fusion)\nlocal New = Fusion.New\nreturn New \"UIFlexItem\" { GrowRato = 1 }",
+        3,
+        "UIFlexItem has no member 'GrowRato'; did you mean 'GrowRatio'?",
+    );
+    is_wrong(
+        "return function(scope)\n\treturn scope:New \"UIFlexItem\" { GrowRato = 1 }\nend",
+        2,
+        "UIFlexItem has no member 'GrowRato'; did you mean 'GrowRatio'?",
+    );
+    is_wrong(
+        "local vide = require(script.vide)\nlocal create = vide.create\nreturn create \"TextLabel\" { Color3 = Color3.new() }",
+        3,
+        missing,
+    );
+    // Vide connects to events, and takes functions that give the value.
+    is_right(
+        "local vide = require(script.vide)\nreturn vide.create \"TextButton\" { Activated = print, Text = function() return \"\" end }",
+    );
+    is_right(&element("{ Color3 = nil }"));
+    // Nobody knows what these do with a table.
+    is_right("local Echo = require(script.Echo)\nreturn Echo.createElement(\"Sound\", { Handle = 1 })");
+    is_right("local New = require(script.New)\nreturn New(\"TextLabel\", { ThemeTag = 1, Corner = 8 })");
+    is_right("local New = require(script.New)\nreturn New \"TextLabel\" { ThemeTag = 1, Corner = 8 }");
+    is_right("local function createElement(class, about)\n\treturn about\nend\nreturn createElement(\"Frame\", { Corner = 8 })");
+}

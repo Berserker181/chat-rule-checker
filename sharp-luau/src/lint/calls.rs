@@ -406,7 +406,7 @@ impl Linter<'_> {
 
     /// Something that Roblox's lists don't have. The reference alone leaves out some names that exist, but the API dump
     /// has all of them.
-    fn unknown_member(&mut self, span: Span, message: String, hint: Option<&str>, is_listed: bool) {
+    pub(super) fn unknown_member(&mut self, span: Span, message: String, hint: Option<&str>, is_listed: bool) {
         match hint {
             Some(_) => self.error("UnknownMember", span, message + &did_you_mean(hint)),
             None if is_listed => self.error("UnknownMember", span, message + ", according to Roblox's list"),
@@ -422,7 +422,13 @@ impl Linter<'_> {
         }
         let ExprKind::Field(object, name, _) = &target.kind else { return };
         self.declared_field_value(object, name, value);
-        let Type::Object(owner, _) = self.infer_owner(object) else { return };
+        if let Type::Object(owner, _) = self.infer_owner(object) {
+            self.property_value(owner, name, value);
+        }
+    }
+
+    /// Checks a value that a property of this class gets.
+    pub(super) fn property_value(&mut self, owner: &str, name: &str, value: &Expr) {
         let (Some(member), given) = (self.api.member(owner, name), self.infer(value)) else { return };
         let is_fixed = |ty: &str| FIXED.contains(&ty) || ty == "Font";
         let is_class = |ty: &str| self.api.types.get(ty).is_some_and(|ty| ty.is_class);
@@ -485,6 +491,7 @@ impl Linter<'_> {
         let wants_error = matches!(&call.func.kind, ExprKind::Global(name) if &**name == "expect");
         self.meant_to_fail += u32::from(wants_error);
         self.given_by_event(call);
+        self.made_with(call);
         call.args.iter().for_each(|arg| self.expr(arg));
         self.meant_to_fail -= u32::from(wants_error);
         self.declared_params(call);

@@ -12,6 +12,7 @@ mod lists;
 mod near;
 mod needs;
 mod piling;
+mod properties;
 pub(crate) mod roblox;
 
 use crate::quick::{Map as HashMap, Set as HashSet};
@@ -383,6 +384,8 @@ struct LocalFacts {
     is_enum: Option<&'static str>,
     /// Something inside of an object of Roblox. See [`Linter::is_child`].
     is_child: bool,
+    /// Makes an object out of the name of its class and a table of properties. See [`properties`].
+    makes: Option<properties::Maker>,
 }
 
 impl LocalFacts {
@@ -394,6 +397,7 @@ impl LocalFacts {
             returns_nothing: !returns_value(&func.body),
             is_enum: None,
             is_child: false,
+            makes: None,
         }
     }
 }
@@ -1055,8 +1059,15 @@ impl<'a> Linter<'a> {
         }
         // Something from another script can be different one day, so the place where it is used decides.
         let is_unsure = self.flow.is_borrowed(var) && !values.get(index).is_some_and(|value| self.is_of_roblox(value));
-        if self.ast.locals[var].assigned() || is_unsure {
+        if self.ast.locals[var].assigned() {
             return LocalFacts::default();
+        }
+        if is_unsure {
+            // The name of a function of a library says enough.
+            return LocalFacts {
+                makes: values.get(index).and_then(|value| self.maker(value)),
+                ..LocalFacts::default()
+            };
         }
         match values.get(index) {
             Some(value) => match &value.ungrouped().kind {
@@ -1068,6 +1079,7 @@ impl<'a> Linter<'a> {
                     ty: self.infer(value),
                     is_enum: self.enum_of(value),
                     is_child: self.is_child(value),
+                    makes: self.maker(value),
                     ..LocalFacts::default()
                 },
             },
