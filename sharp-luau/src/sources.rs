@@ -5,6 +5,7 @@
 //! It only answers if there is one answer. If something gets its value in two places, nobody knows which one counts.
 
 use crate::quick::Map as HashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use crate::ast::{Ast, BinOp, Call, Expr, ExprKind, Function, LocalId, Stat, StatKind, TableItem, UnOp};
@@ -65,6 +66,8 @@ enum End<'t> {
 struct Reader<'t> {
     ast: &'t Ast,
     gets: HashMap<LocalId, Get<'t>>,
+    /// All that a variable gets which has more than one value.
+    others: HashMap<LocalId, Vec<Get<'t>>>,
     /// What is written into the fields with each name: the object, and the value.
     sets: HashMap<&'t str, Vec<(&'t Expr, End<'t>)>>,
     /// The calls of each variable.
@@ -155,6 +158,7 @@ impl<'t> Reader<'t> {
         let mut all = Self {
             ast,
             gets: HashMap::default(),
+            others: HashMap::default(),
             sets: HashMap::default(),
             calls: HashMap::default(),
             names: HashMap::default(),
@@ -171,7 +175,15 @@ impl<'t> Reader<'t> {
     }
 
     fn get(&mut self, id: LocalId, get: Get<'t>) {
-        self.gets.entry(id).and_modify(|old| *old = Get::Several).or_insert(get);
+        match self.gets.entry(id) {
+            Entry::Vacant(place) => _ = place.insert(get),
+            Entry::Occupied(mut place) => {
+                let old = place.insert(Get::Several);
+                let others = self.others.entry(id).or_default();
+                others.extend(Some(old).filter(|old| !matches!(old, Get::Several)));
+                others.push(get);
+            }
+        }
         if let Get::Func(func) = get {
             self.names.insert(func.id, id);
         }
@@ -356,8 +368,10 @@ impl<'t> Reader<'t> {
                 Some(Get::Func(func)) => Some(End::Func(func)),
                 Some(Get::Param(func, at)) => self.argument(func, at, depth + 1),
                 Some(Get::Round(list)) => self.part(list, depth + 1).map(End::Expr),
-                Some(Get::Several) | None => None,
+                Some(Get::Several) => self.kept(expr, depth + 1),
+                None => None,
             },
+            ExprKind::Binary(BinOp::Or, ..) => Some(self.kept(expr, depth + 1).unwrap_or(End::Expr(expr))),
             ExprKind::Index(table, _) => Some(End::Expr(self.part(table, depth + 1).unwrap_or(expr))),
             ExprKind::Field(object, name, _) => {
                 let value = self.field(object, name, depth + 1);
@@ -523,6 +537,35 @@ impl<'t> Reader<'t> {
         }
     }
 
+    /// The call, if what is in the table is made in the same way.
+    fn kept(&mut self, value: &'t Expr, depth: usize) -> Option<End<'t>> {
+        let (table, made) = self.kept_or_made(value)?;
+        let part = self.part(table, depth)?;
+        is_made_alike(part, made).then_some(End::Expr(made))
+    }
+
+    /// The table and the call of something that is taken out of a table, or made if it isn't there yet:
+    /// "hooks[id] or Signal.new()", and
+    /// local hook = hooks[id]
+    /// if not hook then hook = Signal.new() hooks[id] = hook end
+    fn kept_or_made(&self, value: &'t Expr) -> Option<(&'t Expr, &'t Expr)> {
+        let (old, new) = match &value.ungrouped().kind {
+            ExprKind::Binary(BinOp::Or, old, new) => (&**old, &**new),
+            ExprKind::Local(id) => match (self.gets.get(id)?, self.others.get(id).map(Vec::as_slice)) {
+                (Get::Value(value, 0), _) if matches!(value.kind, ExprKind::Binary(BinOp::Or, ..)) => {
+                    return self.kept_or_made(value);
+                }
+                (Get::Several, Some([Get::Value(old, 0), Get::Value(new, 0)])) => (*old, *new),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        match (&old.ungrouped().kind, &new.ungrouped().kind) {
+            (ExprKind::Index(table, _), ExprKind::Call(_)) => Some((table, new.ungrouped())),
+            _ => None,
+        }
+    }
+
     fn is_handed_on(&self, holder: Holder) -> bool {
         let kept = self.kept.get(&holder).copied().unwrap_or(0);
         match holder {
@@ -542,7 +585,17 @@ impl<'t> Reader<'t> {
             let Some(End::Expr(made)) = self.follow(table, 1) else { continue };
             let ExprKind::Table(items) = &made.kind else { continue };
             let end = match value {
-                End::Expr(value) => self.follow(value, 1),
+                End::Expr(value) => {
+                    match self.kept_or_made(value) {
+                        // What was in there before is made in the same way, or another "put" says how.
+                        Some((table, new))
+                            if self.follow(table, 1).is_some_and(|end| is_same(end, End::Expr(made))) =>
+                        {
+                            Some(End::Expr(new))
+                        }
+                        _ => self.follow(value, 1),
+                    }
+                }
                 End::Func(_) => None,
             };
             let call = match end {

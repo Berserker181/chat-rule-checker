@@ -927,11 +927,12 @@ impl<'a> Checking<'_, 'a> {
             if matches!(p.code(index + 1), "." | ":") && p.is_name(index + 2) && p.code(index + 3) == "(" {
                 let is_in_table = p.code(index) == "]";
                 let source = || p.source_at(index).and_then(|source| p.made_only_at(source)).filter(Target::is_made);
-                if let Some(object) = p.object_at(index + 2) {
-                    if is_in_table || changes.get(&p.name(index)) == Some(&1) {
-                        self.check_made_call(index, object);
-                    }
-                } else if let Some(object) = source().filter(|object| self.is_simple(*object)) {
+                let is_one = || is_in_table || changes.get(&p.name(index)) == Some(&1);
+                if let Some(object) = p.object_at(index + 2).filter(|_| is_one()) {
+                    self.check_made_call(index, object);
+                } else if let Some(object) =
+                    source().filter(|object| self.is_simple(*object) && !game.is_put(p.code(index + 2)))
+                {
                     let before = self.problems.len();
                     self.check_made_call(index, object);
                     self.problems[before..].iter_mut().for_each(|problem| problem.yields = true);

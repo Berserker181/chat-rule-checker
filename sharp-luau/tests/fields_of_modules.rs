@@ -194,3 +194,27 @@ fn a_function_that_an_object_gets_when_it_is_made() {
     let main = "local Signal = require(script.Parent.Signal)\nlocal signal = Signal.new()\nsignal:DisconnectAll()\nsignal:DisconnectAny()";
     assert_eq!(stops(&[("Signal", &signal), ("Main", main)]), [4]);
 }
+
+#[test]
+fn what_is_in_the_table_or_made_if_it_is_not() {
+    let main = |gets: &str, last: &str| {
+        with_signal(&format!("local hooks = {{}}\nlocal function wait(id)\n\t{gets}\n\t{last}\nend\nwait(1)\nscript.Parent.Touched:Connect(function(part)\n\tlocal hook = hooks[part]\n\tif hook then hook:DisconnectAll() end\nend)"))
+    };
+    let twice = "local hook = hooks[id] if not hook then hook = Signal.new() hooks[id] = hook end";
+    let once = "local hook = hooks[id] or Signal.new() hooks[id] = hook";
+    for gets in [twice, once] {
+        assert_eq!(main(gets, "hook:Connect(print)"), [10], "{gets}");
+        assert_eq!(main(gets, "hook:Fire()"), [5, 10], "{gets}");
+    }
+    let other = "local hook = hooks[id] if not hook then hook = script.Parent.Hook:Clone() hooks[id] = hook end";
+    assert_eq!(main(other, "hook:Fire()"), []);
+}
+
+#[test]
+fn another_script_that_gives_more_functions_to_what_it_gets() {
+    let main = "local Signal = require(script.Parent.Signal)\nlocal kept = { signal = Signal.new() }\nrequire(script.Parent.Fill)(kept.signal)\nkept.signal:DisconnectAll()";
+    let fill = |body: &str| format!("return function(signal)\n\t{body}\nend");
+    let with = |body: &str| stops(&[("Signal", SIGNAL), ("Fill", &fill(body)), ("Main", main)]);
+    assert_eq!(with("print(signal)"), [4]);
+    assert_eq!(with("function signal:DisconnectAll() end"), []);
+}
