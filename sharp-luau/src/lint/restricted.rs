@@ -54,11 +54,13 @@ impl Linter<'_> {
         true
     }
 
-    /// A plugin, or something for Studio's command bar.
+    /// A plugin, something for Studio's command bar, or a script that starts Roblox's own server.
     fn is_for_studio(&self) -> bool {
         *self.for_studio.get_or_init(|| {
             let text = String::from_utf8_lossy(self.source).to_lowercase();
-            ["plugin", "command bar", "commandbar"].iter().any(|word| text.contains(word))
+            let words =
+                ["plugin", "command bar", "commandbar", "scriptsdisabled", "setasseturl", "robloxreplicatedstorage"];
+            words.iter().any(|word| text.contains(word))
         })
     }
 

@@ -27,6 +27,10 @@ fn what_only_studio_may_do() {
     is_right("local model = Instance.new('Model')\nmodel:BreakJoints()");
     is_right("local ok = pcall(function()\n\tworkspace.StreamingEnabled = true\nend)\nprint(ok)");
     is_right("local function set()\n\tworkspace.StreamingEnabled = true\nend\nprint(pcall(set))");
+    // Scripts that start Roblox's own server may do more than those of a game.
+    let own =
+        "game:GetService('HttpService').HttpEnabled = true\ngame:GetService('ScriptContext').ScriptsDisabled = true";
+    is_right(own);
     is_right("local bar = plugin:CreateToolbar('Doors')\nworkspace.StreamingEnabled = true\nprint(bar)");
     is_right("-- Paste this into the command bar.\nworkspace.StreamingEnabled = true");
 }
