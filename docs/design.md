@@ -372,6 +372,8 @@ A project on a disk has less than the game: models, packages and what somebody b
 
 Most things in a game are no modules, and most of them were never in the files. So `Assets.WeaponSounds.Fire:Clone()` needs more than a `require`: the thing beside it with nearly that name has to lead on to `Fire`, or a thing with the right name is the only one, isn't a script or a folder, and is where one more or one less `Parent` leads, or behind the same names. It has to be a script that runs where it is, because samples and tools are copied to another place first. Files named `Shop.local.luau` or `init.model.json` belong to other programs than Rojo, which leave what they don't know in the game, so nothing is said there.
 
+Without a project file (`sharp-luau check FOLDER`), nobody knows where the folder is in the game. So only ways that begin with `script` and stay in the folder count, and only those of a `require`. In an `init.luau` only a slip in the name counts, because other programs don't make one thing of that file and its folder. And at least ten of eleven such ways have to lead to a module: many public folders only keep single scripts, or files with other names than in the game. In the seen projects, nearly everything that was said without this was wrong.
+
 `script.Parent.Shop` stops with an error, so that is a `failing-line`. `WaitForChild("Shop")` waits for ever and is a `missing-thing`, because another script can still put it there.
 
 ## What the checks know about how games are written (2026-12-27)

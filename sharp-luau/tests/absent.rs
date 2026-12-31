@@ -2,8 +2,10 @@
 
 use std::path::PathBuf;
 
+use sharp_luau::project::between::between;
 use sharp_luau::project::check::{check, Wishes};
 use sharp_luau::project::read;
+use sharp_luau::room::Mode;
 
 struct Folder(PathBuf);
 
@@ -425,4 +427,41 @@ fn another_program_keeps_what_is_not_in_the_files() {
     assert_eq!(wanted("other-program", script, &[("client/Shop.local.luau", "print('hello')")]), [""; 0]);
     let door = ("shared/Door/init.model.json", r#"{ "ClassName": "Part" }"#);
     assert_eq!(wanted("other-door", script, &[door]), [""; 0]);
+}
+
+/// What `check FOLDER` says about ways if there is no project file, as "file:line message".
+fn in_folder(name: &str, script: &str, more: &[(&str, &str)]) -> Vec<String> {
+    let all = format!("return {{ {} }}", "require(script.Parent.Shop), ".repeat(10));
+    let mut files = vec![("game/Shop.luau", SHOP), ("game/Items/Sword.luau", SHOP), ("game/Items/Bag.luau", script)];
+    files.push(("game/All.luau", &all));
+    files.extend(more);
+    let folder = Folder::new(name, &files);
+    let all = between(&folder.0.join("game"), Mode::default());
+    let is_way = |message: &str| message.contains(" has no \"") || message.contains("ModuleScript");
+    let all = all.into_iter().filter(|one| is_way(&one.message));
+    all.map(|one| format!("{}:{} {}", one.file.rsplit(['/', '\\']).next().unwrap_or(""), one.line, one.message))
+        .collect()
+}
+
+#[test]
+fn a_folder_without_a_project_file() {
+    let near = "Bag.luau:1 Items has no \"Swrod\". Did you mean \"Sword\"?";
+    assert_eq!(in_folder("part-near", "return require(script.Parent.Swrod)", &[]), [near]);
+    let other = "Bag.luau:1 Items has no \"Shop\". There is one in game.";
+    assert_eq!(in_folder("part-other", "return require(script.Parent.Shop)", &[]), [other]);
+    // Nobody knows where the folder is in the game, or what other programs do with an "init.luau".
+    for way in ["game.ReplicatedStorage.Shpo", "script.Parent.Parent.Parent.Shop", "script.Parent.Parent.Items"] {
+        assert_eq!(in_folder("part-open", &format!("return require({way})"), &[]), [""; 0], "{way}");
+    }
+    // Somebody keeps single scripts in the folder, or gives the files other names.
+    let single = [("game/Items/Coat.luau", "return require(script.Parent.sword)")];
+    assert_eq!(in_folder("part-single", "return require(script.Parent.Swrod)", &single), [""; 0]);
+    // An example that is meant for a place with more things in it.
+    let example = "return require(script.Parent.Set.Shop)";
+    assert_eq!(in_folder("part-example", example, &[]), [""; 0]);
+    let init = [("game/Tools/init.luau", "return require(script.Parent.Hammer)"), ("game/Tools/Hammer.luau", SHOP)];
+    assert_eq!(in_folder("part-init", "return 1", &init), [""; 0]);
+    let wrong = [("game/Tools/init.luau", "return require(script.Hamer)"), ("game/Tools/Hammer.luau", SHOP)];
+    let wanted = "init.luau:1 Tools has no \"Hamer\". Did you mean \"Hammer\"?";
+    assert_eq!(in_folder("part-init-near", "return 1", &wrong), [wanted]);
 }

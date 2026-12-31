@@ -93,8 +93,7 @@ pub fn check(tree: Tree, wishes: &Wishes) -> Result<Checked, String> {
     let has_unseen = notes.iter().any(is_missing);
     let is_whole = !notes.iter().any(|note| note.contains(".rbxm"));
     let is_part = tree.is_part;
-    // Without a project, nobody knows how the folders are called in the game.
-    let outline = (!is_part).then(|| Outline::new(&tree));
+    let outline = Some(Outline::new(&tree));
     let (game, sent) = Asked::new(tree, outline)?;
     let texts = |all: &[String]| Json::List(all.iter().map(|one| one.as_str().into()).collect());
     let mut body = vec![
