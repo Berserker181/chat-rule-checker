@@ -367,7 +367,7 @@ Before, `require(script.Parent.Config)` led to every script called Config. Now t
 
 A project on a disk has less than the game: models, packages and what somebody built in Studio aren't in it. So `sharp-luau game` only looks at what a script requires (`project/absent.rs`), and only says something if two things come together:
 
-- **The place is known.** Everything in it comes from a folder on the disk, without `$ignoreUnknownInstances`. Nothing with that name is there that couldn't be read, git doesn't ignore it, and no other repository belongs there (`project/around.rs`). It's no folder for packages, no script moves something there, and none has the name as a text.
+- **The place is known.** Everything in it comes from a folder on the disk, without `$ignoreUnknownInstances`. Nothing with that name is there that couldn't be read, git doesn't ignore it, and no other repository belongs there (`project/around.rs`). It's no folder for packages, and the folders in it aren't packages with a `wally.toml` or `rotriever.toml` of their own, because a tool puts what they need beside them. No script moves something there, and none has the name as a text.
 - **Something says what was meant.** One right beside it has nearly that name, or the same with one word more, or a module with that name is somewhere else. A name without any trace is nothing to go by: in the histories of public projects, almost half of these were files that somebody had only forgotten to add.
 
 `script.Parent.Shop` stops with an error, so that is a `failing-line`. `WaitForChild("Shop")` waits for ever and is a `missing-thing`, because another script can still put it there.
