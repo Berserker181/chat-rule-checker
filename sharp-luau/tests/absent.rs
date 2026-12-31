@@ -393,7 +393,8 @@ fn only_modules_can_be_required() {
         assert_eq!(required(name, &called, &[lib, (file, SHOP)]).len(), 1, "{file}");
     }
     let class = ("shared/Lib/.data.json", r#"{"className": "Configuration"}"#);
-    let told = "failing-line Main:2 ReplicatedStorage.Shared.Lib is a Configuration. Only a ModuleScript can be required.";
+    let told =
+        "failing-line Main:2 ReplicatedStorage.Shared.Lib is a Configuration. Only a ModuleScript can be required.";
     assert_eq!(required("dot-data", &script, &[lib, class]), [told]);
     // Some programs write a module with something in it like this.
     let double = [("shared/Sword/Sword.luau", SHOP), ("shared/Sword/Main.luau", "require(script.Parent.Shop).open(1)")];

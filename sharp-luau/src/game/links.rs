@@ -739,9 +739,8 @@ fn renamed<'a>(p: &Parsed<'a>) -> Vec<(&'a str, &'a str)> {
 
 /// Is this the thing that the script is in? "script.Parent", or a variable with it.
 fn is_around_script(p: &Parsed, at: At) -> bool {
-    let is_it = |at: At| {
-        p.code(at) == "Parent" && p.code(at - 1) == "." && p.code(at - 2) == "script" && !p.is_part(at - 2)
-    };
+    let is_it =
+        |at: At| p.code(at) == "Parent" && p.code(at - 1) == "." && p.code(at - 2) == "script" && !p.is_part(at - 2);
     let is_variable = || {
         let value = p.assigned.get(p.name(at)).filter(|_| is_bare(p, at));
         value.is_some_and(|value| value.last == value.first + 2 && is_it(value.last))

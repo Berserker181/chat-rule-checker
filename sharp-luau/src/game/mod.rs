@@ -503,8 +503,7 @@ fn check_one<'a>(
     // is only for there.
     let has_package = mistakes.iter().any(|mistake| mistake.unknown.as_deref() == Some("package"));
     let is_elsewhere = has_package && (scripts[index].runs.is_off || game.ask(asker).is_left_alone(index as FileId));
-    let is_for_executors =
-        mistakes.iter().any(|mistake| mistake.is_of_executors) && game.ask(asker).is_for_executors();
+    let is_for_executors = mistakes.iter().any(|mistake| mistake.is_of_executors) && game.ask(asker).is_for_executors();
     for mistake in mistakes {
         if mistake.unknown.as_ref().is_some_and(is_lent)
             || is_elsewhere && mistake.is_of_program

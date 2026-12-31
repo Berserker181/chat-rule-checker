@@ -90,6 +90,12 @@ The version is in the plugin under **Help > Copy details for help**. Everything 
 - **Finds more:** a method of Roblox that a script keeps in a variable and calls without its object, calculations with something that is never a number, and calling a table.
 - **Corrected:** a service or class that is newer than the checker's list, such as `ProcessService`, can have any function.
 - **Fewer wrong "February 2027" warnings:** the neck in a part called "Torso", which only the old avatars have, is also known if a variable stands for that part.
+- **Fewer wrong errors:** functions that only programs for running scripts in the games of others have, such as `writefile` and `game:HttpGet()`, are left alone if any script of the game asks whether one of them is there. And so is a script for the Lua of a computer, with `package.path`, that is switched off.
+- **Fewer wrong errors in tests:** what only runs if something isn't what Roblox gives, as in `if typeof(signal) ~= "RBXScriptSignal" then signal:Fire() end`, is about a stand-in. And where a type says `any`, only a slip is told, not a method that Roblox's list doesn't have.
+- **Corrected:** `(if isHidden then hidden else shown)[name] = door` fills one of two tables. The checker still took both for empty, and said that what comes from them is always nil.
+- **Corrected:** in projects of Argon, a folder with a `.src.luau` or `.source.lua` is a module and no folder.
+- **Corrected:** if several packages are in one repository, each one finds what its `wally.toml` lists beside its module.
+- **Corrected:** a script inside a remote hears it with `script.Parent.OnServerEvent`.
 
 ## 2.3.0 (December 2026)
 

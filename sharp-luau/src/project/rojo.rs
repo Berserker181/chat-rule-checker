@@ -517,16 +517,8 @@ pub fn shown(path: &Path) -> String {
 /// The scripts that a folder becomes: "init.luau", and ".src.luau" or once ".source.luau" in Argon. What stands behind
 /// them is in the order in which Rojo looks for it.
 const INIT: [&str; 3] = ["init", ".src", ".source"];
-const INIT_ENDINGS: [&str; 8] = [
-    ".luau",
-    ".lua",
-    ".server.luau",
-    ".server.lua",
-    ".client.luau",
-    ".client.lua",
-    ".plugin.luau",
-    ".plugin.lua",
-];
+const INIT_ENDINGS: [&str; 8] =
+    [".luau", ".lua", ".server.luau", ".server.lua", ".client.luau", ".client.lua", ".plugin.luau", ".plugin.lua"];
 
 /// How early such a file is looked for. Nothing for every other file.
 fn init_place(name: &str) -> Option<(usize, usize)> {
