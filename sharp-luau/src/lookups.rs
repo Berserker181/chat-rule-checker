@@ -76,6 +76,8 @@ pub struct Uses {
     pub asked: Vec<(Path, Arc<str>)>,
     /// What gets another parent, and which one. Nothing for what isn't known.
     pub moved: Vec<(Option<Path>, Option<Path>)>,
+    /// Names that a thing gets, `tool.Name = "Sword"`, or that are only looked for: `Tools:FindFirstChild("Sword")`.
+    pub names: HashSet<Arc<str>>,
 }
 
 /// The names that some script writes as a text, or gives to a thing. Something with such a name can be missing.
@@ -281,6 +283,7 @@ impl<'t> Reader<'t> {
             Link::Maybe(object, name) => {
                 if !self.on_way.contains(&place) {
                     self.found.named.insert(name.clone());
+                    self.found.uses.names.insert(name.clone());
                 }
                 object
             }
@@ -343,14 +346,18 @@ impl<'t> Reader<'t> {
         matches!(base, Base::Game | Base::Script).then_some(Path { base, steps, before: 0, line, is_text: true })
     }
 
-    /// `shop.Parent = workspace`
+    /// `shop.Parent = workspace`, `shop.Name = "Shop"`
     fn moves(&mut self, stat: &'t Stat, lines: &LineMap) {
         let StatKind::Assign { targets, values } = &stat.kind else { return };
         for (target, value) in targets.iter().zip(values) {
             let ExprKind::Field(object, name, _) = &target.kind else { continue };
             let original = self.original(object, 0);
-            if &**name == "Parent" && !self.is_new(original) {
-                self.found.uses.moved.push((self.path(original, lines), self.path(value, lines)));
+            match &**name {
+                "Parent" if !self.is_new(original) => {
+                    self.found.uses.moved.push((self.path(original, lines), self.path(value, lines)));
+                }
+                "Name" => self.found.uses.names.extend(self.text(value, 0)),
+                _ => {}
             }
         }
     }

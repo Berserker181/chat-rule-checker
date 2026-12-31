@@ -1,8 +1,9 @@
-//! What a script requires, although there is no such module: after a file was renamed or moved, or because of a slip.
+//! What a script requires or uses, although there is no such module or thing: after a file was renamed or moved, or
+//! because of a slip.
 //!
 //! A project on a disk is never the whole game. Models, packages and what somebody built in Studio can be missing in
 //! it, so a name that leads nowhere says little by itself. It says enough if everything else at that place comes from
-//! files, and a module with that name is somewhere else, or one with nearly that name is right there.
+//! files, and something with that name is somewhere else, or something with nearly that name is right there.
 
 use std::collections::{HashMap, HashSet};
 
@@ -10,9 +11,10 @@ use super::around::{has_packages, is_for_packages, Around};
 use super::{Thing, Tree};
 use crate::diag::LineMap;
 use crate::game;
+use crate::game::side::{Runs, Side};
 use crate::json::Json;
 use crate::lint::roblox::{api, closest};
-use crate::lookups::{Found, Named, Path};
+use crate::lookups::{Found, Named, Path, Step};
 use crate::ways::Base;
 
 /// Roblox makes these itself when the game starts, if they aren't there.
@@ -62,6 +64,8 @@ impl Nodes {
             is_whole: thing.is_whole,
             folder: thing.folder.clone(),
             unread: thing.unread.clone(),
+            run: thing.run.clone(),
+            enabled: thing.enabled,
             ..Thing::default()
         };
         self.0.push(Node { thing: about, parent, children: Vec::new(), is_package, is_split });
@@ -102,6 +106,35 @@ impl Nodes {
             Some(&"StarterPlayer") => names.len() > 3,
             _ => names.len() > 1,
         }
+    }
+
+    /// Whether a script does its work right there, and not only after something brought it to another place.
+    fn runs_there(&self, number: usize) -> bool {
+        let thing = &self.0[number].thing;
+        let service = self.around(number).last().map(|number| &*self.0[number].thing.name);
+        let runs = Runs::new(&thing.class, thing.run.as_deref(), thing.enabled, service);
+        // Those that say on which side they run do that in more places.
+        let runs_here = match service {
+            Some("Workspace") => runs.side == Side::Server,
+            Some("ReplicatedStorage") => thing.run.as_deref().is_some_and(|run| matches!(run, "Server" | "Client")),
+            _ => runs.is_in_place,
+        };
+        thing.class == "ModuleScript" || runs_here && !runs.is_off
+    }
+
+    /// Whether these steps lead on from a thing, as far as anybody can know it.
+    fn leads_on(&self, mut at: usize, steps: &[Step]) -> bool {
+        for step in steps {
+            let node = &self.0[at];
+            if let Some(child) = self.named(at, &step.name).next() {
+                at = child;
+                continue;
+            }
+            return !node.thing.is_whole
+                || node.thing.unread.iter().any(|name| *name == *step.name)
+                || !step.is_child && api().member(&node.thing.class, &step.name).is_some();
+        }
+        true
     }
 
     /// Whether it is a folder with a module that is called like the folder. Some programs mean the module with both.
@@ -195,21 +228,25 @@ fn find<'s>(nodes: &'s Nodes, found: &'s [(usize, Found)], source: &'s dyn Fn(us
             filled.extend(place(home));
         }
     }
-    let mut modules: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (number, node) in nodes.0.iter().enumerate() {
-        if node.thing.class == "ModuleScript" && !node.is_package {
-            modules.entry(&node.thing.name).or_default().push(number);
+    let (mut things, mut unread): (HashMap<&str, Vec<usize>>, HashMap<&str, Vec<usize>>) = Default::default();
+    for (number, node) in nodes.0.iter().enumerate().filter(|(_, node)| !node.is_package) {
+        things.entry(&node.thing.name).or_default().push(number);
+        for name in &node.thing.unread {
+            unread.entry(name).or_default().push(number);
         }
     }
     let mut finder = Finder {
         named: Named::new(found.iter().map(|(_, found)| found)),
+        given: found.iter().flat_map(|(_, found)| &found.uses.names).map(|name| &**name).collect(),
         nodes,
         source,
         moved,
         filled,
-        modules,
+        things,
+        unread,
         around: Around::default(),
         is_open: found.iter().any(|(_, found)| found.uses.moved.contains(&(None, None))),
+        is_of_rojo: !nodes.0.iter().any(|node| is_of_another_program(&node.thing)),
     };
     let mut items = Vec::new();
     for (own, found) in found {
@@ -226,13 +263,20 @@ struct Finder<'t> {
     nodes: &'t Nodes,
     source: &'t dyn Fn(usize) -> &'t str,
     named: Named<'t>,
+    /// Names that some script gives to a thing, or only looks for.
+    given: HashSet<&'t str>,
     /// What scripts give another parent, and what they put something into.
     moved: HashSet<usize>,
     filled: HashSet<usize>,
-    modules: HashMap<&'t str, Vec<usize>>,
+    /// All things with a name.
+    things: HashMap<&'t str, Vec<usize>>,
+    /// In what the things are that have a name but couldn't be read.
+    unread: HashMap<&'t str, Vec<usize>>,
     around: Around,
     /// Some script gives something another parent, and nobody knows what and where.
     is_open: bool,
+    /// Rojo takes away what isn't in the files. Other programs leave it where it is.
+    is_of_rojo: bool,
 }
 
 impl Finder<'_> {
@@ -294,21 +338,42 @@ impl Finder<'_> {
                 tell(FAILS, path.line, (number, name), note);
             }
         }
+        if !self.is_of_rojo {
+            return;
+        }
+        let missing = |end: &End| if let End::Missing(at, step) = *end { Some((at, step)) } else { None };
+        // More was asked about these.
+        let modules: HashSet<(usize, &str)> = loaded
+            .iter()
+            .filter_map(|(path, end)| missing(end).map(|(at, step)| (at, &*path.steps[step].name)))
+            .collect();
+        for path in &found.paths {
+            let Some((at, step)) = missing(&self.nodes.follow(own, path, &self.moved)) else { continue };
+            let one = &path.steps[step];
+            if modules.contains(&(at, &*one.name)) {
+                continue;
+            }
+            if let Some(note) = self.no_thing(own, path, at, step, found) {
+                let rule = if one.is_child { WAITS } else { FAILS };
+                tell(rule, lines.line(one.at), (at, &one.name), note);
+            }
+        }
     }
 
-    /// `require(Shared.Shpo)`
-    fn missing(&mut self, own: usize, path: &Path, at: usize, step: usize, loaded: &HashSet<usize>) -> Option<String> {
-        let (nodes, place) = (self.nodes, &self.nodes.0[at]);
+    /// Whether something with the name of this step can be there all the same, or gets there while the game runs.
+    fn may_be_there(&mut self, path: &Path, at: usize, step: usize, is_module: bool) -> bool {
+        let place = &self.nodes.0[at];
         let name = &*path.steps[step].name;
         let is_unread = |other: &String| other.eq_ignore_ascii_case(name);
         let is_empty = place.children.is_empty() && place.thing.unread.is_empty();
-        if !place.thing.is_whole
+        !place.thing.is_whole
             || place.is_package
             || place.is_split
             || is_empty
-            || nodes.is_double(at)
+            || self.nodes.is_double(at)
             || self.filled.contains(&at)
-            || self.named.has(name)
+            // No script can write a module. So a text is only its name if a copy of another one gets it.
+            || if is_module { self.given.contains(name) } else { self.named.has(name) }
             || OF_ROBLOX.contains(&name)
             || path.steps[step..].iter().any(|step| is_for_packages(&step.name))
             || place.thing.unread.iter().any(is_unread)
@@ -317,11 +382,22 @@ impl Finder<'_> {
                 .folder
                 .as_deref()
                 .is_some_and(|folder| has_packages(folder) || self.around.may_have(folder, name, false))
-        {
+    }
+
+    /// Whether a script moves it, or what it is in. It is where it belongs until then.
+    fn is_moved(&self, number: usize) -> bool {
+        self.nodes.around(number).any(|number| self.moved.contains(&number))
+    }
+
+    /// `require(Shared.Shpo)`
+    fn missing(&mut self, own: usize, path: &Path, at: usize, step: usize, loaded: &HashSet<usize>) -> Option<String> {
+        let is_last = step + 1 == path.steps.len();
+        if self.may_be_there(path, at, step, is_last) {
             return None;
         }
+        let (nodes, place) = (self.nodes, &self.nodes.0[at]);
+        let name = &*path.steps[step].name;
         let begin = format!("{} has no \"{name}\".", nodes.place(at));
-        let is_last = step + 1 == path.steps.len();
         // What is there instead: a module, or a folder with something in it.
         let fits = |number: &usize| {
             let node = &nodes.0[*number];
@@ -332,12 +408,7 @@ impl Finder<'_> {
             }
         };
         let beside: Vec<_> = place.children.iter().copied().filter(fits).collect();
-        // Somebody who requires both of them knows both names. And "Level3" is no slip for "Level2".
-        let is_slip = |near: &&str| {
-            let is_loaded = || nodes.named(at, near).any(|number| loaded.contains(&number));
-            let letters = |name: &str| name.chars().filter(|sign| !sign.is_ascii_digit()).collect::<String>();
-            near.eq_ignore_ascii_case(name) || !is_loaded() && letters(near) != letters(name)
-        };
+        let is_slip = |near: &&str| is_slip(name, near, || nodes.named(at, near).any(|one| loaded.contains(&one)));
         let names = || beside.iter().map(|number| &*nodes.0[*number].thing.name);
         let meant = |near: &str| Some(format!("{begin} Did you mean \"{near}\"?"));
         if let Some(near) = closest(name, names()).filter(is_slip) {
@@ -348,10 +419,9 @@ impl Finder<'_> {
             return None;
         }
         let last = &*path.steps.last()?.name;
-        let others = self.modules.get(last).into_iter().flatten().copied().filter(|number| *number != own);
-        let others: Vec<usize> = others.collect();
-        // One that some script moves is where it belongs until then.
-        if others.iter().any(|other| nodes.around(*other).any(|number| self.moved.contains(&number))) {
+        let is_module = |number: &usize| *number != own && nodes.0[*number].thing.class == "ModuleScript";
+        let others: Vec<usize> = self.things.get(last).into_iter().flatten().copied().filter(is_module).collect();
+        if others.iter().any(|other| self.is_moved(*other)) {
             return None;
         }
         let Some(first) = others.first() else {
@@ -359,11 +429,88 @@ impl Finder<'_> {
             return meant(likely.min_by_key(|other| other.len().abs_diff(name.len()))?);
         };
         let home = nodes.place(nodes.0[*first].parent?);
-        let one = if is_last { "one".to_owned() } else { format!("a \"{last}\"") };
-        Some(match others.len() {
-            1 => format!("{begin} There is {one} in {home}."),
-            _ => format!("{begin} There is {one} in other places, such as {home}."),
+        Some(format!("{begin} {}", elsewhere(last, is_last, others.len(), &home)))
+    }
+
+    /// `Assets.WeaponSounds.Fire:Clone()`, which can be about any thing.
+    fn no_thing(&mut self, own: usize, path: &Path, at: usize, step: usize, found: &Found) -> Option<String> {
+        let nodes = self.nodes;
+        let goes_up = path.base == Base::Script && path.steps.first().is_some_and(|step| &*step.name == "Parent");
+        if goes_up && !nodes.runs_there(own) || self.may_be_there(path, at, step, false) {
+            return None;
+        }
+        let place = &nodes.0[at];
+        let (name, rest) = (&*path.steps[step].name, &path.steps[step + 1..]);
+        let begin = format!("{} has no \"{name}\".", nodes.place(at));
+        let beside = place.children.iter().filter(|number| nodes.leads_on(**number, rest));
+        let beside = beside.map(|number| &*nodes.0[*number].thing.name);
+        let beside: Vec<&str> = beside.chain(place.thing.unread.iter().map(|name| &**name)).collect();
+        let is_used = |near: &str| found.paths.iter().any(|path| path.steps.iter().any(|step| &*step.name == near));
+        let is_slip = |near: &&str| is_slip(name, near, || is_used(near));
+        let near = closest(name, beside.iter().copied()).filter(is_slip);
+        let likely = || beside.iter().copied().filter(is_slip).filter(|other| is_part(name, other));
+        if let Some(near) = near.or_else(|| likely().min_by_key(|other| other.len().abs_diff(name.len()))) {
+            return Some(format!("{begin} Did you mean \"{near}\"?"));
+        }
+        // What a script waits for can be put there by another one.
+        if path.steps[step].is_child && self.is_open {
+            return None;
+        }
+        (step..path.steps.len()).rev().find_map(|last| {
+            let (home, count) = self.home(own, path, at, step..last)?;
+            Some(format!("{begin} {}", elsewhere(&path.steps[last].name, last == step, count, &home)))
         })
+    }
+
+    /// Where the thing is that `path` leads to with the step after `before`, if it is clear enough that this one is
+    /// meant. Also how many there are.
+    fn home(&self, own: usize, path: &Path, at: usize, before: std::ops::Range<usize>) -> Option<(String, usize)> {
+        let nodes = self.nodes;
+        let (last, rest) = path.steps[before.end..].split_first()?;
+        let before = &path.steps[before];
+        let is_from_script = path.base == Base::Script;
+        let is_other = |number: &usize| {
+            (is_from_script || nodes.around(*number).all(|number| number != own)) && nodes.leads_on(*number, rest)
+        };
+        let all: Vec<usize> = self.things.get(&*last.name).into_iter().flatten().copied().filter(is_other).collect();
+        if all.iter().any(|number| self.is_moved(*number)) {
+            return None;
+        }
+        // How many of the names in front of the last one are right.
+        let fits = |number: usize| {
+            let names = nodes.around(number).skip(1).map(|number| &*nodes.0[number].thing.name);
+            names.zip(before.iter().skip(1).rev()).take_while(|(name, step)| *name == &*step.name).count()
+        };
+        let most = all.iter().map(|number| fits(*number)).max().unwrap_or(0);
+        if most > 0 {
+            let best: Vec<usize> = all.into_iter().filter(|number| fits(*number) == most).collect();
+            return Some((nodes.place(nodes.0[best[0]].parent?), best.len()));
+        }
+        // One "Parent" too many or too few, or a folder left out.
+        let is_script =
+            |number: usize| matches!(&*nodes.0[number].thing.class, "ModuleScript" | "Script" | "LocalScript");
+        let is_folder = |number: usize| nodes.0[number].thing.class == "Folder";
+        let is_close = |number: &&usize| {
+            let Some(home) = nodes.0[**number].parent else { return false };
+            is_from_script && nodes.around(own).any(|number| number == home)
+                || !is_folder(**number) && (nodes.0[home].parent == Some(at) || nodes.0[at].parent == Some(home))
+        };
+        if let Some(close) = all.iter().find(is_close).filter(|_| before.is_empty()) {
+            return Some((nodes.place(nodes.0[*close].parent?), 1));
+        }
+        let models =
+            self.unread.get(&*last.name).into_iter().flatten().filter(|home| self.has_model(**home, &last.name));
+        let homes: Vec<usize> =
+            all.iter().filter_map(|number| nodes.0[*number].parent).chain(models.copied()).collect();
+        // Folders in different places are often called the same, and git doesn't have those that are empty.
+        let is_clear = homes.len() == 1 && !all.iter().any(|number| is_script(*number) || is_folder(*number));
+        is_clear.then(|| (nodes.place(homes[0]), 1))
+    }
+
+    /// Whether there is a file with a model of this name, which couldn't be read.
+    fn has_model(&self, home: usize, name: &str) -> bool {
+        let folder = self.nodes.0[home].thing.folder.as_deref();
+        folder.is_some_and(|folder| ["rbxm", "rbxmx"].iter().any(|end| folder.join(format!("{name}.{end}")).is_file()))
     }
 
     /// `require(Shared)`, where that is a folder.
@@ -402,6 +549,31 @@ impl Finder<'_> {
             && gives((self.source)(number), name);
         let place = self.nodes.place(number);
         is_it.then(|| format!("\"{name}\" is in what the module {place} gives, not in the module itself. First load it with \"require\"."))
+    }
+}
+
+/// Whether a file is named as only other programs name them: "Shop.local.luau", "Shop.legacy.luau", "init.model.json".
+fn is_of_another_program(thing: &Thing) -> bool {
+    match &*thing.class {
+        "ModuleScript" => [".local", ".legacy"].iter().any(|end| thing.name.ends_with(end)),
+        _ => thing.name == "init",
+    }
+}
+
+/// Whether `near` can be meant where `name` is written. Somebody who uses both of them knows both names. And "Level3" is
+/// no slip for "Level2".
+fn is_slip(name: &str, near: &str, is_used: impl FnOnce() -> bool) -> bool {
+    let letters = |name: &str| name.chars().filter(|sign| !sign.is_ascii_digit()).collect::<String>();
+    near.eq_ignore_ascii_case(name) || letters(near) != letters(name) && !is_used()
+}
+
+/// Where a thing with the last name of a way is.
+fn elsewhere(last: &str, is_last: bool, count: usize, home: &str) -> String {
+    match (is_last, count) {
+        (true, 1) => format!("There is one in {home}."),
+        (true, _) => format!("There is one in other places, such as {home}."),
+        (false, 1) => format!("\"{last}\" is in {home}."),
+        (false, _) => format!("\"{last}\" is in other places, such as {home}."),
     }
 }
 
