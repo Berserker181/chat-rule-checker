@@ -13,6 +13,7 @@ const LISTS: [&str; 3] = ["wally.toml", "pesde.toml", "rotriever.toml"];
 /// The packages that the lists of one folder name.
 #[derive(Default)]
 pub struct Listed {
+    folder: PathBuf,
     /// The names that the scripts use for them, each with "wally.toml" or whichever file lists it.
     names: Vec<(&'static str, String)>,
 }
@@ -41,6 +42,11 @@ impl Listed {
         self.names.iter().find(|(_, other)| other == name).map(|(file, _)| *file)
     }
 
+    /// Whether this is about everything in a folder, not only about a part of it.
+    pub fn is_for(&self, folder: &Path) -> bool {
+        std::fs::canonicalize(folder).is_ok_and(|folder| folder.starts_with(&self.folder))
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.file_with(name).is_some()
     }
@@ -63,7 +69,8 @@ impl Lists {
                 let mut listed = None;
                 for file in LISTS {
                     if let Ok(text) = std::fs::read_to_string(around.join(file)) {
-                        listed.get_or_insert_with(Listed::default).read(file, &text);
+                        let empty = || Listed { folder: around.to_owned(), ..Listed::default() };
+                        listed.get_or_insert_with(empty).read(file, &text);
                     }
                 }
                 listed.map(Rc::new)

@@ -227,6 +227,13 @@ fn a_listed_package_is_only_where_the_tool_puts_it() {
     assert_eq!(package("list-right", LIST, &right), [""; 0]);
     let other = [("src/init.luau", "return require(script.Broom).new()")];
     assert_eq!(package("list-other", LIST, &other), [""; 0]);
+    // A part of it has its own list, and only what is there already says where those are.
+    let part = [inside[0], ("wally.toml", ""), ("src/Parts/wally.toml", LIST)];
+    assert_eq!(package("list-of-part", "", &part), [""; 0]);
+    let there = [&part[..], &[("src/Janitor.luau", SHOP)]].concat();
+    let wanted = "failing-line Handle:1 ReplicatedStorage.Kit.Parts has no \"Janitor\". There is one in \
+                  ReplicatedStorage.Kit.";
+    assert_eq!(package("list-there", "", &there), [wanted]);
     // The files say that there is more, or git leaves it out.
     let ignored = [init[0], (".gitignore", "/src/Janitor.lua\n")];
     assert_eq!(package("list-ignored", LIST, &ignored), [""; 0]);
@@ -265,6 +272,9 @@ fn a_game_has_its_packages_in_one_folder() {
     let without = [files(&there)[0], there[0]];
     let near = "failing-line Main:1 ReplicatedStorage.Packages has no \"janitor\". Did you mean \"Janitor\"?";
     assert_eq!(required("list-gone", script, &without), [near]);
+    // An empty folder can be another repository, which gives itself a name.
+    let folder = [without[0], ("Packages/Janitor/readme.md", ""), ("Packages/Broom.lua", SHOP)];
+    assert_eq!(required("list-folder", script, &folder), [""; 0]);
 }
 
 /// Only the packages that a package lists are beside it.

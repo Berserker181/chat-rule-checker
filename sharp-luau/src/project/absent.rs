@@ -486,8 +486,11 @@ impl Finder<'_> {
         if let Some(near) = closest(name, names()).filter(is_slip) {
             return meant(near);
         }
-        if let Some(file) = listed.filter(|_| is_last && !nodes.is_part) {
-            let homes = self.homes_of_packages()?;
+        let last = &*path.steps.last()?.name;
+        let is_module = |number: &usize| *number != own && nodes.all[*number].thing.class == "ModuleScript";
+        let others: Vec<usize> = self.things.get(last).into_iter().flatten().copied().filter(is_module).collect();
+        if let Some(file) = listed.filter(|_| is_last && others.is_empty() && !nodes.is_part) {
+            let homes = self.homes_of_packages(list.as_deref()?)?;
             return Some(format!("{begin} It is a package from \"{file}\", and those are {homes}."));
         }
         // What a script waits for can be put there by another one.
@@ -499,9 +502,6 @@ impl Finder<'_> {
         if nodes.is_part && (!is_last || nodes.all[own].thing.folder.is_some()) {
             return None;
         }
-        let last = &*path.steps.last()?.name;
-        let is_module = |number: &usize| *number != own && nodes.all[*number].thing.class == "ModuleScript";
-        let others: Vec<usize> = self.things.get(last).into_iter().flatten().copied().filter(is_module).collect();
         if others.iter().any(|other| self.is_moved(*other)) {
             return None;
         }
@@ -520,10 +520,13 @@ impl Finder<'_> {
     }
 
     /// Where the packages of a game are, or those that a package needs. A sentence goes on with it.
-    fn homes_of_packages(&self) -> Option<String> {
+    fn homes_of_packages(&self, list: &Listed) -> Option<String> {
         let nodes = self.nodes;
         if nodes.is_library {
-            return Some(format!("beside {}", nodes.shown(*nodes.all[0].children.first()?)));
+            // A part with its own list has them somewhere else.
+            let package = *nodes.all[0].children.first()?;
+            let is_its_list = nodes.all[package].thing.folder.as_deref().is_some_and(|folder| list.is_for(folder));
+            return is_its_list.then(|| format!("beside {}", nodes.shown(package)));
         }
         let is_home = |number: &usize| is_for_packages(&nodes.all[*number].thing.name);
         let is_first = |number: &usize| nodes.all[*number].parent.is_none_or(|parent| !nodes.all[parent].is_package);
@@ -561,7 +564,8 @@ impl Finder<'_> {
         if let Some((file, other)) = list.and_then(|list| list.names().find(is_it).map(|it| (list.file_with(it), it))) {
             return Some(format!("{begin} \"{}\" calls it \"{other}\".", file.unwrap_or_default()));
         }
-        let mut there = nodes.all[at].children.iter().map(|number| &*nodes.all[*number].thing.name);
+        let there = nodes.all[at].children.iter().map(|number| &nodes.all[*number].thing);
+        let mut there = there.filter(|thing| thing.class == "ModuleScript").map(|thing| &*thing.name);
         let other = there.find(is_it).filter(|_| is_home)?;
         Some(format!("{begin} Did you mean \"{other}\"?"))
     }
