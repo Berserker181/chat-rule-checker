@@ -247,6 +247,10 @@ impl Reader {
         }
         let is_found = found.is_some();
         let mut thing = found.unwrap_or_default();
+        if path.is_some() && !is_found {
+            // Whatever belongs there can be a module.
+            thing.unread.push("init".into());
+        }
         thing.name = clean(name);
         let class = node.get("$className").and_then(Json::text);
         if thing.class.is_empty() || thing.class == "Folder" {
@@ -274,7 +278,10 @@ impl Reader {
                 break;
             }
             let class = thing.class.clone();
-            thing.children.extend(self.node(folder, node, child, Some(&class), manner, depth + 1));
+            match self.node(folder, node, child, Some(&class), manner, depth + 1) {
+                Some(child) => thing.children.push(child),
+                None => thing.unread.push(clean(child)),
+            }
         }
         self.count(1);
         Some(thing)
@@ -351,9 +358,11 @@ impl Reader {
             };
             thing.name = clean(&name);
             thing.is_whole = true;
+            thing.folder = Some(path.to_owned());
             for name in names.iter().filter(|name| !is_init(name) && !name.starts_with('.')) {
-                if let Some(child) = reader.look(&path.join(name), Some(&names), manner) {
-                    thing.children.push(child);
+                match reader.look(&path.join(name), Some(&names), manner) {
+                    Some(child) => thing.children.push(child),
+                    None => thing.unread.push(clean(stem(name))),
                 }
             }
             for meta in ["init.meta.json", "init.meta.jsonc"] {
@@ -481,6 +490,15 @@ impl Reader {
     }
 }
 
+/// What a thing would be called that Rojo makes from a file with this name.
+fn stem(name: &str) -> &str {
+    let is_known = |ending: &&&str| name.ends_with(**ending);
+    match ENDINGS.iter().filter(is_known).max_by_key(|ending| ending.len()) {
+        Some(ending) => &name[..name.len() - ending.len()],
+        None => name.rsplit_once('.').map_or(name, |(stem, _)| stem),
+    }
+}
+
 /// The name of a file as somebody would write it: "src/a.luau" and not "./lib/../src/a.luau".
 pub fn shown(path: &Path) -> String {
     let mut parts: Vec<String> = Vec::new();
@@ -505,6 +523,32 @@ const INIT: [&str; 8] = [
     "init.client.lua",
     "init.plugin.luau",
     "init.plugin.lua",
+];
+
+/// What Rojo takes away from the name of a file.
+const ENDINGS: [&str; 22] = [
+    ".server.luau",
+    ".server.lua",
+    ".client.luau",
+    ".client.lua",
+    ".plugin.luau",
+    ".plugin.lua",
+    ".luau",
+    ".lua",
+    ".meta.json",
+    ".meta.jsonc",
+    ".model.json",
+    ".model.jsonc",
+    ".project.json",
+    ".project.jsonc",
+    ".json",
+    ".jsonc",
+    ".rbxmx",
+    ".rbxm",
+    ".toml",
+    ".yaml",
+    ".csv",
+    ".txt",
 ];
 
 /// A module that gives something, and nobody knows what.

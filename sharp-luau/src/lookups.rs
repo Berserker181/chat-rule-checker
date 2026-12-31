@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::ast::{Ast, BinOp, Call, Expr, ExprKind, LocalId, StatKind};
+use crate::ast::{Ast, BinOp, Call, Expr, ExprKind, LocalId, Stat, StatKind};
 use crate::budget::{self, Budget, Over};
 use crate::diag::LineMap;
 use crate::game::{on_all_cores, STACK};
@@ -40,6 +40,8 @@ pub struct Step {
     pub name: Arc<str>,
     /// It can only be a child, and no property: `WaitForChild("Door")`.
     pub is_child: bool,
+    /// Where in the text the way up to this name ends.
+    pub at: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +51,8 @@ pub struct Path {
     /// So many of them are behind a variable, and are asked for where it gets its value.
     pub before: usize,
     pub line: u32,
+    /// Written as a text: `require("./Shop")`.
+    pub is_text: bool,
 }
 
 /// What one script says.
@@ -59,6 +63,39 @@ pub struct Found {
     named: HashSet<Arc<str>>,
     /// The same, for names that begin like this.
     begins: HashSet<Arc<str>>,
+    /// Only [`uses`] looks for these.
+    pub uses: Uses,
+}
+
+/// What a script does with the things that it goes to.
+#[derive(Default, Debug, PartialEq)]
+pub struct Uses {
+    /// What each "require" loads. Errors aren't caught there.
+    pub loaded: Vec<Path>,
+    /// What a function is called on, with the name of the function: `script.Shop.open()`, `script.Shop:Open()`.
+    pub called: Vec<(Path, Arc<str>)>,
+    /// What gets another parent, and which one. Nothing for what isn't known.
+    pub moved: Vec<(Option<Path>, Option<Path>)>,
+}
+
+/// The names that some script writes as a text, or gives to a thing. Something with such a name can be missing.
+#[derive(Default)]
+pub struct Named<'f> {
+    whole: HashSet<&'f str>,
+    begins: HashSet<&'f str>,
+}
+
+impl<'f> Named<'f> {
+    pub fn new(all: impl Iterator<Item = &'f Found> + Clone) -> Self {
+        let whole = all.clone().flat_map(|found| &found.named).map(|name| &**name).collect();
+        Self { whole, begins: all.flat_map(|found| &found.begins).map(|name| &**name).collect() }
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        let ends = name.char_indices().map(|(at, _)| at).filter(|at| *at >= SHORTEST);
+        self.whole.contains(name)
+            || !self.begins.is_empty() && ends.chain([name.len()]).any(|at| self.begins.contains(&name[..at]))
+    }
 }
 
 /// A way that has to lead somewhere.
@@ -84,19 +121,13 @@ impl Lookups {
     pub fn ask(&mut self, scripts: &[(usize, Arc<str>)], budget: &Arc<Budget>) -> Vec<Asked> {
         self.read(scripts, budget);
         let all = || self.known.values().map(|(_, found)| found);
-        let named: HashSet<&str> = all().flat_map(|found| &found.named).map(|name| &**name).collect();
-        let begins: HashSet<&str> = all().flat_map(|found| &found.begins).map(|name| &**name).collect();
-        let may_miss = |name: &str| {
-            let ends = name.char_indices().map(|(at, _)| at).filter(|at| *at >= SHORTEST);
-            named.contains(name)
-                || !begins.is_empty() && ends.chain([name.len()]).any(|at| begins.contains(&name[..at]))
-        };
+        let named = Named::new(all().map(|found| &**found));
         let mut asked: Vec<Asked> = Vec::new();
         for (number, _) in scripts {
             // A script often writes the same way in many lines. The first one is enough.
             let mut seen = HashSet::new();
             for path in &self.known.get(number).map(|(_, found)| found.clone()).unwrap_or_default().paths {
-                let sure = path.steps.iter().take_while(|step| !may_miss(&step.name)).count();
+                let sure = path.steps.iter().take_while(|step| !named.has(&step.name)).count();
                 if sure <= path.before {
                     continue;
                 }
@@ -132,13 +163,8 @@ impl Lookups {
                 _ => new.push((*number, source.clone())),
             }
         }
-        // Deeply nested code needs a deep stack, on this thread too.
-        let work = || on_all_cores(new, |(number, source)| (number, budget::within(budget, || read(&source)), source));
-        let all = std::thread::scope(|scope| {
-            let thread = std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, work);
-            thread.ok().and_then(|thread| thread.join().ok())
-        });
-        for (number, found, source) in all.into_iter().flatten() {
+        let all = on_deep_stacks(new, |(number, source)| (number, budget::within(budget, || read(&source)), source));
+        for (number, found, source) in all {
             // One that takes too long asks nothing. If the whole check was stopped, the next one reads it again.
             let source = if matches!(found, Err(Over::Cancelled | Over::Time)) { "".into() } else { source };
             self.known.insert(number, (source, Arc::new(found.unwrap_or_default())));
@@ -146,8 +172,32 @@ impl Lookups {
     }
 }
 
+/// Runs `work` on every item. Deeply nested code needs a deep stack, also if there is only one core.
+fn on_deep_stacks<T: Send, R: Send>(items: Vec<T>, work: impl Fn(T) -> R + Sync + Send) -> Vec<R> {
+    let all = std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, || on_all_cores(items, work));
+        thread.ok().and_then(|thread| thread.join().ok())
+    });
+    all.unwrap_or_default()
+}
+
+/// The same as [`uses`] for each of these scripts, which have numbers.
+pub fn all_uses(scripts: Vec<(usize, &str)>) -> Vec<(usize, Found)> {
+    let budget = Arc::default();
+    on_deep_stacks(scripts, |(number, source)| (number, budget::within(&budget, || uses(source)).unwrap_or_default()))
+}
+
 /// Reads the ways in a script. One with a mistake has none.
 pub fn read(source: &str) -> Found {
+    look(source, false)
+}
+
+/// The same, with what the script does with the things.
+pub fn uses(source: &str) -> Found {
+    look(source, true)
+}
+
+fn look(source: &str, wants_uses: bool) -> Found {
     let parsed = parser::parse(source.as_bytes());
     if !parsed.errors.is_empty() {
         return Found::default();
@@ -162,7 +212,15 @@ pub fn read(source: &str) -> Found {
         keys: HashMap::new(),
     };
     let lines = LineMap::new(source.as_bytes());
-    ast.main.body.each_expr(&mut |expr| reader.see(expr, &lines));
+    ast.main.body.each_expr(&mut |expr| {
+        if wants_uses {
+            reader.uses(expr, &lines);
+        }
+        reader.see(expr, &lines);
+    });
+    if wants_uses {
+        ast.main.body.each_stat(&mut |stat| reader.moves(stat, &lines));
+    }
     reader.finish(ast)
 }
 
@@ -250,7 +308,83 @@ impl<'t> Reader<'t> {
             Base::Alias | Base::Unknown => false,
         };
         if is_fixed && steps.len() > before {
-            self.found.paths.push(Path { base, steps, before, line: lines.line(place.0) });
+            self.found.paths.push(Path { base, steps, before, line: lines.line(place.0), is_text: false });
+        }
+    }
+
+    /// The way to a thing, if it begins at the game or the script.
+    fn path(&self, expr: &'t Expr, lines: &LineMap) -> Option<Path> {
+        let mut steps = Vec::new();
+        let (base, before) = match self.follow(expr, &mut steps, 0) {
+            (Base::Unknown | Base::Alias, _) => return None,
+            found => found,
+        };
+        Some(Path { base, steps, before, line: lines.line(expr.span.start), is_text: false })
+    }
+
+    fn uses(&mut self, expr: &'t Expr, lines: &LineMap) {
+        let ExprKind::Call(call) = &expr.kind else { return };
+        if expr.span.start < self.quiet {
+            return;
+        }
+        if loads(call) {
+            let loaded = call.args.first().and_then(|module| self.loaded(module, lines));
+            self.found.uses.loaded.extend(loaded);
+            return;
+        }
+        let (object, name) = match (&call.method, &call.func.kind) {
+            (Some((name, _)), _) => (&call.func, name),
+            (None, ExprKind::Field(object, name, _)) => (&**object, name),
+            _ => return,
+        };
+        let called = self.path(object, lines).filter(|path| !path.steps.is_empty());
+        self.found.uses.called.extend(called.map(|path| (path, (&**name).into())));
+    }
+
+    /// What `require` gets: a thing, or a text such as "./Shop".
+    fn loaded(&self, module: &'t Expr, lines: &LineMap) -> Option<Path> {
+        let Some(text) = self.text(module, 0) else { return self.path(module, lines) };
+        let mut names = Vec::new();
+        let base = ways::to_text(&text, &mut names);
+        let at = module.span.end;
+        let steps = names.into_iter().map(|name| Step { name, is_child: false, at }).collect();
+        let line = lines.line(module.span.start);
+        matches!(base, Base::Game | Base::Script).then_some(Path { base, steps, before: 0, line, is_text: true })
+    }
+
+    /// `shop.Parent = workspace`
+    fn moves(&mut self, stat: &'t Stat, lines: &LineMap) {
+        let StatKind::Assign { targets, values } = &stat.kind else { return };
+        for (target, value) in targets.iter().zip(values) {
+            let ExprKind::Field(object, name, _) = &target.kind else { continue };
+            let original = self.original(object, 0);
+            if &**name == "Parent" && !self.is_new(original) {
+                self.found.uses.moved.push((self.path(original, lines), self.path(value, lines)));
+            }
+        }
+    }
+
+    /// `Instance.new("Folder")`
+    fn is_new(&self, expr: &'t Expr) -> bool {
+        let value = if let ExprKind::Local(id) = expr.kind { self.values.get(&id).copied() } else { Some(expr) };
+        let Some(ExprKind::Call(call)) = value.map(|value| &value.kind) else { return false };
+        matches!(&call.func.kind, ExprKind::Field(object, name, _)
+            if &**name == "new" && matches!(&object.kind, ExprKind::Global(name) if &**name == "Instance"))
+    }
+
+    /// What this is a copy of, or else the thing itself.
+    fn original(&self, expr: &'t Expr, depth: usize) -> &'t Expr {
+        match &expr.kind {
+            ExprKind::Group(inner) => self.original(inner, depth),
+            ExprKind::Call(call) if call.method.as_ref().is_some_and(|(name, _)| &**name == "Clone") => &call.func,
+            ExprKind::Local(id) if depth < DEEP => match self.values.get(id) {
+                Some(value) => match self.original(value, depth + 1) {
+                    same if std::ptr::eq(same, *value) => expr,
+                    original => original,
+                },
+                None => expr,
+            },
+            _ => expr,
         }
     }
 
@@ -290,15 +424,18 @@ impl<'t> Reader<'t> {
     }
 
     fn link(&self, expr: &'t Expr) -> Option<Link<'t>> {
+        let at = expr.span.end;
         Some(match &expr.kind {
-            ExprKind::Field(object, name, _) => Link::Step(object, Step { name: (&**name).into(), is_child: false }),
-            ExprKind::Index(object, key) => Link::Step(object, Step { name: self.text(key, 0)?, is_child: false }),
+            ExprKind::Field(object, name, _) => {
+                Link::Step(object, Step { name: (&**name).into(), is_child: false, at })
+            }
+            ExprKind::Index(object, key) => Link::Step(object, Step { name: self.text(key, 0)?, is_child: false, at }),
             ExprKind::Call(call) => {
                 let (method, _) = call.method.as_ref()?;
                 let name = self.text(call.args.first()?, 0)?;
                 match (&**method, call.args.len()) {
-                    ("GetService", 1) => Link::Step(&call.func, Step { name, is_child: false }),
-                    ("WaitForChild", 1) => Link::Step(&call.func, Step { name, is_child: true }),
+                    ("GetService" | "FindService", 1) => Link::Step(&call.func, Step { name, is_child: false, at }),
+                    ("WaitForChild", 1) => Link::Step(&call.func, Step { name, is_child: true, at }),
                     ("WaitForChild" | "FindFirstChild", _) => Link::Maybe(&call.func, name),
                     _ => return None,
                 }
@@ -315,7 +452,7 @@ impl<'t> Reader<'t> {
                 "game" => (Base::Game, 0),
                 "script" => (Base::Script, 0),
                 "workspace" => {
-                    steps.push(Step { name: "Workspace".into(), is_child: false });
+                    steps.push(Step { name: "Workspace".into(), is_child: false, at: expr.span.end });
                     (Base::Game, 1)
                 }
                 _ => (Base::Unknown, 0),
@@ -330,7 +467,7 @@ impl<'t> Reader<'t> {
             _ => {
                 let (object, step) = match self.link(expr) {
                     Some(Link::Step(object, step)) => (object, step),
-                    Some(Link::Maybe(object, name)) => (object, Step { name, is_child: true }),
+                    Some(Link::Maybe(object, name)) => (object, Step { name, is_child: true, at: expr.span.end }),
                     None => return (Base::Unknown, 0),
                 };
                 let result = self.follow(object, steps, depth);
@@ -344,6 +481,11 @@ impl<'t> Reader<'t> {
 /// `pcall(function() ... end)`
 fn catches(call: &Call) -> bool {
     call.method.is_none() && matches!(&call.func.kind, ExprKind::Global(name) if matches!(&**name, "pcall" | "xpcall"))
+}
+
+/// `require(module)`
+fn loads(call: &Call) -> bool {
+    call.method.is_none() && matches!(&call.func.kind, ExprKind::Global(name) if &**name == "require")
 }
 
 fn beginning(text: &[u8]) -> Option<Arc<str>> {

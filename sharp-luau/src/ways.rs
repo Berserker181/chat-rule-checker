@@ -123,7 +123,7 @@ impl<'t> Ways<'_, 't> {
                 let name = call.args.first().and_then(|arg| (self.name)(arg)).filter(|name| !name.is_empty());
                 let base = self.to(&call.func, steps, depth);
                 match (call.method.as_ref().map(|(name, _)| &**name), name) {
-                    (Some("WaitForChild" | "GetService"), Some(name)) => {
+                    (Some("WaitForChild" | "GetService" | "FindService"), Some(name)) => {
                         steps.push(name);
                         return base;
                     }
@@ -159,7 +159,7 @@ pub fn is_foreign(text: &str) -> bool {
 }
 
 /// `require("./Shop")`, as Luau reads it.
-fn to_text(text: &str, steps: &mut Vec<Arc<str>>) -> Base {
+pub fn to_text(text: &str, steps: &mut Vec<Arc<str>>) -> Base {
     if is_foreign(text) {
         return Base::Unknown;
     }

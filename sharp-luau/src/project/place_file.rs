@@ -80,6 +80,7 @@ fn thing(dom: &WeakDom, one: &Instance, tree: &mut Tree, depth: usize) -> Thing 
         file: None,
         is_whole: true,
         children,
+        ..Thing::default()
     }
 }
 

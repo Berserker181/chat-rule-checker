@@ -85,7 +85,7 @@ pub struct Script<'a> {
     pub runs: Runs,
 }
 
-fn is_test(name: &str) -> bool {
+pub(crate) fn is_test(name: &str) -> bool {
     [".spec", ".test", "_spec", "_test"].iter().any(|end| name.ends_with(end))
 }
 

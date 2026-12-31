@@ -92,11 +92,13 @@ pub fn check(tree: Tree, wishes: &Wishes) -> Result<Checked, String> {
     let has_unseen = notes.iter().any(is_missing);
     let is_whole = !notes.iter().any(|note| note.contains(".rbxm"));
     let is_part = tree.is_part;
+    // Without a project, nobody knows how the folders are called in the game.
+    let absent = if is_part { Vec::new() } else { super::absent::find(&tree) };
     let (game, sent) = Asked::new(tree)?;
     let texts = |all: &[String]| Json::List(all.iter().map(|one| one.as_str().into()).collect());
     let mut body = vec![
         ("numbers", texts(&sent.numbers)),
-        ("items", Json::List(Vec::new())),
+        ("items", Json::List(absent)),
         ("interpreter", wishes.mode.name().into()),
         ("hints", Json::Bool(wishes.hints)),
         ("unseen", Json::Bool(has_unseen)),

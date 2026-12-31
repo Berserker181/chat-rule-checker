@@ -4,6 +4,8 @@
 //! a file that Studio saved. Both make a [`Tree`]: the same things that the plugin sends. [`check`] hands them to the same
 //! server that the plugin talks to, so there is only one kind of check. [`report`] writes down what was found.
 
+pub mod absent;
+pub mod around;
 pub mod between;
 pub mod check;
 pub mod glob;
@@ -15,7 +17,7 @@ pub mod sarif;
 pub mod uses;
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::json::Json;
 
@@ -36,6 +38,11 @@ pub struct Thing {
     pub file: Option<String>,
     /// Everything that is in it comes from the disk, so nothing else is there.
     pub is_whole: bool,
+    /// The folder that it comes from.
+    pub folder: Option<PathBuf>,
+    /// The names of more things in it that are on the disk or belong there, but weren't read: models, files that the
+    /// project leaves out, and packages that aren't installed.
+    pub unread: Vec<String>,
     pub children: Vec<Self>,
 }
 
