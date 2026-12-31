@@ -72,8 +72,8 @@ pub struct Found {
 pub struct Uses {
     /// What each "require" loads. Errors aren't caught there.
     pub loaded: Vec<Path>,
-    /// What a function is called on, with the name of the function: `script.Shop.open()`, `script.Shop:Open()`.
-    pub called: Vec<(Path, Arc<str>)>,
+    /// What a field or method is asked of, with its name: `script.Shop.open`, `script.Shop:Open()`.
+    pub asked: Vec<(Path, Arc<str>)>,
     /// What gets another parent, and which one. Nothing for what isn't known.
     pub moved: Vec<(Option<Path>, Option<Path>)>,
 }
@@ -323,22 +323,24 @@ impl<'t> Reader<'t> {
     }
 
     fn uses(&mut self, expr: &'t Expr, lines: &LineMap) {
-        let ExprKind::Call(call) = &expr.kind else { return };
         if expr.span.start < self.quiet {
             return;
         }
-        if loads(call) {
-            let loaded = call.args.first().and_then(|module| self.loaded(module, lines));
-            self.found.uses.loaded.extend(loaded);
-            return;
-        }
-        let (object, name) = match (&call.method, &call.func.kind) {
-            (Some((name, _)), _) => (&call.func, name),
-            (None, ExprKind::Field(object, name, _)) => (&**object, name),
+        let (object, name) = match &expr.kind {
+            ExprKind::Call(call) if loads(call) => {
+                let loaded = call.args.first().and_then(|module| self.loaded(module, lines));
+                self.found.uses.loaded.extend(loaded);
+                return;
+            }
+            ExprKind::Call(call) => match &call.method {
+                Some((name, _)) => (&call.func, name),
+                None => return,
+            },
+            ExprKind::Field(object, name, _) => (&**object, name),
             _ => return,
         };
-        let called = self.path(object, lines).filter(|path| !path.steps.is_empty());
-        self.found.uses.called.extend(called.map(|path| (path, (&**name).into())));
+        let asked = self.path(object, lines).filter(|path| !path.steps.is_empty());
+        self.found.uses.asked.extend(asked.map(|path| (path, (&**name).into())));
     }
 
     /// What `require` gets: a thing, or a text such as "./Shop".

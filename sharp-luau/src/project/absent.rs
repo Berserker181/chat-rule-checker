@@ -237,7 +237,7 @@ impl Finder<'_> {
         // if module:IsA("ModuleScript") then require(module) end
         let calls: Vec<_> = found
             .uses
-            .called
+            .asked
             .iter()
             .filter_map(|(path, name)| {
                 let End::At(number) = self.nodes.follow(own, path, &self.moved) else { return None };

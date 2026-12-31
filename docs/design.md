@@ -365,6 +365,13 @@ Before, `require(script.Parent.Config)` led to every script called Config. Now t
 - **It looks again after every change,** also when only a thing in the game got another name. It pauses between two names, before and after a check, so that Studio doesn't freeze.
 - **What it can't know:** things that a free model or a script in a package makes under a calculated name. So it is "likely", and says "right now".
 
+A project on a disk has less than the game: models, packages and what somebody built in Studio aren't in it. So `sharp-luau game` only looks at what a script requires (`project/absent.rs`), and only says something if two things come together:
+
+- **The place is known.** Everything in it comes from a folder on the disk, without `$ignoreUnknownInstances`. Nothing with that name is there that couldn't be read, git doesn't ignore it, and no other repository belongs there (`project/around.rs`). It's no folder for packages, no script moves something there, and none has the name as a text.
+- **Something says what was meant.** One right beside it has nearly that name, or the same with one word more, or a module with that name is somewhere else. A name without any trace is nothing to go by: in the histories of public projects, almost half of these were files that somebody had only forgotten to add.
+
+`script.Parent.Shop` stops with an error, so that is a `failing-line`. `WaitForChild("Shop")` waits for ever and is a `missing-thing`, because another script can still put it there.
+
 ## What the checks know about how games are written (2026-12-27)
 
 These came from judging what the checker says about 60 public projects. Each has a case in `tests/accuracy/regressions/`.

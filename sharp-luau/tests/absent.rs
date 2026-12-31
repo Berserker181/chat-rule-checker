@@ -252,6 +252,7 @@ fn a_module_that_was_never_required() {
     let wanted = "failing-line Main:2 \"open\" is in what the module ReplicatedStorage.Shared.Shop gives, not in the module itself. First load it with \"require\".";
     assert_eq!(required("method", &format!("{SHARED}Shared.Shop:open(1)"), &[]), [wanted]);
     assert_eq!(required("field", &format!("{SHARED}print(Shared.Shop.open(1))"), &[]), [wanted]);
+    assert_eq!(required("value", &format!("{SHARED}print(Shared.Shop.open)"), &[]), [wanted]);
     let named = "local Shop = game.ReplicatedStorage.Shared.Shop\nShop.open(1)";
     assert_eq!(required("named", named, &[]), [wanted]);
     // What every object has.
