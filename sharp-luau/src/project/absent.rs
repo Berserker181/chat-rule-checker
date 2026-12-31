@@ -6,8 +6,10 @@
 //! files, and something with that name is somewhere else, or something with nearly that name is right there.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use super::around::{has_packages, is_for_packages, Around};
+use super::packages::{Listed, Lists};
 use super::{Thing, Tree};
 use crate::diag::LineMap;
 use crate::game;
@@ -40,6 +42,8 @@ struct Nodes {
     all: Vec<Node>,
     /// It is a folder without a project file. Nobody knows where it is in the game, and what else is there.
     is_part: bool,
+    /// It is a package or a plugin and no game. The first thing is only made up, and it is in that.
+    is_library: bool,
 }
 
 /// Where a way ends.
@@ -52,7 +56,7 @@ enum End {
 
 impl Nodes {
     fn new(tree: &Tree) -> Self {
-        let mut all = Self { all: Vec::new(), is_part: tree.is_part };
+        let mut all = Self { all: Vec::new(), is_part: tree.is_part, is_library: tree.is_library };
         for thing in &tree.things {
             all.add(thing, None, false);
         }
@@ -262,6 +266,7 @@ fn find<'s>(nodes: &'s Nodes, found: &'s [(usize, Found)], source: &'s dyn Fn(us
         things,
         unread,
         around: Around::default(),
+        lists: Lists::default(),
         is_open: found.iter().any(|(_, found)| found.uses.moved.contains(&(None, None))),
         is_of_rojo: !nodes.all.iter().any(|node| is_of_another_program(&node.thing)),
     };
@@ -309,6 +314,7 @@ struct Finder<'t> {
     /// In what the things are that have a name but couldn't be read.
     unread: HashMap<&'t str, Vec<usize>>,
     around: Around,
+    lists: Lists,
     /// Some script gives something another parent, and nobody knows what and where.
     is_open: bool,
     /// Rojo takes away what isn't in the files. Other programs leave it where it is.
@@ -404,14 +410,22 @@ impl Finder<'_> {
 
     /// Whether something with the name of this step can be there all the same, or gets there while the game runs.
     fn may_be_there(&mut self, path: &Path, at: usize, step: usize, is_module: bool) -> bool {
+        self.has_more(at) || self.may_get(path, at, step, is_module)
+    }
+
+    /// Whether the files may not say everything that is in this thing.
+    fn has_more(&self, at: usize) -> bool {
+        let place = &self.nodes.all[at];
+        !place.thing.is_whole || place.children.is_empty() && place.thing.unread.is_empty()
+    }
+
+    /// Whether something says that this name can be there, or a script can put it there.
+    fn may_get(&mut self, path: &Path, at: usize, step: usize, is_module: bool) -> bool {
         let place = &self.nodes.all[at];
         let name = &*path.steps[step].name;
         let is_unread = |other: &String| other.eq_ignore_ascii_case(name);
-        let is_empty = place.children.is_empty() && place.thing.unread.is_empty();
-        !place.thing.is_whole
-            || place.is_package
+        place.is_package
             || place.is_split
-            || is_empty
             || self.nodes.is_double(at)
             || self.filled.contains(&at)
             // No script can write a module. So a text is only its name if a copy of another one gets it.
@@ -434,12 +448,28 @@ impl Finder<'_> {
     /// `require(Shared.Shpo)`
     fn missing(&mut self, own: usize, path: &Path, at: usize, step: usize, loaded: &HashSet<usize>) -> Option<String> {
         let is_last = step + 1 == path.steps.len();
-        if self.may_be_there(path, at, step, is_last) {
+        let list = self.list_of(own);
+        if let Some(note) = self.other_name(path, at, step, list.as_deref()) {
+            return Some(note);
+        }
+        if self.may_get(path, at, step, is_last) {
             return None;
         }
         let (nodes, place) = (self.nodes, &self.nodes.all[at]);
         let name = &*path.steps[step].name;
         let begin = format!("{} has no \"{name}\".", nodes.shown(at));
+        let listed = list.as_ref().and_then(|list| list.file_with(name));
+        let is_listed = listed.is_some();
+        // Rojo makes a script with nothing in it from a single file.
+        let is_file = || self.is_of_rojo && place.thing.is_whole && place.thing.folder.is_none() && is_script(place);
+        if self.has_more(at) && !(is_file() && is_listed) {
+            let is_clear =
+                !nodes.is_part && !path.is_text && !(path.steps[step].is_child && self.is_open) && !is_listed;
+            let is_known = is_file() || !place.thing.is_whole;
+            let other = if is_clear && is_known { self.clearly(own, path, at, step, list.as_deref()) } else { None };
+            let home = nodes.shown(nodes.all[other?].parent?);
+            return Some(format!("{begin} {}", elsewhere(&path.steps.last()?.name, is_last, 1, &home)));
+        }
         // What is there instead: a module, or a folder with something in it.
         let fits = |number: &usize| {
             let node = &nodes.all[*number];
@@ -455,6 +485,10 @@ impl Finder<'_> {
         let meant = |near: &str| Some(format!("{begin} Did you mean \"{near}\"?"));
         if let Some(near) = closest(name, names()).filter(is_slip) {
             return meant(near);
+        }
+        if let Some(file) = listed.filter(|_| is_last && !nodes.is_part) {
+            let homes = self.homes_of_packages()?;
+            return Some(format!("{begin} It is a package from \"{file}\", and those are {homes}."));
         }
         // What a script waits for can be put there by another one.
         if path.steps[step].is_child && self.is_open {
@@ -477,6 +511,94 @@ impl Finder<'_> {
         };
         let home = nodes.shown(nodes.all[*first].parent?);
         Some(format!("{begin} {}", elsewhere(last, is_last, others.len(), &home)))
+    }
+
+    /// The list with the packages of a script.
+    fn list_of(&mut self, own: usize) -> Option<Rc<Listed>> {
+        let folder = self.nodes.around(own).find_map(|number| self.nodes.all[number].thing.folder.as_deref())?;
+        self.lists.around(folder)
+    }
+
+    /// Where the packages of a game are, or those that a package needs. A sentence goes on with it.
+    fn homes_of_packages(&self) -> Option<String> {
+        let nodes = self.nodes;
+        if nodes.is_library {
+            return Some(format!("beside {}", nodes.shown(*nodes.all[0].children.first()?)));
+        }
+        let is_home = |number: &usize| is_for_packages(&nodes.all[*number].thing.name);
+        let is_first = |number: &usize| nodes.all[*number].parent.is_none_or(|parent| !nodes.all[parent].is_package);
+        let there = (0..nodes.all.len()).find(|number| is_home(number) && is_first(number));
+        // Nobody got them yet.
+        let unread = || {
+            nodes.all.iter().enumerate().find_map(|(number, node)| {
+                let name = node.thing.unread.iter().find(|name| is_for_packages(name))?;
+                Some(format!("{}.{name}", nodes.shown(number)))
+            })
+        };
+        there.map(|number| nodes.shown(number)).or_else(unread).map(|place| format!("in {place}"))
+    }
+
+    /// `require(Packages.janitor)`, where the package is called "Janitor".
+    fn other_name(&self, path: &Path, at: usize, step: usize, list: Option<&Listed>) -> Option<String> {
+        let nodes = self.nodes;
+        // The way ends in the folder with the packages, or in front of it if nobody got them yet.
+        let is_home = is_for_packages(&nodes.all[at].thing.name);
+        if nodes.is_part || !is_home && !is_for_packages(&path.steps[step].name) {
+            return None;
+        }
+        let (home, step) = if is_home {
+            (nodes.shown(at), step)
+        } else {
+            (format!("{}.{}", nodes.shown(at), path.steps[step].name), step + 1)
+        };
+        let name = &*path.steps.get(step)?.name;
+        let plain = |name: &str| name.replace(['-', '_'], "").to_lowercase();
+        let is_it = |other: &&str| plain(other) == plain(name);
+        if list.is_some_and(|list| list.has(name)) {
+            return None;
+        }
+        let begin = format!("{home} has no \"{name}\".");
+        if let Some((file, other)) = list.and_then(|list| list.names().find(is_it).map(|it| (list.file_with(it), it))) {
+            return Some(format!("{begin} \"{}\" calls it \"{other}\".", file.unwrap_or_default()));
+        }
+        let mut there = nodes.all[at].children.iter().map(|number| &*nodes.all[*number].thing.name);
+        let other = there.find(is_it).filter(|_| is_home)?;
+        Some(format!("{begin} Did you mean \"{other}\"?"))
+    }
+
+    /// The module that a script means which looks where more can be than the files say, such as right in a service, if
+    /// that is clear all the same.
+    fn clearly(&self, own: usize, path: &Path, at: usize, step: usize, list: Option<&Listed>) -> Option<usize> {
+        let nodes = self.nodes;
+        let is_it = |number: &usize| {
+            let node = &nodes.all[*number];
+            *number != own && node.thing.class == "ModuleScript" && !node.is_package && !self.is_moved(*number)
+        };
+        // One "Parent" too many or too few.
+        let ups = path.steps.iter().take_while(|step| &*step.name == "Parent" && !step.is_child).count();
+        let with = |ups: usize| {
+            let up = Step { name: "Parent".into(), is_child: false, ..path.steps[0].clone() };
+            let steps = std::iter::repeat_n(up, ups).chain(path.steps[step..].iter().cloned());
+            match nodes.follow(own, &Path { steps: steps.collect(), ..path.clone() }, &self.moved) {
+                End::At(number) => Some(number).filter(is_it),
+                _ => None,
+            }
+        };
+        if path.base == Base::Script && ups == step {
+            if let Some(other) = ups.checked_sub(1).and_then(with).or_else(|| with(ups + 1)) {
+                return Some(other);
+            }
+        }
+        // Only what a package lists is beside it, and in a game the whole rest of a way says enough.
+        let is_beside = nodes.is_library && at == 0 && path.base == Base::Script && list.is_some();
+        let names: Vec<&str> = path.steps[step..].iter().map(|step| &*step.name).collect();
+        if !is_beside && (nodes.is_library || names.len() < 2) {
+            return None;
+        }
+        let is_same = |number: &usize| is_beside || nodes.names(*number).ends_with(&names);
+        let all = self.things.get(names.last()?).into_iter().flatten().copied();
+        let mut others = all.filter(|number| is_it(number) && is_same(number));
+        others.next().filter(|_| others.next().is_none())
     }
 
     /// `Assets.WeaponSounds.Fire:Clone()`, which can be about any thing.
@@ -534,8 +656,7 @@ impl Finder<'_> {
             return Some((nodes.shown(nodes.all[best[0]].parent?), best.len()));
         }
         // One "Parent" too many or too few, or a folder left out.
-        let is_script =
-            |number: usize| matches!(&*nodes.all[number].thing.class, "ModuleScript" | "Script" | "LocalScript");
+        let is_script = |number: usize| is_script(&nodes.all[number]);
         let is_folder = |number: usize| nodes.all[number].thing.class == "Folder";
         let is_close = |number: &&usize| {
             let Some(home) = nodes.all[**number].parent else { return false };
@@ -597,6 +718,10 @@ impl Finder<'_> {
         let place = self.nodes.shown(number);
         is_it.then(|| format!("\"{name}\" is in what the module {place} gives, not in the module itself. First load it with \"require\"."))
     }
+}
+
+fn is_script(node: &Node) -> bool {
+    matches!(&*node.thing.class, "ModuleScript" | "Script" | "LocalScript")
 }
 
 /// Whether a file is named as only other programs name them: "Shop.local.luau", "Shop.legacy.luau", "init.model.json".

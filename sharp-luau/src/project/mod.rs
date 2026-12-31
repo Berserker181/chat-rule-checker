@@ -9,6 +9,7 @@ pub mod around;
 pub mod between;
 pub mod check;
 pub mod glob;
+pub mod packages;
 #[cfg(feature = "place-files")]
 pub mod place_file;
 pub mod report;
@@ -57,6 +58,8 @@ pub struct Tree {
     pub notes: BTreeMap<String, usize>,
     /// It's a folder of which nobody said that the whole game is in it.
     pub is_part: bool,
+    /// The project isn't a game but one thing for a game, such as a package. It is put into the first of `things`.
+    pub is_library: bool,
 }
 
 impl Tree {
