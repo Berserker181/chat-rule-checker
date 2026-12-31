@@ -285,7 +285,7 @@ impl Parser {
     }
 
     fn on_new_line(&self) -> bool {
-        self.index == 0 || self.lines.line(self.span().start) != self.lines.line(self.previous().start)
+        self.index == 0 || self.lines.line(self.span().start) != self.lines.line(self.previous().end)
     }
 
     // ---------------------------------------------------------------- errors
