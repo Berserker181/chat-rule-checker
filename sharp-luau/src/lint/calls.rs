@@ -585,10 +585,12 @@ impl Linter<'_> {
                 }
             }
             _ if self.only_of_objects(&call.func, name, span) => {}
+            _ if self.method_of_child(&call.func, name) => {}
             _ => self.unknown_method(call, name, span),
         }
         let first = call.args.first();
         match &**name {
+            "GetPropertyChangedSignal" => self.property_of(ty, first),
             "GetService" | "FindService" if matches!(ty, Type::Object("DataModel", _)) => self.service(first),
             // An item of an enum can be asked for its enum.
             "IsA" if matches!(ty, Type::Object("EnumItem", _)) => {}
@@ -623,6 +625,47 @@ impl Linter<'_> {
             self.error("UnknownMember", span, format!("'{library}' has no function '{name}'{hint}"));
         }
         is_missing
+    }
+
+    /// "remote.OnClientEvents:Connect(...)": what the class doesn't have can only be a child, and a child has nothing
+    /// but the methods of Roblox's classes.
+    fn method_of_child(&mut self, child: &Expr, method: &str) -> bool {
+        let ExprKind::Field(object, name, span) = &child.ungrouped().kind else { return false };
+        let Type::Object(ty, exact) = self.infer(object) else { return false };
+        let is_child = self.api.inherits(ty, "Instance")
+            && self.api.member(ty, name).is_none()
+            && (exact || !self.api.descendant_has(ty, name))
+            && !self.api.hidden.contains_key(&**name);
+        let is_no_method =
+            || self.api.member("Instance", method).is_none() && !self.api.descendant_has("Instance", method);
+        if !is_child || !is_no_method() {
+            return false;
+        }
+        let hint = closest(name, self.api.member_names(ty));
+        // Roblox still knows some old names that start with a small letter, and doesn't list them all.
+        if hint.is_some_and(|hint| hint.eq_ignore_ascii_case(name)) {
+            return false;
+        }
+        let hint = did_you_mean(hint);
+        let message = format!("{ty} has no '{name}', and a child has no function '{method}'{hint}");
+        self.error("UnknownMember", *span, message);
+        true
+    }
+
+    /// Checks the name that "GetPropertyChangedSignal" gets.
+    fn property_of(&mut self, ty: Type, name: Option<&Expr>) {
+        let (Type::Object(ty, exact), Some(expr), Some(text)) = (ty, name, literal(name)) else { return };
+        let Ok(name) = std::str::from_utf8(text) else { return };
+        let is_there = self.api.member(ty, name).is_some()
+            || !exact && self.api.descendant_has(ty, name)
+            || self.api.hidden.contains_key(name);
+        let hint = closest(name, self.api.member_names(ty));
+        let is_old = hint.is_some_and(|hint| hint.eq_ignore_ascii_case(name));
+        if self.api.inherits(ty, "Instance") && !is_there && !is_old {
+            let hint = did_you_mean(hint);
+            let message = format!("{ty} has no property '{name}', so asking for its signal fails{hint}");
+            self.error("UnknownMember", expr.span, message);
+        }
     }
 
     fn object_method(&mut self, ty: &'static str, exact: bool, name: &Rc<str>, span: Span) {
