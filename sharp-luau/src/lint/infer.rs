@@ -410,9 +410,22 @@ impl Linter<'_> {
     /// size, are often only the start of a setting that other scripts put something else into.
     fn newly_made(&self, value: &Expr) -> Type {
         let ExprKind::Call(call) = &value.kind else { return Type::Unknown };
-        if call.method.is_some()
-            || !self.builtin_path(&call.func).is_some_and(|path| path == "Instance.new" || path.ends_with("Params.new"))
-        {
+        if let Some((method, _)) = &call.method {
+            // What "self" and other variables keep is only being found out here, so this can't ask for it.
+            let mut asks = false;
+            call.func.walk(&mut |part| {
+                asks |= matches!(part.kind, ExprKind::Local(id)
+                    if self.ast.locals[id].assigned() || &*self.ast.locals[id].name == "self");
+            });
+            if asks || !matches!(&**method, "Connect" | "Once" | "ConnectParallel") {
+                return Type::Unknown;
+            }
+            return match self.infer(value) {
+                made @ Type::Object("RBXScriptConnection", _) => made,
+                _ => Type::Unknown,
+            };
+        }
+        if !self.builtin_path(&call.func).is_some_and(|path| path == "Instance.new" || path.ends_with("Params.new")) {
             return Type::Unknown;
         }
         match self.infer_call(call) {
@@ -928,6 +941,34 @@ impl Linter<'_> {
         }
     }
 
+    /// The enum that this item is from: "Enum.KeyCode.E", "humanoid.RigType" and "humanoid:GetState()".
+    fn list_of(&self, item: &Expr) -> Option<&'static str> {
+        let (object, name) = match &item.ungrouped().kind {
+            ExprKind::Field(list, name, _) => match self.enum_of(list) {
+                Some(list) => return self.api.enums[list].contains_key(&**name).then_some(list),
+                None => (&**list, name),
+            },
+            ExprKind::Call(call) => (&call.func, &call.method.as_ref()?.0),
+            _ => return self.declared_enum(item),
+        };
+        let Type::Object(ty, _) = self.infer_owner(object) else { return self.declared_enum(item) };
+        self.api.member(ty, name)?.result?.strip_prefix("Enum.").filter(|list| !list.ends_with('?'))
+    }
+
+    /// The enum that somebody wrote as the type of this: "kind: Enum.HumanoidRigType".
+    fn declared_enum(&self, item: &Expr) -> Option<&'static str> {
+        let mut note = self.declared(item).filter(|_| self.is_second)?.note;
+        while let TypeKind::Optional(inner) = &note.kind {
+            note = inner;
+        }
+        match &note.kind {
+            TypeKind::Name { module: Some(module), name, .. } if &**module == "Enum" => {
+                self.api.enums.get_key_value(&**name).map(|(list, _)| *list)
+            }
+            _ => None,
+        }
+    }
+
     fn equality(&mut self, op: BinOp, a: &Expr, b: &Expr, types: [Type; 2], span: Span) {
         let result = if op == BinOp::Eq { "false" } else { "true" };
         for (side, other) in [(a, b), (b, a)] {
@@ -959,6 +1000,14 @@ impl Linter<'_> {
             let (ExprKind::Call(call), Ok(name)) = (&call.kind, std::str::from_utf8(name)) else { continue };
             let path = if call.method.is_none() { self.builtin_path(&call.func) } else { None };
             self.type_name(path.as_deref(), name, span, result);
+            return;
+        }
+        if let (Some(one), Some(two)) = (self.list_of(a), self.list_of(b)) {
+            if one != two {
+                let message =
+                    format!("This is always {result}, because an item of Enum.{one} never equals one of Enum.{two}");
+                self.warn("TypeMismatch", span, message);
+            }
             return;
         }
         let distinct = |ty| matches!(ty, Type::Bool | Type::Number | Type::Str | Type::Function | Type::Object(..));

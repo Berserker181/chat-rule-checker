@@ -23,6 +23,13 @@ const FINDS: &[(&str, &str, &str)] = &[
     // Services, enums and classes that inherit something.
     ("UnknownMember", "return function(s: Players) s:GetPlayer() end", "did you mean 'GetPlayers'"),
     ("TypeMismatch", "return function(k: Enum.KeyCode) return k == 'E' end", "never equals"),
+    ("TypeMismatch", "return function(k: Enum.HumanoidRigType) return k == Enum.RigType.R15 end", "of Enum.RigType"),
+    ("TypeMismatch", "return function(h: Humanoid) return h.RigType ~= Enum.RigType.R15 end", "always true"),
+    (
+        "TypeMismatch",
+        "return function(h: Humanoid) return h:GetState() == Enum.PlaybackState.Playing end",
+        "always false",
+    ),
     ("UnknownMember", "return function(p: Part) p.Trnsparency = 1 end", "did you mean 'Transparency'"),
     // A value that can be nil is still of that type if it is there.
     ("UnknownMember", "return function(p: Player?) if p then p:Kik() end end", "did you mean 'Kick'"),
@@ -163,6 +170,9 @@ const SILENT: &[&str] = &[
     "local function give(f: () -> ()) f() end give(print) give(function() end)",
     "local function give(t: {number}) return t end give({1, 2}) give({})",
     "local function give(k: Enum.KeyCode) return k end give(Enum.KeyCode.E)",
+    "return function(k: Enum.KeyCode?) return k == Enum.KeyCode.E end",
+    "return function(k: Enum.KeyCode | Enum.UserInputType) return k == Enum.KeyCode.E end",
+    "return function(h: Humanoid) return h.RigType == Enum.HumanoidRigType.R15 end",
     "local function give(v: Vector3) return v end give(Vector3.new() * 2)",
     "local x: number print(x)",
     // The type says what it is before the check, and the check says more.

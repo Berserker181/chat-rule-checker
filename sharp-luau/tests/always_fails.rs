@@ -18,6 +18,8 @@ fn a_function_that_starts_by_calling_itself() {
     wrong("local Section = {}\nfunction Section:Destroy()\n\tSection:Destroy()\nend\nreturn Section");
     wrong("local Section = {}\nfunction Section.Clear(all)\n\treturn Section.Clear(all)\nend\nreturn Section");
     wrong("local count = 0\nlocal function step(by)\n\tstep(by + count)\nend\nreturn step");
+    // What it asks for first changes nothing.
+    wrong("local Reader = {}\nfunction Reader.get(text)\n\treturn Reader.get(text, text:reader():length())\nend\nreturn Reader");
     wrong("print(1)\nfunction refresh()\n\trefresh()\nend\nrefresh()");
 }
 
@@ -31,6 +33,8 @@ fn a_function_that_can_stop_calling_itself() {
     // Waiting between the calls takes days to fill the stack.
     is_right("local function step()\n\ttask.wait(1)\n\tstep()\nend\nreturn step");
     is_right("local function step()\n\tstep(task.wait(1))\nend\nreturn step");
+    is_right("local function step(event)\n\treturn step(event:Wait())\nend\nreturn step");
+    is_right("local function step(event)\n\treturn step(event and event:next())\nend\nreturn step");
     is_right("local function step()\n\ttask.spawn(step)\nend\nreturn step");
     // Another function takes its place later.
     is_right(

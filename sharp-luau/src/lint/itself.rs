@@ -192,8 +192,39 @@ impl<'l, 'a> Look<'l, 'a> {
         }
         if is_there {
             self.block(&self.func.body);
+            if self.found.borrow().is_empty() {
+                self.only_call();
+            }
         }
         self.found.into_inner().into_iter().map(|(call, _)| call).collect()
+    }
+
+    /// `return self:get(text, text:reader():length())` as all that the function does. What it asks for first can change
+    /// something, but nothing looks at that. Only a call that waits could make this a slow loop that somebody wanted.
+    fn only_call(&self) {
+        let [Stat { kind: StatKind::Return(values), .. }] = &*self.func.body.stats else { return };
+        let [Expr { kind: ExprKind::Call(call), span, .. }] = &**values else { return };
+        if !(self.is_itself)(call) {
+            return;
+        }
+        let mut is_plain = true;
+        for value in &call.args {
+            value.walk(&mut |part| {
+                is_plain &= match &part.kind {
+                    ExprKind::Call(asked) => match &asked.method {
+                        Some((name, _)) => {
+                            !["Wait", "wait", "Async", "Yield", "yield", "await"].iter().any(|slow| name.contains(slow))
+                        }
+                        None => false,
+                    },
+                    ExprKind::Local(_) | ExprKind::Field(..) | ExprKind::Number(_) | ExprKind::Str(_) => true,
+                    _ => false,
+                };
+            });
+        }
+        if is_plain {
+            self.found.borrow_mut().push((Endless { span: *span, is_first: true }, true));
+        }
     }
 
     fn new_way(&self) -> Way {

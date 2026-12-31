@@ -333,3 +333,31 @@ fn a_part_that_the_game_wrapped() {
     // This one was made here.
     assert_eq!(errors("local part = Instance.new(\"Part\")\npart:Project(1)\npart:Unwrap()").len(), 2);
 }
+
+#[test]
+fn a_connection_that_a_class_keeps() {
+    let kept = |stop: &str| {
+        format!(
+            "local RunService = game:GetService(\"RunService\")\nlocal Box = {{}}\nBox.__index = Box\nfunction Box:start()\n\t\
+             self._loop = RunService.Heartbeat:Connect(print)\nend\nfunction Box:stop()\n\t{stop}\nend\nreturn Box"
+        )
+    };
+    is_wrong(
+        &kept("if self._loop then\n\t\tself._loop:Destroy()\n\tend"),
+        9,
+        "Roblox's list has no method 'Destroy' for RBXScriptConnection",
+    );
+    is_right(&kept("self._loop:Disconnect()"));
+    is_right(&kept("self._loop = nil"));
+    // A signal of the game's own gives whatever it wants.
+    is_right(&kept("self._loop = self.Changed:Connect(print)\n\tself._loop:Destroy()"));
+    // And in a variable.
+    let variable = |stop: &str| {
+        format!(
+            "local loop\nlocal function start()\n\tloop = game:GetService(\"RunService\").Heartbeat:Connect(print)\nend\n\
+             local function stop()\n\tloop:{stop}\nend\nreturn {{ start, stop }}"
+        )
+    };
+    is_wrong(&variable("Destroy()"), 6, "Roblox's list has no method 'Destroy' for RBXScriptConnection");
+    is_right(&variable("Disconnect()"));
+}
